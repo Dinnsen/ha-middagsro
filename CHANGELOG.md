@@ -2,6 +2,19 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.0b4] - 2026-11-29
+
+### Added
+- **Højtidspynt på forsiden**, som i Hverdagsro og EV Planner. Gaden pynter selv op til jul, nytår, fastelavn, påske, halloween, fødselsdage, grundlovsdag, Sankt Hans, valentinsdag, årsdag og bryllupsdag:
+  - Jul: sne på tagene, lyskæder, pyntede træer med stjerne, kranse på dørene og julemanden i kanen med rensdyr over himlen.
+  - Nytår: fyrværkeri og konfetti. Halloween: lysende græskar, et spøgelse og flagermus, der flyver over himlen. Sankt Hans: bål og heksen på sin kost.
+  - Fødselsdage, grundlovsdag og bryllupsdag: dannebrog på flagstangen (står stille), flag på snore, balloner og æresport.
+  - Fastelavn, påske, valentinsdag og årsdag: vimpler, tønde, æg og påskeliljer, hjerter.
+- **Indstillinger › Højtider og mærkedage** (også i profilmenuen): hver dag kan slås til og fra, og *Tilpas* giver dage før og efter. Årsdag og bryllupsdag får en dato, fødselsdage en liste over personer. Den dag, der er pyntet nu, er mærket *Nu*. Samme standarder som EV Planner – jul er fx pyntet 1.–28. december.
+
+### Notes
+- Beta. Pynten ændrer ikke himlen, som stadig følger uret, og en telefon med reduceret bevægelse viser pynten uden animation.
+
 ## [3.1.0b3] - 2026-11-20
 
 ### Fixed

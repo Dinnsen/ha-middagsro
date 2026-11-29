@@ -25,6 +25,35 @@ def test_clean_settings_defaults() -> None:
     assert clean_settings({}) == DEFAULT_SETTINGS
 
 
+def test_clean_holidays() -> None:
+    """Known days with their switch, days before and after and own date; birthdays with a name."""
+    settings = clean_settings(
+        {
+            "holidays": {
+                "jul": {"on": 0, "before": 99, "after": "x", "date": "2020-12-24"},
+                "aarsdag": {"date": "2015-08-22", "on": True},
+                "bryllup": {"date": "02-30"},
+                "ukendt": {"on": False},
+                "paaske": "slået fra",
+                "nytaar": {"date": "12-31"},
+            },
+            "holiday_people": [
+                {"name": " Emma ", "date": "03-12"},
+                {"name": "Uden dato", "date": ""},
+                {"name": "", "date": "2010-05-01"},
+                {"name": "Far", "date": "1980-13-01"},
+                "ikke en person",
+            ],
+        }
+    )
+    assert settings["holidays"] == {
+        "jul": {"on": False, "before": 40, "after": 0},
+        "aarsdag": {"on": True, "date": "2015-08-22"},
+    }
+    assert settings["holiday_people"] == [{"name": "Emma", "date": "03-12"}]
+    assert clean_settings({"holidays": "x", "holiday_people": None})["holidays"] == {}
+
+
 def test_clean_settings_limits_and_types() -> None:
     """Values are kept in range and wrong values fall back."""
     settings = clean_settings(

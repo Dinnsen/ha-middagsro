@@ -97,6 +97,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "recipe_sites_in_plan": False,  # offer their recipes to the AI when planning
     "ha_todo_entity": "",  # another shop than REMA: sent items also go on this to-do list
     "quick_todo_entity": "",  # the quick "+ REMA-listen" buttons: this to-do list instead
+    # Holidays and special days decorating the street (Hverdagsro's and EV Planner's days):
+    # {day: {on, before, after, date}} with only what differs from the defaults, and the birthdays.
+    "holidays": {},
+    "holiday_people": [],
     "no_leftover_weekdays": [],  # "0".."6" (monday..sunday): never leftovers those days
     "fixed_days": [{"weekday": 3, "kind": "rye", "text": "Rugbrødsdag"}],
     "max_cook_minutes_weekday": 30,
@@ -175,6 +179,50 @@ def _clamp(value: Any, low: int, high: int, default: int) -> int:
         return max(low, min(high, int(value)))
     except (TypeError, ValueError):
         return default
+
+
+HOLIDAYS = (
+    "jul", "nytaar", "fastelavn", "paaske", "halloween", "fodselsdag",
+    "grundlov", "sankthans", "valentin", "aarsdag", "bryllup",
+)  # fmt: skip
+
+
+def _holiday_date(value: Any) -> str:
+    """A day of the year as "MM-DD", or a date as "YYYY-MM-DD"; "" when it is neither."""
+    text = str(value or "").strip()
+    if not re.fullmatch(r"(\d{4}-)?\d{2}-\d{2}", text):
+        return ""
+    try:
+        date.fromisoformat(text if len(text) == 10 else f"2000-{text}")
+    except ValueError:
+        return ""
+    return text
+
+
+def _clean_holidays(
+    raw: Any, people: Any
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, str]]]:
+    """Each known day's switch, days before and after (0-40) and own date; birthdays with a name."""
+    days: dict[str, dict[str, Any]] = {}
+    for key, conf in (raw if isinstance(raw, dict) else {}).items():
+        if key not in HOLIDAYS or not isinstance(conf, dict):
+            continue
+        clean: dict[str, Any] = {}
+        if "on" in conf:
+            clean["on"] = bool(conf["on"])
+        for field in ("before", "after"):
+            if field in conf:
+                clean[field] = _clamp(conf[field], 0, 40, 0)
+        if key in ("aarsdag", "bryllup") and (when := _holiday_date(conf.get("date"))):
+            clean["date"] = when
+        if clean:
+            days[key] = clean
+    birthdays = [
+        {"name": str(p.get("name") or "").strip()[:40], "date": _holiday_date(p.get("date"))}
+        for p in (people if isinstance(people, list) else [])
+        if isinstance(p, dict)
+    ]
+    return days, [p for p in birthdays if p["name"] and p["date"]][:30]
 
 
 MUST_HAVE_GROUPS = ("", "morgenmad", "madpakker", "husholdning")
@@ -328,6 +376,9 @@ def clean_settings(raw: dict[str, Any]) -> dict[str, Any]:
     )
     for key, default in (("protein_pct", 30), ("carb_pct", 45), ("fat_pct", 25)):
         settings[key] = _clamp(settings[key], 0, 100, default)
+    settings["holidays"], settings["holiday_people"] = _clean_holidays(
+        settings["holidays"], settings["holiday_people"]
+    )
     settings["kcal_min"] = _clamp(settings["kcal_min"], 100, 3000, 600)
     settings["kcal_max"] = max(settings["kcal_min"], _clamp(settings["kcal_max"], 100, 3000, 800))
     fixed_days = []
