@@ -172,6 +172,7 @@ const SETTING_ICONS = {
   shop: TAB_ICONS.shopping,
   chains: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5 5.5 4h13L20 9.5M4 9.5h16M4 9.5c0 1.7 1.3 2.5 2.7 2.5S9.3 11.2 9.3 9.5c0 1.7 1.3 2.5 2.7 2.5s2.7-.8 2.7-2.5c0 1.7 1.3 2.5 2.7 2.5S20 11.2 20 9.5M5.5 12v8h13v-8M10 20v-4.5h4V20"/></svg>',
   app: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
+  holidays: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><path d="M12 12.3l1.1 2.2 2.4.3-1.8 1.6.5 2.4-2.2-1.2-2.2 1.2.5-2.4-1.8-1.6 2.4-.3z"/></svg>',
 };
 
 // The settings' sub-pages, with a one-line summary of what is chosen.
@@ -206,6 +207,8 @@ const SETTINGS_SECTIONS = (panel) => {
     { key: "messages", title: "Beskeder", form: true,
       summary: [f.watch_notify ? "Tilbud" : "", f.budget_notify ? "Madbudget" : "", f.quiet?.on ? `stille ${f.quiet.from}–${f.quiet.to}` : ""].filter(Boolean).join(" · ") || "Ingen beskeder" },
     { key: "look", title: "Udseende", form: false, summary: LOOK_NAMES[panel._look()] },
+    { key: "holidays", title: "Højtider og mærkedage", form: true,
+      summary: [holidayNow(f) ? HOLIDAY_NAMES[holidayNow(f)] : "", `${HOLIDAY_KEYS.filter((k) => holidayConf(f, k).on !== false).length} slået til`].filter(Boolean).join(" · ") },
     { key: "watch", title: "Overvågning og beskeder", form: true,
       summary: `${(state.watch || []).length} overvåget${f.watch_notify ? " · besked ved tilbud" : " · ingen beskeder"}` },
     { key: "sites", title: "Opskrifter og madsider", form: true,
@@ -217,6 +220,74 @@ const SETTINGS_SECTIONS = (panel) => {
     { key: "app", title: "App på hjemmeskærmen", form: false, summary: "Åbn Middagsro som en app på telefonen" },
   ].map((sec) => ({ ...sec, icon: SETTING_ICONS[sec.key] }));
 };
+
+// Holidays and special days: the same days and dates as Hverdagsro and EV Planner, each with
+// days before and after it when the street is decorated (changed per day under the settings).
+const HOLIDAY_KEYS = ["jul", "nytaar", "fastelavn", "paaske", "halloween", "fodselsdag", "grundlov", "sankthans", "valentin", "aarsdag", "bryllup"];
+const HOLIDAY_NAMES = { jul: "Jul", nytaar: "Nytår", fastelavn: "Fastelavn", paaske: "Påske", halloween: "Halloween", fodselsdag: "Fødselsdage", grundlov: "Grundlovsdag", sankthans: "Sankt Hans", valentin: "Valentinsdag", aarsdag: "Årsdag", bryllup: "Bryllupsdag" };
+const HOLIDAY_DEFAULTS = { jul: [23, 2], nytaar: [0, 1], fastelavn: [2, 0], paaske: [4, 0], halloween: [7, 0], fodselsdag: [1, 0], grundlov: [0, 0], sankthans: [0, 0], valentin: [0, 0], aarsdag: [0, 0], bryllup: [1, 0] };
+const HOLIDAY_COLOURS = { jul: "#D9473B", nytaar: "#E3A21A", fastelavn: "#8B5CF6", paaske: "#D4A20B", halloween: "#F97316", fodselsdag: "#E4568C", grundlov: "#C8102E", sankthans: "#EA580C", valentin: "#EC4899", aarsdag: "#E11D48", bryllup: "#C9A227" };
+function easterOf(year) {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  return new Date(year, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1);
+}
+const hdayAt = (y, m, d) => new Date(y, m - 1, d);
+const hdayPlus = (date, n) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + n);
+// A "MM-DD" or "YYYY-MM-DD" date on a given year.
+const hdayOn = (y, text) => { const m = /^(?:\d{4}-)?(\d{2})-(\d{2})$/.exec(String(text || "")); return m ? hdayAt(y, Number(m[1]), Number(m[2])) : null; };
+function holidayConf(settings, key) {
+  const d = HOLIDAY_DEFAULTS[key];
+  return { on: true, before: d[0], after: d[1], date: "", ...((settings?.holidays || {})[key] || {}) };
+}
+// Each day's own dates in a year (before the days before and after): [[first, last], …].
+function holidayDates(settings, key, y) {
+  switch (key) {
+    case "jul": return [[hdayAt(y, 12, 24), hdayAt(y, 12, 26)]];
+    case "nytaar": return [[hdayAt(y, 12, 31), hdayAt(y + 1, 1, 1)]];
+    case "fastelavn": { const d = hdayPlus(easterOf(y), -49); return [[d, d]]; }
+    case "paaske": return [[hdayPlus(easterOf(y), -3), hdayPlus(easterOf(y), 1)]];
+    case "halloween": return [[hdayAt(y, 10, 31), hdayAt(y, 10, 31)]];
+    case "grundlov": return [[hdayAt(y, 6, 5), hdayAt(y, 6, 5)]];
+    case "sankthans": return [[hdayAt(y, 6, 23), hdayAt(y, 6, 23)]];
+    case "valentin": return [[hdayAt(y, 2, 14), hdayAt(y, 2, 14)]];
+    case "fodselsdag": return (settings?.holiday_people || []).map((p) => hdayOn(y, p.date)).filter(Boolean).map((d) => [d, d]);
+    default: { const d = hdayOn(y, holidayConf(settings, key).date); return d ? [[d, d]] : []; }
+  }
+}
+function hdayToday(now = new Date()) { return new Date(now.getFullYear(), now.getMonth(), now.getDate()); }
+// The day whose decorations are up now (the first in the list wins), or null.
+function holidayNow(settings, now = new Date()) {
+  const today = hdayToday(now);
+  for (const key of HOLIDAY_KEYS) {
+    const conf = holidayConf(settings, key);
+    if (conf.on === false) continue;
+    for (const y of [today.getFullYear() - 1, today.getFullYear()]) {
+      for (const [a, b] of holidayDates(settings, key, y)) if (today >= hdayPlus(a, -conf.before) && today <= hdayPlus(b, conf.after)) return key;
+    }
+  }
+  return null;
+}
+// The day's next dates (or the ones it is decorated for now).
+function holidayNext(settings, key, now = new Date()) {
+  const today = hdayToday(now), conf = holidayConf(settings, key);
+  let best = null;
+  for (const y of [today.getFullYear() - 1, today.getFullYear(), today.getFullYear() + 1]) {
+    for (const [a, b] of holidayDates(settings, key, y)) if (hdayPlus(b, conf.after) >= today && (!best || a < best[0])) best = [a, b];
+  }
+  return best;
+}
+// "24.–26. dec. · pynt fra 1. dec., til 28. dec."
+function holidayText(settings, key) {
+  const next = holidayNext(settings, key), conf = holidayConf(settings, key);
+  if (!next) return key === "fodselsdag" ? "Tilføj personer" : "Vælg en dato";
+  const f = new Intl.DateTimeFormat("da-DK", { day: "numeric", month: "short" });
+  const [a, b] = next;
+  const when = a.getTime() === b.getTime() ? f.format(a) : `${f.format(a)}–${f.format(b)}`;
+  const extra = [conf.before ? `pynt fra ${f.format(hdayPlus(a, -conf.before))}` : "", conf.after ? `til ${f.format(hdayPlus(b, conf.after))}` : ""].filter(Boolean).join(", ");
+  return extra ? `${when} · ${extra}` : when;
+}
 
 /** Today's date as YYYY-MM-DD in the phone's own time zone. */
 function localToday() {
@@ -1629,6 +1700,26 @@ class Rema1000Panel extends HTMLElement {
         list.splice(Number(arg), 1);
         this._saveDislikes(list, "Retten er fjernet.");
       },
+      "hday-open": () => {
+        this._holidayOpen = this._holidayOpen === arg ? null : arg;
+        this._render();
+      },
+      "hday-toggle": () => this._holidaySet(arg, { on: holidayConf(this._form, arg).on === false }),
+      "hday-step": () => {
+        const [key, field, dir] = arg.split("|");
+        const value = holidayConf(this._form, key)[field] + Number(dir);
+        this._holidaySet(key, { [field]: Math.max(0, Math.min(40, value)) });
+      },
+      "hday-person-add": () => {
+        (this._form.holiday_people ||= []).push({ name: "", date: "" });
+        this._dirty = true;
+        this._render();
+      },
+      "hday-person-del": () => {
+        (this._form.holiday_people ||= []).splice(Number(arg), 1);
+        this._dirty = true;
+        this._render();
+      },
       "reset-settings": () => {
         this._form = clone(this._state.settings);
         this._dirty = false;
@@ -2253,6 +2344,17 @@ class Rema1000Panel extends HTMLElement {
       this._newFav[ds.field] = el.value;
       return;
     }
+    if ((ds.bind === "hday-date" || ds.bind === "hday-person") && this._form) {
+      if (ds.bind === "hday-date") (this._form.holidays ||= {})[ds.key] = { ...(this._form.holidays[ds.key] || {}), date: el.value };
+      else {
+        const person = (this._form.holiday_people || [])[Number(ds.i)];
+        if (person) person[ds.part] = el.value;
+      }
+      this._dirty = true;
+      this._updateSettingsSavebar();
+      if (ev.type === "change") this._render();
+      return;
+    }
     if (ds.bind === "editfav") {
       this._editFav[ds.field] = el.value;
       return;
@@ -2290,6 +2392,15 @@ class Rema1000Panel extends HTMLElement {
       this._updateSettingsSavebar();
       if (ev.type === "change" && (el.type === "radio" || el.tagName === "SELECT" || /_pct$/.test(ds.path) || ds.path === "lunch_count")) this._render();
     }
+  }
+
+  // One day's switch or days before and after, in the settings being edited.
+  _holidaySet(key, patch) {
+    if (!this._form) return;
+    const days = (this._form.holidays ||= {});
+    days[key] = { ...(days[key] || {}), ...patch };
+    this._dirty = true;
+    this._render();
   }
 
   _updateSettingsSavebar() {
@@ -3990,6 +4101,7 @@ class Rema1000Panel extends HTMLElement {
               <button role="menuitem" data-action="settings-open" data-arg="">${TAB_ICONS.settings || ""}<span>Indstillinger</span></button>
               <button role="menuitem" data-action="settings-open" data-arg="messages">${BELL_ICON}<span>Beskeder</span></button>
               <button role="menuitem" data-action="settings-open" data-arg="look">${SETTING_ICONS.look}<span>Udseende</span></button>
+              <button role="menuitem" data-action="settings-open" data-arg="holidays">${SETTING_ICONS.holidays}<span>Højtider og mærkedage</span></button>
             </span></div>
         <div id="toast" role="status" aria-live="polite"></div>`;
     }
@@ -6454,6 +6566,48 @@ class Rema1000Panel extends HTMLElement {
             <p class="muted small">Madplanens egne opskrifter kan gemmes i Mealie med "Gem i Mealie" på retten.</p>`
           : `<p class="muted">Har I jeres opskrifter i <a href="https://mealie.io" target="_blank" rel="noopener">Mealie</a>, så sæt Mealie-integrationen op i Home Assistant (Indstillinger › Enheder og tjenester). Så kan madplanen tage udgangspunkt i jeres opskrifter, gemme sine egne i Mealie og fylde Mealie-kalenderen.</p>`}
         `),
+      holidays: () => {
+        const open = this._holidayOpen || null;
+        const up = holidayNow(f);
+        const people = f.holiday_people || [];
+        const stepper = (key, field, value) => `<span class="hday-step" role="group" aria-label="${field === "before" ? "Dage før" : "Dage efter"}">
+            <button class="btn small" data-action="hday-step" data-arg="${key}|${field}|-1" ${value <= 0 ? "disabled" : ""} aria-label="${field === "before" ? "Færre dage før" : "Færre dage efter"}">−</button>
+            <output>${value}</output>
+            <button class="btn small" data-action="hday-step" data-arg="${key}|${field}|1" ${value >= 40 ? "disabled" : ""} aria-label="${field === "before" ? "Flere dage før" : "Flere dage efter"}">+</button></span>`;
+        const form = (key, conf) => {
+          const rows = [`<div class="hday-steps"><span>Før</span>${stepper(key, "before", conf.before)}<span>Efter</span>${stepper(key, "after", conf.after)}</div>`];
+          if (key === "aarsdag" || key === "bryllup") {
+            const value = /^\d{4}-/.test(conf.date || "") ? conf.date : conf.date ? `2000-${conf.date}` : "";
+            rows.push(`<label class="field">Dato <input type="date" data-bind="hday-date" data-key="${key}" value="${esc(value)}"></label>`);
+          }
+          if (key === "fodselsdag") {
+            rows.push(`<div class="field">Personer${people.map((p, i) => `<div class="hday-person">
+                <input type="text" maxlength="40" data-bind="hday-person" data-i="${i}" data-part="name" value="${esc(p.name)}" placeholder="Navn" aria-label="Navn">
+                <input type="date" data-bind="hday-person" data-i="${i}" data-part="date" value="${esc(/^\d{4}-/.test(p.date) ? p.date : p.date ? `2000-${p.date}` : "")}" aria-label="Fødselsdag">
+                <button class="btn small danger" data-action="hday-person-del" data-arg="${i}" aria-label="Slet person">×</button></div>`).join("")}
+              <button class="btn small" data-action="hday-person-add">+ Tilføj person</button></div>`);
+          }
+          return `<div class="hday-form">${rows.join("")}</div>`;
+        };
+        const rows = HOLIDAY_KEYS.map((key) => {
+          const conf = holidayConf(f, key), on = open === key, active = conf.on !== false;
+          return `<div class="hday-row${on ? " open" : ""}${active ? "" : " off"}" style="--day:${HOLIDAY_COLOURS[key]}">
+              <div class="hday-head">
+                <button class="hday-open" data-action="hday-open" data-arg="${key}" aria-expanded="${on}">
+                  <span class="hday-dot" aria-hidden="true"></span>
+                  <span class="hday-text"><b>${esc(HOLIDAY_NAMES[key])}${up === key ? ' <span class="tag">Nu</span>' : ""}</b><small>${esc(holidayText(f, key))}</small></span>
+                  <span class="hday-verb">${on ? "Luk" : "Tilpas"}</span>
+                </button>
+                <button class="hday-switch" role="switch" data-action="hday-toggle" data-arg="${key}" aria-checked="${active}" aria-label="${esc(HOLIDAY_NAMES[key])}"><i></i></button>
+              </div>
+              ${on ? form(key, conf) : ""}
+            </div>`;
+        }).join("");
+        return card(`        <h2 class="flush">Pynt på forsiden</h2>
+        <p class="muted small">Samme dage og datoer som i Hverdagsro og EV Planner. Før og efter er antal dage rundt om selve dagen. Pynten hænger på huset, butikken og træerne – himlen følger stadig uret.</p>
+        <div class="hday-list">${rows}</div>
+        `);
+      },
       app: () => card(`        <h2 class="flush">App på hjemmeskærmen</h2>
         <p class="muted">Åbn linket i Safari (eller Chrome), log ind og vælg Del › Føj til hjemmeskærm. Så åbner Middagsro i fuld skærm i dit tema.</p>
         <p><a href="${esc(`${location.origin}/middagsro_app/app.html`)}" target="_blank" rel="noopener">${esc(`${location.origin}/middagsro_app/app.html`)}</a></p>
@@ -6480,7 +6634,7 @@ class Rema1000Panel extends HTMLElement {
       { title: "Opskrifter og sundhed", help: "Opskriftskilder og ønsker til næring.", keys: ["sites", "nutrition", "mealie"] },
       { title: "Opsætning og beskeder", help: "AI, tilbudsbeskeder og adgang på telefonen.", keys: ["ai", "watch", "app"] },
     ];
-    const order = ["shop", "plan", "ai", "budget", "family", "dishes", "rules", "shopping", "nutrition", "chains", "watch", "messages", "look", "sites", "mealie", "app"];
+    const order = ["shop", "plan", "ai", "budget", "family", "dishes", "rules", "shopping", "nutrition", "chains", "watch", "messages", "look", "holidays", "sites", "mealie", "app"];
     const keys = [...order.filter((k) => sections.some((sec) => sec.key === k)), ...groups.flatMap((g) => g.keys).filter((k) => !order.includes(k) && sections.some((sec) => sec.key === k))];
     void row;
     return `<div class="v3"><div class="sgrid">${keys.map((key) => { const sec = sections.find((x) => x.key === key); return `<button class="stile" data-action="settings-section" data-arg="${sec.key}"><span class="st-ic">${sec.icon}</span><span><b>${esc(sec.title)}</b><small>${esc(sec.summary)}</small></span></button>`; }).join("")}</div></div>
@@ -7371,6 +7525,132 @@ const V3 = (() => {
 
   /* The street with your shop and your kitchen, as it looks now. The sky follows the clock. */
   const LOGO = `<path d="M0 0h512v512H0z" fill="none"/><rect width="512" height="512" rx="116" fill="url(#lg-cg2)"/><path d="M256 92C265 166 288 190 362 200C288 210 265 234 256 308C247 234 224 210 150 200C224 190 247 166 256 92Z" fill="#fff"/><path d="M352 104C355 122 361 128 379 131C361 134 355 140 352 158C349 140 343 134 325 131C343 128 349 122 352 104Z" fill="#fff" opacity=".75"/><path d="M144 326H368C368 384 324 420 256 420S144 384 144 326Z" fill="#1B1530"/><g fill="#1B1530"><path d="M80 236v52a20 20 0 0 0 14 19v113a10 10 0 0 0 20 0V307a20 20 0 0 0 14-19v-52a5 5 0 0 0-10 0v44a4 4 0 0 1-8 0v-44a5 5 0 0 0-10 0v44a4 4 0 0 1-8 0v-44a5 5 0 0 0-10 0z"/><path d="M422 236c-26 14-34 54-32 96h22v88a10 10 0 0 0 20 0V244c0-7-5-11-10-8z"/></g>`;
+
+  /* Holiday decorations on the street: the same days as Hverdagsro and EV Planner. Each piece is drawn in
+     the coordinates of what it hangs on (the house, the shop, a tree, the bag); the sky and the ground span
+     the scene. `c` is { s: the day, kind, glow: how much the lights glow now }. */
+  const HD_LIGHT = { jul: ["#E5383B", "#FFC53D", "#2FB36B"], nytaar: ["#FFE3A3", "#FFD24A", "#FFFFFF"], halloween: ["#FF8A1F", "#A66BFF", "#FF8A1F"] };
+  const HD_PENNANT = { fastelavn: ["#F43F5E", "#F59E0B", "#10B981", "#3B82F6", "#A855F7"], paaske: ["#F6C945", "#7FC8A9", "#F49AC1", "#8DB8F2"], bryllup: ["#FFFFFF", "#E9D8A6"] };
+  const HD_HEARTS = new Set(["valentin", "aarsdag"]);
+  const HD_HOUSE_LINE = "M-4 95 Q26 90 53 56 Q80 44 110 15 Q140 44 167 56 Q194 90 224 95";
+  const HD_HOUSE_AT = [[-4, 92], [20, 84], [42, 60], [64, 46], [86, 28], [120, 28], [142, 46], [164, 60], [186, 84], [208, 92]];
+  const HD_SHOP_LINE = "M0 60 Q28 78 56 60 Q85 78 113 60 Q141 78 170 60 Q198 78 227 60 Q255 78 283 60 Q312 78 340 60";
+  const HD_SHOP_AT = Array.from({ length: 12 }, (_, i) => [i * 28, i % 2 ? 66 : 64]);
+  const hdWire = (d) => `<path d="${d}" fill="none" stroke="#2B2F36" stroke-opacity=".6" stroke-width="1.2"/>`;
+  const hdLights = (d, c) => {
+    const cols = HD_LIGHT[c.s];
+    return `${hdWire(d)}<path d="${d}" fill="none" stroke="${cols[0]}" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 13" filter="url(#hd-glow-${c.kind})" opacity="${c.glow}"/>`
+      + cols.map((col, i) => `<path class="hd-tw" style="animation-delay:${(i * 0.6).toFixed(1)}s" d="${d}" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 39" stroke-dashoffset="${-13 * i}"/>`).join("");
+  };
+  const hdFlag = (x, y, sc = 1) => `<g transform="translate(${x} ${y}) scale(${sc})"><rect width="19" height="14" fill="#C8102E"/><rect x="6" width="2.4" height="14" fill="#fff"/><rect y="5.8" width="19" height="2.4" fill="#fff"/></g>`;
+  const hdPen = (x, y, col) => `<path d="M${x} ${y}h15l-7.5 17Z" fill="${col}" stroke="#0000001a" stroke-width=".5"/>`;
+  const hdHeart = (x, y, col, sc = 1) => `<path transform="translate(${x} ${y}) scale(${sc})" d="M0 4C-12 -4 -5 -12 0 -5C5 -12 12 -4 0 4Z" fill="${col}"/>`;
+  const hdEgg = (x, top, col) => `<path d="M${x} ${top}v8" stroke="#7A6A55" stroke-width=".8"/><ellipse cx="${x}" cy="${top + 14}" rx="5" ry="6.6" fill="${col}"/><path d="M${x - 4.6} ${top + 13.5}q4.6 3.1 9.2 0" stroke="#fff" stroke-width="1.4" fill="none" opacity=".85"/>`;
+  const hdPumpkin = (x, y, c) => `<circle cx="${x}" cy="${y}" r="16" fill="#FFB547" filter="url(#hd-glow-${c.kind})" opacity="${c.glow}"/><g transform="translate(${x} ${y})"><ellipse rx="15" ry="11.5" fill="#F07C1B"/><ellipse cx="-6" rx="6" ry="11" fill="#E26A12"/><ellipse cx="6" rx="6" ry="11" fill="#E26A12"/><rect x="-1.6" y="-15" width="3.2" height="5" rx="1.2" fill="#4E6B2C"/><path d="M-8 -3l3 -4l3 4Z M2 -3l3 -4l3 4Z M-8 4q8 6 16 0l-3 1l-2 -2l-3 2l-3 -2l-2 2Z" fill="#FFD25E"/></g>`;
+  const hdDaff = (x, y) => `<g transform="translate(${x} ${y})"><path d="M0 0V-16" stroke="#4E8B3A" stroke-width="1.6"/><path d="M0 0q-5 -6 -4 -11" stroke="#5E9E46" stroke-width="1.8" fill="none"/><g fill="#FFE066"><circle cy="-19.5" r="3"/><circle cx="3.4" cy="-17" r="3"/><circle cx="-3.4" cy="-17" r="3"/><circle cx="2.1" cy="-13" r="3"/><circle cx="-2.1" cy="-13" r="3"/></g><circle cy="-16.5" r="2.4" fill="#F59E1B"/></g>`;
+  const hdWreath = (x, y) => `<circle cx="${x}" cy="${y}" r="10" fill="none" stroke="#2E7D4A" stroke-width="6"/><path d="M${x - 6} ${y - 9}l6 4l6 -4l-2 7l-4 -3l-4 3Z" fill="#D3263A"/>`;
+  const hdStar = (cx, cy, r) => `<polygon points="${Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r; return `${(cx + rr * Math.cos(a)).toFixed(1)},${(cy + rr * Math.sin(a)).toFixed(1)}`; }).join(" ")}" fill="#FFC53D" stroke="#C98A00" stroke-width=".8"/>`;
+  const HD_BAT = '<path class="hd-flap" d="M0 0C-6 -6 -12 -6 -18 -2C-14 -2 -12 1 -11 4C-8 1 -4 1 0 4C4 1 8 1 11 4C12 1 14 -2 18 -2C12 -6 6 -6 0 0Z" fill="#1B1530"/>';
+  // Father Christmas in his sleigh, two reindeer in front, a trail of sparks behind.
+  const HD_SANTA = `<path d="M-12 26C-40 30 -70 24 -96 30" stroke="#FFE3A3" stroke-width="2" stroke-dasharray="0 7" stroke-linecap="round" opacity=".8"/>
+    <g transform="translate(-60 0)"><path d="M0 30h70q14 0 14 -14v-8h-12q0 10 -10 10h-50q-12 0 -12 12Z" fill="#C8102E"/><path d="M-4 38h82q10 0 14 -8" stroke="#E9C46A" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M14 30v8M58 30v8" stroke="#E9C46A" stroke-width="2.4"/>
+    <path d="M4 18q-2 -16 12 -18q14 2 10 18Z" fill="#8B5A2B"/><circle cx="44" cy="6" r="9" fill="#C8102E"/><circle cx="48" cy="-6" r="6" fill="#F6D2B8"/><path d="M42 -4q6 10 12 0q-2 8 -6 9q-4 -1 -6 -9Z" fill="#fff"/><path d="M42 -9q6 -12 14 -4l4 6q-8 -4 -18 -2Z" fill="#C8102E"/><circle cx="61" cy="2" r="2.6" fill="#fff"/><path d="M52 8l14 -6" stroke="#C8102E" stroke-width="4" stroke-linecap="round"/></g>
+    <path d="M24 14L60 6M24 14L104 2" stroke="#6B4A36" stroke-width="1.4"/>
+    ${[[60, 6, false], [104, 0, true]].map(([x, y, nose]) => `<g transform="translate(${x} ${y})"><ellipse rx="14" ry="6" fill="#8B5A2B"/><path d="M12 -2l6 -8l5 2l-3 6Z" fill="#8B5A2B"/><path d="M18 -10l-2 -8M18 -10l4 -7M20 -14l4 -2" stroke="#5A3A24" stroke-width="1.6" stroke-linecap="round"/>${nose ? '<circle cx="23" cy="-5" r="2.4" fill="#E5383B"/>' : ""}<path d="M-10 4l-6 8M-4 5l-2 9M6 5l4 8M10 4l8 6" stroke="#6B4A36" stroke-width="2" stroke-linecap="round"/></g>`).join("")}`;
+  // The Midsummer witch on her broom, flying to Bloksbjerg.
+  const HD_WITCH = '<path d="M-34 10L30 -2" stroke="#3A2A1E" stroke-width="3" stroke-linecap="round"/><path d="M30 -2l16 -6l-2 8l14 2l-14 4l-12 -2Z" fill="#8B6B3E"/><path d="M-6 4C-14 14 -22 18 -30 16C-22 10 -18 2 -16 -6Z" fill="#1B1530"/><path d="M-8 4l-6 -16l8 -2l4 12Z" fill="#1B1530"/><circle cx="-10" cy="-14" r="5" fill="#1B1530"/><path d="M-20 -16h20l-9 -18Z" fill="#1B1530"/><path d="M-4 0l8 6" stroke="#1B1530" stroke-width="3" stroke-linecap="round"/>';
+  const HD_BURST = Array.from({ length: 12 }, (_, i) => { const a = (2 * Math.PI * i) / 12; return `M${(Math.cos(a) * 14).toFixed(0)} ${(Math.sin(a) * 14).toFixed(0)}L${(Math.cos(a) * 40).toFixed(0)} ${(Math.sin(a) * 40).toFixed(0)}`; }).join(" ");
+
+  const decoDefs = (c) => (c.s ? `<filter id="hd-glow-${c.kind}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.2"/></filter>
+      <radialGradient id="hd-fire-${c.kind}"><stop offset="0" stop-color="#FFB547" stop-opacity=".85"/><stop offset="1" stop-color="#FF6A2B" stop-opacity="0"/></radialGradient>` : "");
+  // Across the sky: Father Christmas, fireworks, bats, the witch, falling snow.
+  const decoSky = (c, W, H, base) => {
+    if (!c.s) return "";
+    const sc = H < 300 ? 0.55 : 1;
+    const fly = (y, dur, delay, inner, dir = 1, x0 = Math.round(W * 0.4)) => {
+      const out = x0 + 260, back = W - x0 + 260;
+      return `<g class="hd-fly" style="--a:${dir > 0 ? -out : back}px;--b:${dir > 0 ? back : -out}px;animation-duration:${dur}s;animation-delay:${delay}s"><g transform="translate(${x0} ${y}) scale(${sc})">${inner}</g></g>`;
+    };
+    if (c.s === "jul") {
+      const flakes = Array.from({ length: W > 600 ? 16 : 8 }, (_, i) => `<circle class="hd-fall" style="--fh:${H + 40}px;animation-duration:${8 + (i % 5)}s;animation-delay:${-((i * 1.7) % 9).toFixed(1)}s" cx="${Math.round(((i * 397) % 1000) / 1000 * W)}" cy="-10" r="${1.6 + (i % 3) * 0.5}" fill="#fff"/>`).join("");
+      return fly(Math.round(base * 0.23), 26, -6, HD_SANTA) + flakes;
+    }
+    if (c.s === "nytaar") {
+      return [[0.25, 0.24, "#FFD24A", 0], [0.63, 0.165, "#F472B6", 0.9], [0.875, 0.325, "#7DD3FC", 1.7]]
+        .map(([fx, fy, col, d]) => `<g transform="translate(${Math.round(W * fx)} ${Math.round(base * fy)}) scale(${sc})"><g class="hd-burst" style="animation-delay:${d}s"><path d="${HD_BURST}" stroke="${col}" stroke-width="3" stroke-linecap="round"/><circle r="4" fill="#fff"/></g></g>`).join("");
+    }
+    if (c.s === "halloween") {
+      return [[0.2, 14, 0, 1, 1], [0.3, 17, -5, 0.75, -1], [0.16, 15, -9, 0.85, 1], [0.36, 19, -3, 0.6, -1], [0.26, 13, -11, 0.55, 1]]
+        .map(([fy, dur, d, size, dir], i) => fly(Math.round(base * fy), dur, d, `<g class="hd-wave" style="animation-delay:${-i * 0.7}s"><g transform="scale(${size})">${HD_BAT}</g></g>`, dir)).join("");
+    }
+    if (c.s === "sankthans") return fly(Math.round(base * 0.3), 20, -4, HD_WITCH, -1);
+    return "";
+  };
+  const decoGround = (c, W, base) => {
+    if (c.s === "jul") return `<path d="M0 ${base + 2}Q${W / 8} ${base - 6} ${W / 4} ${base + 1}T${W / 2} ${base}T${(3 * W) / 4} ${base + 1}T${W} ${base - 1}V${base + 10}H0Z" fill="#fff" opacity=".9"/>`;
+    if (c.s === "nytaar") return ["#FFD24A", "#F472B6", "#7DD3FC"].flatMap((col, j) => [0, 1, 2].map((i) => `<rect x="${Math.round(((i * 3 + j) * 0.11 + 0.05) * W)}" y="${base + 6 + ((i + j) % 3) * 4}" width="6" height="3" fill="${col}" transform="rotate(${(i * 37 + j * 23) % 90 - 45} ${Math.round(((i * 3 + j) * 0.11 + 0.05) * W)} ${base + 7})"/>`)).join("");
+    return "";
+  };
+  const decoHouse = (c) => {
+    const s = c.s;
+    if (!s) return "";
+    let out = "";
+    if (s === "jul") out += '<path d="M-16 79L110 -8L236 79" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M160 16h24v-6h-24Z" fill="#fff"/>' + hdWreath(163, 136);
+    if (HD_LIGHT[s]) out += hdLights(HD_HOUSE_LINE, c);
+    if (HD_PENNANT[s]) out += hdWire(HD_HOUSE_LINE) + HD_HOUSE_AT.map(([x, y], i) => hdPen(x, y, HD_PENNANT[s][i % HD_PENNANT[s].length])).join("");
+    if (s === "fodselsdag") out += hdWire(HD_HOUSE_LINE) + HD_HOUSE_AT.map(([x, y]) => hdFlag(x, y)).join("") + '<path d="M190 120Q196 90 208 68" stroke="#E5E7EB" stroke-width="1.2" fill="none"/><g class="hd-float"><ellipse cx="208" cy="56" rx="12" ry="14" fill="#2E9E5B"/></g>';
+    if (HD_HEARTS.has(s)) out += hdWire(HD_HOUSE_LINE) + HD_HOUSE_AT.map(([x, y], i) => hdHeart(x + 8, y + 8, i % 2 ? "#F472B6" : "#E11D48")).join("");
+    if (s === "fastelavn") out += '<g transform="translate(206 190)"><path d="M-7 0h14l-2 -14h-10Z" fill="#7A6A55"/><path d="M0 -14L-14 -50M0 -14L2 -56M0 -14L16 -48" stroke="#6B4A36" stroke-width="1.6" fill="none"/>' + [[-12, -44, "#F43F5E"], [-8, -34, "#3B82F6"], [2, -52, "#F59E0B"], [1, -40, "#A855F7"], [14, -44, "#10B981"], [10, -32, "#F43F5E"]].map(([x, y, col]) => `<circle cx="${x}" cy="${y}" r="4.3" fill="${col}"/>`).join("") + "</g>";
+    if (s === "paaske") out += [[34, 190], [48, 192], [62, 189], [76, 191]].map(([x, y]) => hdDaff(x, y)).join("");
+    if (s === "halloween") out += hdPumpkin(126, 179, c) + hdPumpkin(200, 179, c);
+    if (s === "bryllup") out += '<path d="M130 190V136Q130 104 163 104Q196 104 196 136V190" fill="none" stroke="#2E7D4A" stroke-width="9" stroke-linecap="round"/>' + [[130, 174], [130, 152], [133, 128], [146, 110], [163, 104], [180, 110], [193, 128], [196, 152], [196, 174]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2" fill="#fff"/>`).join("") + hdHeart(163, 100, "#E11D48");
+    return out;
+  };
+  const decoShop = (c) => {
+    const s = c.s;
+    if (!s) return "";
+    let out = "";
+    if (s === "jul") out += '<rect x="-2" y="-6" width="344" height="9" rx="4.5" fill="#fff"/>' + hdWreath(170, 94);
+    if (HD_LIGHT[s]) out += hdLights(HD_SHOP_LINE, c);
+    if (HD_PENNANT[s]) out += hdWire(HD_SHOP_LINE) + HD_SHOP_AT.map(([x, y], i) => hdPen(x, y, HD_PENNANT[s][i % HD_PENNANT[s].length])).join("");
+    if (s === "fodselsdag" || s === "grundlov") out += hdWire(HD_SHOP_LINE) + HD_SHOP_AT.map(([x, y]) => hdFlag(x, y)).join("");
+    if (HD_HEARTS.has(s)) out += hdWire(HD_SHOP_LINE) + Array.from({ length: 12 }, (_, i) => hdHeart(14 + i * 28, 72, i % 2 ? "#F472B6" : "#E11D48")).join("");
+    if (s === "halloween") out += hdPumpkin(128, 179, c) + hdPumpkin(212, 179, c);
+    if (s === "paaske") out += [[28, 190], [42, 192], [296, 190], [310, 192]].map(([x, y]) => hdDaff(x, y)).join("");
+    // The flag stands still on its pole: a birthday, Constitution Day, a wedding.
+    if (s === "fodselsdag" || s === "grundlov" || s === "bryllup") out += `<rect x="398" y="4" width="4" height="186" fill="#E8E8EC"/><circle cx="400" cy="2" r="4" fill="#E9C46A"/>${hdFlag(402, 8, 2.6)}`;
+    if (s === "sankthans") out += `<ellipse cx="440" cy="162" rx="90" ry="46" fill="url(#hd-fire-${c.kind})"/><path d="M408 182L472 170M412 170L470 184" stroke="#5A3A24" stroke-width="7" stroke-linecap="round"/><g class="hd-flick"><path d="M440 178C420 162 426 140 436 126C438 140 446 142 446 132C458 146 462 166 440 178Z" fill="#FF8A1F"/><path d="M440 178C430 168 432 154 438 146C440 156 446 156 446 150C452 160 452 172 440 178Z" fill="#FFD25E"/></g>`;
+    return out;
+  };
+  // On a tree: A is the round one (crown at 21,56), B the big one (crown at 21,50).
+  const decoTree = (c, kindOf) => {
+    const s = c.s, b = kindOf === "B";
+    if (!s) return "";
+    if (s === "jul") {
+      const [g, balls, star, snow] = b
+        ? ["M-18 38Q21 54 60 38M-16 62Q21 78 58 62M-4 84Q21 96 46 84", [[2, 46], [40, 40], [30, 70], [5, 74]], [21, -4], [[10, 8, 10], [40, 12, 7]]]
+        : ["M-12 42Q21 56 54 42M-10 64Q21 78 52 64M0 84Q21 94 42 84", [[4, 50], [40, 46], [26, 72], [8, 78]], [21, 8], [[-6, 20, 9], [36, 18, 7]]];
+      return snow.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" opacity=".9"/>`).join("")
+        + `<path class="hd-tw" d="${g}" fill="none" stroke="#FFE3A3" stroke-width="4" stroke-linecap="round" stroke-dasharray="0 10"/>`
+        + balls.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5" fill="#D3263A"/>`).join("")
+        + `<circle cx="${star[0]}" cy="${star[1] - 1}" r="14" fill="#FFD45A" filter="url(#hd-glow-${c.kind})" opacity="${c.glow}"/>${hdStar(star[0], star[1], b ? 11 : 10)}`;
+    }
+    if (s === "paaske") return (b ? [[2, 44, "#7FC8A9"], [40, 38, "#F59E5B"], [30, 68, "#F6C945"]] : [[0, 50, "#F6C945"], [40, 46, "#F49AC1"], [26, 70, "#8DB8F2"]]).map(([x, y, col]) => hdEgg(x, y, col)).join("");
+    if (HD_HEARTS.has(s)) return (b ? [[6, 46, "#E11D48"], [38, 66, "#E11D48"], [26, 32, "#F472B6"], [0, 72, "#F472B6"]] : [[8, 50, "#E11D48"], [36, 68, "#E11D48"], [26, 38, "#F472B6"]]).map(([x, y, col]) => hdHeart(x, y, col)).join("");
+    if (s === "halloween" && !b) return '<path d="M50 50V62" stroke="#555" stroke-width=".8"/><g class="hd-float"><path d="M40 84V70A10 10 0 0 1 60 70V84l-3.3 -3l-3.3 3l-3.4 -3l-3.3 3l-3.4 -3Z" fill="#FBFBFD" stroke="#00000030" stroke-width=".8"/><circle cx="46.5" cy="71" r="1.5" fill="#222"/><circle cx="53.5" cy="71" r="1.5" fill="#222"/><ellipse cx="50" cy="76" rx="1.8" ry="2.4" fill="#222"/></g>';
+    if (s === "fastelavn" && b) return '<path d="M46 46V68" stroke="#5A4A3A" stroke-width="1.6"/><g class="hd-sway"><g transform="translate(46 88)"><rect x="-18" y="-18" width="36" height="34" rx="8" fill="#B87333"/><rect x="-18" y="-10" width="36" height="5" fill="#F59E0B"/><rect x="-18" y="6" width="36" height="5" fill="#10B981"/><path d="M-7 -18l-3 -7l5 4h4l5 -4l-3 7Z" fill="#1B1530"/><circle cy="-3" r="6" fill="#1B1530"/></g></g>';
+    return "";
+  };
+  // In the shopping bag: a Christmas hat, an Easter chick, birthday balloons, a heart.
+  const decoBag = (c) => {
+    const s = c?.s;
+    if (s === "jul") return '<path d="M60 98q20 -8 40 0l-4 10q-16 -6 -32 0Z" fill="#D3263A"/><circle cx="80" cy="95" r="4" fill="#fff"/>';
+    if (s === "paaske") return '<g transform="translate(134 88)"><ellipse rx="11" ry="10" fill="#FFD84D"/><circle cy="-12" r="7.5" fill="#FFD84D"/><circle cx="2.6" cy="-13.5" r="1.4" fill="#1B1530"/><path d="M6.5 -12l5 1.5l-5 1.5Z" fill="#F59E1B"/></g>';
+    if (s === "fodselsdag") return '<path d="M80 74Q68 40 58 6M80 74Q86 36 90 -8M80 74Q98 40 120 10" stroke="#E5E7EB" stroke-width="1.2" fill="none"/><g class="hd-float"><ellipse cx="58" cy="-8" rx="15" ry="18" fill="#E5483C"/><ellipse cx="90" cy="-24" rx="15" ry="18" fill="#F3B34C"/><ellipse cx="120" cy="-4" rx="15" ry="18" fill="#2a78d6"/></g>';
+    if (HD_HEARTS.has(s)) return `<path d="M114 72Q108 36 120 6" stroke="#E5E7EB" stroke-width="1.2" fill="none"/><g class="hd-float">${hdHeart(120, -4, "#E11D48", 2.6)}</g>`;
+    return "";
+  };
+  const decoLamp = (c) => (c?.s === "jul" ? '<path d="M-4.5 3l7 4l7 -4v6l-7 -3l-7 3Z" fill="#D3263A"/>' : "");
   const skyAt = (h) => {
     if (h < 5 || h >= 21.5) return { top: "#0B1330", low: "#26336A", stars: 1, lit: 1, name: "nat", ground: "#1A2238", haze: "#3A4680" };
     if (h < 8) return { top: "#3A3F7A", low: "#F4A77A", stars: 0.3, lit: 1, name: "morgen", ground: "#3B3F5C", haze: "#C98C8C" };
@@ -7379,7 +7659,7 @@ const V3 = (() => {
     if (h < 18) return { top: "#5F86C9", low: "#F7C08A", stars: 0, lit: 0.6, name: "eftermiddag", ground: "#545C74", haze: "#E9BFA0" };
     return { top: "#2E2D6B", low: "#D9718A", stars: 0.6, lit: 1, name: "aften", ground: "#2C2F4F", haze: "#8E5E8C" };
   };
-  const shopFront = (k, kind, h) => {
+  const shopFront = (k, kind, h, c = {}) => {
     const open = h >= 7 && h < 22;
     return `<rect x="0" y="0" width="340" height="190" rx="8" fill="color-mix(in srgb, #EEF0F4 86%, ${k.ground})"/>
     <rect x="0" y="0" width="340" height="28" rx="8" fill="color-mix(in srgb, var(--rema-accent) 80%, #000)"/>
@@ -7391,18 +7671,19 @@ const V3 = (() => {
     <g opacity=".75">${[0, 1, 2].map((r) => `<rect x="30" y="${96 + r * 24}" width="88" height="4" fill="#7A5A3A"/><rect x="222" y="${96 + r * 24}" width="88" height="4" fill="#7A5A3A"/>${[0, 1, 2, 3].map((q) => `<rect x="${34 + q * 21}" y="${84 + r * 24}" width="12" height="12" rx="2" fill="${["#E5483C", "#2E9E5B", "#F3B34C", "#2a78d6"][(r + q) % 4]}"/><rect x="${226 + q * 21}" y="${84 + r * 24}" width="12" height="12" rx="2" fill="${["#F3B34C", "#2a78d6", "#E5483C", "#2E9E5B"][(r + q) % 4]}"/>`).join("")}`).join("")}</g>
     <rect x="144" y="74" width="52" height="116" rx="4" fill="color-mix(in srgb, var(--rema-accent) 30%, #222)"/>
     <rect x="148" y="78" width="44" height="64" rx="3" fill="#BFE3FF" opacity=".5"/>
-    <rect x="132" y="-34" width="76" height="26" rx="13" fill="${open ? "#2DD4A7" : "#E34948"}"/><text x="170" y="-16" text-anchor="middle" style="font:800 13px var(--ha-font-family-body, sans-serif);fill:#fff;letter-spacing:.12em">${open ? "ÅBENT" : "LUKKET"}</text>`;
+    <rect x="132" y="-34" width="76" height="26" rx="13" fill="${open ? "#2DD4A7" : "#E34948"}"/><text x="170" y="-16" text-anchor="middle" style="font:800 13px var(--ha-font-family-body, sans-serif);fill:#fff;letter-spacing:.12em">${open ? "ÅBENT" : "LUKKET"}</text>${decoShop(c)}`;
   };
-  const BAG = (kind) => `
+  const BAG = (kind, c = {}) => `
       <path d="M36 92 l18 -54" stroke="#C88F4A" stroke-width="16" stroke-linecap="round"/><path d="M40 82 l5 -6 M44 70 l5 -6 M48 58 l5 -6" stroke="#9C6A30" stroke-width="2.4" stroke-linecap="round"/>
       <path d="M80 96 q-4 -30 10 -64" stroke="#E9F2E0" stroke-width="10" stroke-linecap="round" fill="none"/><path d="M90 32 q-10 -16 -2 -26 M90 32 q6 -18 18 -22 M90 32 q-14 -6 -22 0" stroke="#2E9E5B" stroke-width="5" stroke-linecap="round" fill="none"/>
       <rect x="100" y="56" width="26" height="44" rx="3" fill="#fff" stroke="#2a78d6" stroke-width="2.4"/><path d="M100 56 l5 -10 h16 l5 10" fill="#fff" stroke="#2a78d6" stroke-width="2.4" stroke-linejoin="round"/><rect x="104" y="70" width="18" height="12" rx="2" fill="#2a78d6"/>
       <path d="M58 78 q-6 -18 4 -30 q4 10 12 14 q-6 4 -16 16Z M62 80 q2 -20 16 -26 q0 10 6 16 q-8 2 -22 10Z" fill="#F5C93B" stroke="#C99A14" stroke-width="1.4"/>
       <path d="M10 96 h140 l-12 104 q-1 6 -7 6 h-102 q-6 0 -7 -6Z" fill="url(#bag-${kind})"/>
       <path d="M10 96 h140" stroke="#B8935F" stroke-width="3"/><path d="M48 96 q0 -24 32 -24 q32 0 32 24" fill="none" stroke="#B8935F" stroke-width="5" stroke-linecap="round"/>
-      <g class="baglogo" transform="translate(50 110) scale(.117)">${LOGO}</g>`;
-  const scene = (kind = "hero", h = new Date().getHours() + new Date().getMinutes() / 60) => {
+      <g class="baglogo" transform="translate(50 110) scale(.117)">${LOGO}</g>${decoBag(c)}`;
+  const scene = (kind = "hero", h = new Date().getHours() + new Date().getMinutes() / 60, season = null) => {
     const k = skyAt(h);
+    const c = { s: season, kind, glow: Math.max(0.35, k.lit).toFixed(2) };
     const mob = kind === "mobile", cm = kind === "compactm";
     const W = mob || cm ? 440 : 1200, H = kind === "hero" ? 460 : mob ? 760 : 170;
     const base = kind === "hero" ? 400 : mob ? 470 : 150;
@@ -7418,24 +7699,26 @@ const V3 = (() => {
       <linearGradient id="win-${kind}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE3A1"/><stop offset="1" stop-color="#FFB35C"/></linearGradient>
       <linearGradient id="bag-${kind}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E9D3B0"/><stop offset="1" stop-color="#CFAE80"/></linearGradient>
       <linearGradient id="lg-cg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6E4AFF"/><stop offset="1" stop-color="#FF7A59"/></linearGradient>
+      ${decoDefs(c)}
     </defs>
     <rect width="${W}" height="${H}" fill="url(#sk-${kind})"/>
     <g style="opacity:${k.stars}">${stars}</g>
     <g class="sunpulse"><circle cx="${sx.toFixed(0)}" cy="${sy.toFixed(0)}" r="${big ? 90 : 46}" fill="url(#glow-${kind})"/></g>
     ${day ? `<circle cx="${sx.toFixed(0)}" cy="${sy.toFixed(0)}" r="${big ? 26 : 15}" fill="#FFD25E"/>`
       : `<circle cx="${sx.toFixed(0)}" cy="${sy.toFixed(0)}" r="${big ? 22 : 13}" fill="#F3F1E6"/><circle cx="${(sx + (big ? 9 : 5)).toFixed(0)}" cy="${(sy - (big ? 6 : 4)).toFixed(0)}" r="${big ? 19 : 11}" fill="${k.top}"/>`}
-    ${day ? `<g class="cloud"><path d="M180 ${base - 250} a18 18 0 0 1 34 -8 a14 14 0 0 1 26 9 a10 10 0 0 1 -3 20 h-52 a12 12 0 0 1 -5 -21Z" fill="#fff" opacity=".8"/></g><g class="cloud c2"><path d="M820 ${base - 300} a14 14 0 0 1 26 -6 a11 11 0 0 1 20 7 a9 9 0 0 1 -3 17 h-40 a9 9 0 0 1 -3 -18Z" fill="#fff" opacity=".65"/></g>` : ""}`;
+    ${day ? `<g class="cloud"><path d="M180 ${base - 250} a18 18 0 0 1 34 -8 a14 14 0 0 1 26 9 a10 10 0 0 1 -3 20 h-52 a12 12 0 0 1 -5 -21Z" fill="#fff" opacity=".8"/></g><g class="cloud c2"><path d="M820 ${base - 300} a14 14 0 0 1 26 -6 a11 11 0 0 1 20 7 a9 9 0 0 1 -3 17 h-40 a9 9 0 0 1 -3 -18Z" fill="#fff" opacity=".65"/></g>` : ""}
+    ${decoSky(c, W, H, base)}`;
     const far = `<path d="M0 ${base - 70} L60 ${base - 92} L110 ${base - 80} L170 ${base - 110} L230 ${base - 86} L300 ${base - 104} L360 ${base - 82} L430 ${base - 120} L500 ${base - 90} L580 ${base - 108} L650 ${base - 84} L720 ${base - 116} L800 ${base - 92} L880 ${base - 112} L960 ${base - 86} L1040 ${base - 104} L1120 ${base - 84} L1200 ${base - 96} V${base} H0Z" fill="${k.haze}" opacity=".55"/>
     <g fill="${k.ground}" opacity=".55">${Array.from({ length: mob ? 4 : 9 }, (_, i) => { const x = (mob ? 10 : 40) + i * (mob ? 112 : 140), hh = 34 + ((i * 37) % 30); return `<rect x="${x}" y="${base - hh - 30}" width="${48 + (i % 3) * 14}" height="${hh + 30}" rx="3"/><path d="M${x - 4} ${base - hh - 30} l${(52 + (i % 3) * 14) / 2 + 4} -18 l${(52 + (i % 3) * 14) / 2 + 4} 18Z"/>${Array.from({ length: 2 }, (_, j) => `<rect x="${x + 10 + j * 18}" y="${base - hh - 14}" width="9" height="9" fill="url(#win-${kind})" style="${lit(0.85)}"/>`).join("")}`; }).join("")}</g>`;
-    const tree = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})"><rect x="16" y="70" width="10" height="80" fill="#6B4A36"/><circle cx="21" cy="56" r="40" fill="color-mix(in srgb, #2E8B57 70%, ${k.ground})"/><circle cx="44" cy="78" r="26" fill="color-mix(in srgb, #3FA06A 70%, ${k.ground})"/></g>`;
-    const lamp = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})"><rect x="0" y="0" width="4" height="46" fill="#3A3F55"/><circle cx="2" cy="0" r="6" fill="${k.lit ? "#FFE3A1" : "#C9CFDB"}"/><circle cx="2" cy="0" r="20" fill="#FFE3A1" style="${lit(0.25)}"/></g>`;
+    const tree = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})"><rect x="16" y="70" width="10" height="80" fill="#6B4A36"/><circle cx="21" cy="56" r="40" fill="color-mix(in srgb, #2E8B57 70%, ${k.ground})"/><circle cx="44" cy="78" r="26" fill="color-mix(in srgb, #3FA06A 70%, ${k.ground})"/>${decoTree(c, "A")}</g>`;
+    const lamp = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})"><rect x="0" y="0" width="4" height="46" fill="#3A3F55"/><circle cx="2" cy="0" r="6" fill="${k.lit ? "#FFE3A1" : "#C9CFDB"}"/><circle cx="2" cy="0" r="20" fill="#FFE3A1" style="${lit(0.25)}"/>${decoLamp(c)}</g>`;
     if (mob) {
       return `<svg class="scene-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMin slice" aria-hidden="true">${sky}${far}
       ${tree(146, base - 118, 0.8)}
-      <g transform="translate(186 ${base - 133}) scale(.7)">${shopFront(k, kind, h)}</g>
-      <rect x="0" y="${base}" width="${W}" height="${H - base}" fill="${k.ground}"/>
+      <g transform="translate(186 ${base - 133}) scale(.7)">${shopFront(k, kind, h, c)}</g>
+      <rect x="0" y="${base}" width="${W}" height="${H - base}" fill="${k.ground}"/>${decoGround(c, W, base)}
       <path d="M0 ${base + 20} H${W}" stroke="#fff" stroke-opacity=".28" stroke-dasharray="22 16" stroke-width="3"/>
-      <g transform="translate(14 ${base - 177}) scale(.86)"><g class="bob">${BAG(kind)}</g></g>
+      <g transform="translate(14 ${base - 177}) scale(.86)"><g class="bob">${BAG(kind, c)}</g></g>
       <ellipse cx="80" cy="${base + 6}" rx="62" ry="5" fill="#000" opacity=".16"/>
       ${lamp(160, base - 46)}${lamp(420, base - 46)}</svg>`;
     }
@@ -7444,13 +7727,13 @@ const V3 = (() => {
       return `<svg class="scene-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">${sky}
       <path d="M0 ${base - 38} L60 ${base - 48} L130 ${base - 40} L200 ${base - 56} L280 ${base - 42} L360 ${base - 52} L440 ${base - 44} V${base} H0Z" fill="${k.haze}" opacity=".5"/>
       <g fill="${k.ground}" opacity=".6">${roofs}</g>
-      <g transform="translate(322 ${base - 55.1}) scale(.29)">${shopFront(k, kind, h)}</g>
-      <rect x="0" y="${base}" width="${W}" height="${H - base}" fill="${k.ground}"/></svg>`;
+      <g transform="translate(322 ${base - 55.1}) scale(.29)">${shopFront(k, kind, h, c)}</g>
+      <rect x="0" y="${base}" width="${W}" height="${H - base}" fill="${k.ground}"/>${decoGround(c, W, base)}</svg>`;
     }
     if (kind !== "hero") {
       return `<svg class="scene-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${sky}${far}
-      <rect x="0" y="${base}" width="${W}" height="${H - base}" fill="${k.ground}"/>
-      <g transform="translate(940 ${base - 79.8}) scale(.42)">${shopFront(k, kind, h)}</g></svg>`;
+      <rect x="0" y="${base}" width="${W}" height="${H - base}" fill="${k.ground}"/>${decoGround(c, W, base)}
+      <g transform="translate(940 ${base - 79.8}) scale(.42)">${shopFront(k, kind, h, c)}</g></svg>`;
     }
     const house = `<g transform="translate(-40 ${base - 190})">
       <path d="M0 80 L110 10 L220 80 V190 H0Z" fill="color-mix(in srgb, #F2EEE6 80%, ${k.ground})"/>
@@ -7461,17 +7744,17 @@ const V3 = (() => {
       <path d="M50 150 h32 q0 -16 -16 -16 q-16 0 -16 16Z" fill="#2A2238" opacity=".85"/><rect x="46" y="148" width="40" height="5" rx="2" fill="#2A2238" opacity=".85"/>
       <g class="steam"><path d="M58 128 q-5 -8 0 -16 q5 -8 0 -16" stroke="#fff" stroke-width="2.4" fill="none" opacity=".7" stroke-linecap="round"/><path d="M70 126 q-5 -8 0 -16 q5 -8 0 -16" stroke="#fff" stroke-width="2.4" fill="none" opacity=".55" stroke-linecap="round"/></g>
       <rect x="138" y="116" width="50" height="74" rx="4" fill="#5A4034"/><circle cx="178" cy="154" r="3" fill="#E9C46A"/>
-      <path d="M28 132 h76 M66 104 v56" stroke="#F2EEE6" stroke-width="3" opacity=".9"/></g>
-      <g transform="translate(196 ${base - 150})"><rect x="16" y="70" width="10" height="80" fill="#6B4A36"/><circle cx="21" cy="56" r="40" fill="color-mix(in srgb, #2E8B57 70%, ${k.ground})"/><circle cx="44" cy="78" r="26" fill="color-mix(in srgb, #3FA06A 70%, ${k.ground})"/></g>`;
-    const bag = `<g transform="translate(232 ${base - 200})"><g class="bob">${BAG(kind)}</g></g><ellipse cx="312" cy="${base + 8}" rx="80" ry="6" fill="#000" opacity=".16"/>
-      <g transform="translate(960 ${base - 150})"><rect x="16" y="70" width="10" height="80" fill="#6B4A36"/><circle cx="21" cy="50" r="46" fill="color-mix(in srgb, #2E8B57 70%, ${k.ground})"/><circle cx="-6" cy="76" r="26" fill="color-mix(in srgb, #3FA06A 70%, ${k.ground})"/></g>`;
+      <path d="M28 132 h76 M66 104 v56" stroke="#F2EEE6" stroke-width="3" opacity=".9"/>${decoHouse(c)}</g>
+      <g transform="translate(196 ${base - 150})"><rect x="16" y="70" width="10" height="80" fill="#6B4A36"/><circle cx="21" cy="56" r="40" fill="color-mix(in srgb, #2E8B57 70%, ${k.ground})"/><circle cx="44" cy="78" r="26" fill="color-mix(in srgb, #3FA06A 70%, ${k.ground})"/>${decoTree(c, "A")}</g>`;
+    const bag = `<g transform="translate(232 ${base - 200})"><g class="bob">${BAG(kind, c)}</g></g><ellipse cx="312" cy="${base + 8}" rx="80" ry="6" fill="#000" opacity=".16"/>
+      <g transform="translate(960 ${base - 150})"><rect x="16" y="70" width="10" height="80" fill="#6B4A36"/><circle cx="21" cy="50" r="46" fill="color-mix(in srgb, #2E8B57 70%, ${k.ground})"/><circle cx="-6" cy="76" r="26" fill="color-mix(in srgb, #3FA06A 70%, ${k.ground})"/>${decoTree(c, "B")}</g>`;
     return `<svg class="scene-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${sky}${far}
     ${house}
-    <g transform="translate(420 ${base - 190})">${shopFront(k, kind, h)}</g>
-    <rect x="0" y="${base}" width="${W}" height="${H - base}" fill="${k.ground}"/>
+    <g transform="translate(420 ${base - 190})">${shopFront(k, kind, h, c)}</g>
+    <rect x="0" y="${base}" width="${W}" height="${H - base}" fill="${k.ground}"/>${decoGround(c, W, base)}
     <path d="M0 ${base + 22} H${W}" stroke="#fff" stroke-opacity=".28" stroke-dasharray="26 18" stroke-width="3"/>
     ${bag}
-    ${Array.from({ length: 4 }, (_, i) => `<g transform="translate(${70 + i * 300} ${base - 52})"><rect x="0" y="0" width="5" height="52" fill="#3A3F55"/><circle cx="2.5" cy="0" r="7" fill="${k.lit ? "#FFE3A1" : "#C9CFDB"}"/><circle cx="2.5" cy="0" r="22" fill="#FFE3A1" style="${lit(0.25)}"/></g>`).join("")}
+    ${Array.from({ length: 4 }, (_, i) => `<g transform="translate(${70 + i * 300} ${base - 52})"><rect x="0" y="0" width="5" height="52" fill="#3A3F55"/><circle cx="2.5" cy="0" r="7" fill="${k.lit ? "#FFE3A1" : "#C9CFDB"}"/><circle cx="2.5" cy="0" r="22" fill="#FFE3A1" style="${lit(0.25)}"/>${decoLamp(c)}</g>`).join("")}
   </svg>`;
   };
 
@@ -7529,10 +7812,11 @@ const V3_METHODS = {
     const sky = V3.skyAt(this._v3Hour());
     hdr.dataset.sky = sky.name;
     const kind = this._v3Kind();
-    const sceneKey = `${kind}|${Math.floor(this._v3Hour() * 12)}`;
+    const season = holidayNow(this._state?.settings);
+    const sceneKey = `${kind}|${Math.floor(this._v3Hour() * 12)}|${season}`;
     if (s.keys.scene !== sceneKey) {
       s.keys.scene = sceneKey;
-      root.querySelector("#scene").innerHTML = V3.scene(kind, this._v3Hour());
+      root.querySelector("#scene").innerHTML = V3.scene(kind, this._v3Hour(), season);
     }
     const body = root.querySelector("#hdr-body");
     const typing = body.contains(root.activeElement);
@@ -7550,10 +7834,11 @@ const V3_METHODS = {
     if (this._embed || !this.shadowRoot.querySelector("#scene")) return;
     const s = this._v3s();
     const kind = this._v3Kind();
-    const key = `${kind}|${Math.floor(this._v3Hour() * 12)}`;
+    const season = holidayNow(this._state?.settings);
+    const key = `${kind}|${Math.floor(this._v3Hour() * 12)}|${season}`;
     if (s.keys.scene === key) return;
     s.keys.scene = key;
-    this.shadowRoot.querySelector("#scene").innerHTML = V3.scene(kind, this._v3Hour());
+    this.shadowRoot.querySelector("#scene").innerHTML = V3.scene(kind, this._v3Hour(), season);
     const hdr = this.shadowRoot.querySelector("#hdr");
     if (hdr) hdr.dataset.sky = V3.skyAt(this._v3Hour()).name;
   },
@@ -9888,6 +10173,44 @@ const V3_STYLE = `
 .v3 .sw-hverdag i:nth-child(2) {background: #F1EEFB;}
 .v3 .sw-hverdag i:nth-child(3) {background: #1B1530;}
 .v3 .tw {animation: twinkle 3.5s ease-in-out infinite;}
+/* Holiday decorations on the street. */
+@keyframes hd-tw { 50% { opacity: .35; } }
+@keyframes hd-fall { from { transform: translateY(0); } to { transform: translateY(var(--fh, 500px)); } }
+@keyframes hd-burst { 0% { transform: scale(.2); opacity: 0; } 15%, 70% { opacity: 1; } 100% { transform: scale(1.15); opacity: 0; } }
+@keyframes hd-flick { 50% { transform: scaleY(1.18); } }
+@keyframes hd-flap { 50% { transform: scaleY(.45); } }
+@keyframes hd-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes hd-fly { from { transform: translateX(var(--a)); } to { transform: translateX(var(--b)); } }
+@keyframes hd-wave { 50% { transform: translateY(36px); } }
+@keyframes hd-float { 50% { transform: translateY(-5px); } }
+.v3 .hd-tw {animation: hd-tw 1.8s ease-in-out infinite;}
+.v3 .hd-fall {animation: hd-fall 10s linear infinite;}
+.v3 .hd-burst {transform-box: fill-box; transform-origin: center; animation: hd-burst 2.6s ease-out infinite;}
+.v3 .hd-flick {transform-box: fill-box; transform-origin: 50% 100%; animation: hd-flick .7s ease-in-out infinite;}
+.v3 .hd-flap {transform-box: fill-box; transform-origin: center; animation: hd-flap .45s ease-in-out infinite;}
+.v3 .hd-sway {transform-box: fill-box; transform-origin: 50% 0; animation: hd-sway 3s ease-in-out infinite;}
+.v3 .hd-fly {animation: hd-fly 24s linear infinite;}
+.v3 .hd-wave {animation: hd-wave 3.4s ease-in-out infinite;}
+.v3 .hd-float {animation: hd-float 3s ease-in-out infinite;}
+/* Settings › Højtider og mærkedage */
+.hday-list {display: grid; gap: 6px; margin-top: 10px;}
+.hday-row {border: 1px solid var(--divider-color); border-radius: 14px; padding: 2px 12px; background: var(--card-background-color);}
+.hday-row.open {border-color: color-mix(in srgb, var(--day) 45%, var(--divider-color));}
+.hday-row.off {opacity: .62;}
+.hday-head {display: flex; align-items: center; gap: 10px;}
+.hday-open {flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 0; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; color: inherit;}
+.hday-dot {flex: 0 0 auto; width: 12px; height: 12px; border-radius: 50%; background: var(--day); box-shadow: 0 0 0 4px color-mix(in srgb, var(--day) 18%, transparent);}
+.hday-text {min-width: 0;} .hday-text b {display: inline-flex; align-items: center; gap: 8px;} .hday-text small {display: block; color: var(--secondary-text-color); font-size: 12.5px;}
+.hday-text .tag {display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: color-mix(in srgb, #12B886 16%, transparent); color: #0F7A55;}
+.hday-verb {margin-left: auto; color: var(--secondary-text-color); font-size: 13px; font-weight: 600;}
+.hday-switch {flex: 0 0 auto; position: relative; width: 46px; height: 28px; border-radius: 999px; border: 0; cursor: pointer; background: var(--divider-color); transition: background .2s;}
+.hday-switch[aria-checked="true"] {background: var(--rema-accent);}
+.hday-switch i {position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: left .2s;}
+.hday-switch[aria-checked="true"] i {left: 21px;}
+.hday-form {display: grid; gap: 10px; padding: 4px 0 12px 24px;}
+.hday-steps {display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px;}
+.hday-step {display: inline-flex; align-items: center; gap: 4px;} .hday-step output {min-width: 28px; text-align: center; font-variant-numeric: tabular-nums;}
+.hday-person {display: flex; gap: 8px; align-items: center; margin-top: 6px;} .hday-person input[type="text"] {flex: 1; min-width: 0;}
 @keyframes twinkle { 50% { opacity: .25; } }
 .v3 .steam {animation: steam 3s ease-in-out infinite;}
 @keyframes steam { 0% { transform: translateY(4px); opacity: 0; } 40% { opacity: 1; } 100% { transform: translateY(-10px); opacity: 0; } }
