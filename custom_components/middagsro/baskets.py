@@ -116,10 +116,11 @@ async def _search_shop(other: RemaConfigEntry, lines: list[dict[str, Any]]) -> d
         if cart is None or read is None:
             return None
         try:
-            return await read()
+            found: dict[str, Any] | None = await read()
         except Exception as err:  # the estimate stands in for the fees
             _LOGGER.debug("Fees from %s could not be read: %s", store_of(other.data), err)
             return None
+        return found
 
     results, shop_terms = await asyncio.gather(
         asyncio.gather(*(one(line) for line in lines)), terms()
