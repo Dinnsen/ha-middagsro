@@ -351,6 +351,70 @@ async def test_token_refresh_and_relogin() -> None:
         await client.async_search_products("x")
 
 
+async def test_refresh_refused_with_500_logs_in_again() -> None:
+    """REMA answers an ended session with 500: once may be busy, twice means log in."""
+    client, session = await logged_in()
+    session.on("GET", f"{API}/search/products", FakeResponse(data={"data": []}))
+    session.on("POST", f"{SHOP}/api/auth/refresh", FakeResponse(500))
+    logins = sum(1 for call in session.calls if call[1] == api.LOGIN_API_URL)
+    client._expires_at = 0
+    with pytest.raises(RemaConnectionError):
+        await client.async_search_products("x")
+    assert sum(1 for call in session.calls if call[1] == api.LOGIN_API_URL) == logins
+    await client.async_search_products("x")  # the second 500: a fresh login
+    assert sum(1 for call in session.calls if call[1] == api.LOGIN_API_URL) == logins + 1
+    # A refresh that works resets the count.
+    client._expires_at = 0
+    session.on("POST", f"{SHOP}/api/auth/refresh", FakeResponse(500))
+    with pytest.raises(RemaConnectionError):
+        await client.async_search_products("x")
+    client._expires_at = 0
+    session.on(
+        "POST",
+        f"{SHOP}/api/auth/refresh",
+        FakeResponse(data={"tokens": {"access_token": token(4242, 7200)}}),
+    )
+    await client.async_search_products("x")
+    assert client._refresh_failures == 0
+
+
+async def test_login_redirects_stay_with_rema() -> None:
+    """Redirects are followed one at a time, and only to REMA's own sites."""
+    session = FakeSession()
+    login_routes(session)
+    session.on(
+        "GET",
+        f"{SHOP}/konto/auth",
+        FakeResponse(
+            302, url=f"{SHOP}/konto/auth", headers={"Location": "https://login.rema1000.dk/?c=1"}
+        ),
+    )
+    session.on(
+        "GET", "https://login.rema1000.dk/?c=1", FakeResponse(url="https://login.rema1000.dk/?c=1")
+    )
+    client = RemaClient(session, "a", "b")  # type: ignore[arg-type]
+    assert await client.async_login() == 4242
+    assert all(
+        call[2].get("allow_redirects") is False for call in session.calls if call[0] == "GET"
+    )
+    assert ("GET", "https://login.rema1000.dk/?c=1") in [(c[0], c[1]) for c in session.calls]
+
+    session.on(
+        "GET",
+        f"{SHOP}/konto/auth",
+        FakeResponse(302, headers={"Location": "https://evil.example/login"}),
+    )
+    session.on("GET", f"{SITE}/konto/auth", FakeResponse(302, headers={"Location": "http://x.dk/"}))
+    with pytest.raises(RemaApiError, match="another site"):
+        await client.async_login()
+    assert not any("evil.example" in call[1] for call in session.calls)
+    loop = FakeResponse(302, headers={"Location": f"{SHOP}/konto/auth"})
+    session.on("GET", f"{SHOP}/konto/auth", loop)
+    session.on("GET", f"{SITE}/konto/auth", loop)
+    with pytest.raises(RemaApiError, match="too many redirects"):
+        await client.async_login()
+
+
 async def test_refresh_edge_cases() -> None:
     """Refreshing needs a login and a token in the answer."""
     client = RemaClient(FakeSession(), "a", "b")  # type: ignore[arg-type]
@@ -576,6 +640,34 @@ async def test_add_to_list_merges_like_the_app() -> None:
     assert session.calls[-1][2]["json"] == {"amount": 3, "bought": False}
     await client.async_add_to_list(shopping, name="Opvasketabs")
     assert session.calls[-1][0] == "POST"
+
+
+async def test_add_to_list_that_timed_out_is_not_added_twice() -> None:
+    """A write lost on the way: the list is read before anyone tries again."""
+    client, session = await logged_in()
+    shopping = ShoppingList(2, "Indkøb", [ShoppingListItem(1, "RUGBRØD", False, 1, 60033)])
+    lines = f"{API}/v2/shoppinglists/2"
+
+    def listed(amount: int, bought: bool = False) -> FakeResponse:
+        return FakeResponse(data={"id": 2, "name": "Indkøb", "items": [
+            {"id": 1, "name": "RUGBRØD", "amount": amount, "bought": bought,
+             "store_item_id": 60033}]})  # fmt: skip
+
+    session.on("PATCH", f"{lines}/items/1", aiohttp.ServerTimeoutError("lost"))
+    session.on("GET", lines, listed(3))
+    with patch.object(api, "WRITE_CHECK_DELAY", 0):
+        await client.async_add_to_list(shopping, product_id=60033, amount=2)  # REMA has it
+        assert shopping.items[0].amount == 3
+        session.on("GET", lines, listed(3))
+        with pytest.raises(RemaConnectionError):
+            await client.async_add_to_list(shopping, product_id=60033, amount=1)  # did not
+        reads = sum(1 for call in session.calls if call[:2] == ("GET", lines))
+        assert reads == 1 + api.WRITE_CHECKS
+        session.on("POST", f"{lines}/items", aiohttp.ServerTimeoutError("lost"))
+        session.on("GET", lines, FakeResponse(404, text="gone"), listed(3), listed(3))
+        empty = ShoppingList(2, "Indkøb", [])
+        with pytest.raises(RemaConnectionError):
+            await client.async_add_to_list(empty, product_id=70000, amount=1)
 
 
 async def test_favorites() -> None:

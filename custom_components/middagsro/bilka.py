@@ -8,11 +8,17 @@ like REMA 1000's API: it may stop working if Bilka changes the webshop.
 
 Prices are the delivery warehouse's (store 1653), the webshop's own: close to,
 not always the same as, a Bilka shop's.
+
+In a hit, ``storeData.<store>.price`` is what the store charges now (in øre),
+the top-level ``price`` the price without the offer, and ``offerDescription``
+names the offer ("Skarp pris", "Mix 10 for 25,00", "Se Her" for the avis);
+``beforePrice`` is always 0, so it says nothing.
 """
 
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal, InvalidOperation
 import logging
 import re
 import time
@@ -53,9 +59,12 @@ class BilkaError(RemaApiError):
 
 
 def _kr(value: Any) -> float | None:
+    """Øre as kroner, or None for nothing (0 included: Bilka's "no value")."""
+    if not value or isinstance(value, bool):
+        return None
     try:
-        return round(float(value) / 100, 2) if value else None
-    except (TypeError, ValueError):
+        return float(Decimal(str(value)) / 100)
+    except (InvalidOperation, ValueError):
         return None
 
 
@@ -70,11 +79,17 @@ def to_product(hit: dict[str, Any], store_id: str = STORE) -> Product | None:
     price = _kr(store.get("price")) or _kr(hit.get("sales_price")) or _kr(hit.get("price"))
     if not name or price is None:
         return None
-    normal = (
-        (_kr(store.get("beforePrice")) or price)
-        if store.get("price") is not None
-        else (_kr(hit.get("price")) or price)
-    )
+    offer = str(store.get("offerDescription") or "").strip()
+    try:
+        count = int(store.get("offerCount") or 0)
+    except (TypeError, ValueError):
+        count = 0
+    without = _kr(hit.get("price"))  # the price without the offer
+    if store.get("price") is not None:
+        on_offer = bool(offer) or (count > 1 and _kr(store.get("multiPromoPrice")) is not None)
+    else:  # no store price: the hit's own sales price against its price
+        on_offer = bool(without and without > price)
+    normal = without if on_offer and without and without > price else price
     unit = str(store.get("unitsOfMeasurePriceUnit") or "").strip(" .").lower() or None
     categories = hit.get("categories") or {}
     top = [str(c) for c in categories.get("lvl0") or []]
@@ -82,7 +97,10 @@ def to_product(hit: dict[str, Any], store_id: str = STORE) -> Product | None:
     images = hit.get("images") or []
     netcontent = str(hit.get("netcontent") or "").strip()
     brand = str(hit.get("brand") or "").strip()
-    on_offer = normal > price
+    try:
+        limit = int(store.get("offerMax") or 0) if on_offer else 0
+    except (TypeError, ValueError):
+        limit = 0
     return Product(
         id=product_id,
         name=name,
@@ -100,8 +118,9 @@ def to_product(hit: dict[str, Any], store_id: str = STORE) -> Product | None:
         upcoming_from=None,
         upcoming_is_advertised=False,
         is_organic=bool(hit.get("targetOrganic")) or bool(re.search(r"\bøko", name.lower())),
-        labels=[],
+        labels=[offer] if offer else [],
         image=str(images[0]) if images and isinstance(images[0], str) else None,
+        max_per_order=limit or None,
     )
 
 

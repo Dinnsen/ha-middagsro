@@ -14,7 +14,9 @@ Login flow (as used by the webshop):
                                               refresh_token cookies
 The access token is a JWT (about 1 hour) sent as a Bearer token to
 api.digital.rema1000.dk. It is renewed with POST {site}/api/auth/refresh,
-and if that fails we log in again.
+and if that fails we log in again. REMA answers a session that is over with
+HTTP 500, not 401: one 500 may be a busy server, two in a row mean log in again.
+Redirects in the login are followed one at a time, to REMA's own sites only.
 """
 
 from __future__ import annotations
@@ -67,6 +69,9 @@ TJEK_DEALER_ID = "11deC"  # REMA 1000 Danmark on Tjek / eTilbudsavis
 STORE_ID = 1
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30, sock_connect=10)
 TOKEN_REFRESH_MARGIN = 120  # seconds before expiry we renew the token
+MAX_LOGIN_HOPS = 12
+WRITE_CHECKS = 3  # reads of a list after a write that timed out
+WRITE_CHECK_DELAY = 1.0
 # A busy or briefly broken server: try again after a moment, twice.
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
 RETRY_DELAYS = (1.0, 3.0)
@@ -555,6 +560,8 @@ class Product:
     is_organic: bool
     labels: list[str]
     image: str | None
+    # How many a shop sells at the offer price in one order (None: no limit known).
+    max_per_order: int | None = None
 
     @classmethod
     def from_api(cls, data: dict[str, Any], now: datetime | None = None) -> Product:
@@ -846,6 +853,12 @@ def _pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
+def _rema_host(host: str | None) -> bool:
+    """rema1000.dk or one of its sub-sites (login., shop., cphapp., api.digital.)."""
+    host = (host or "").lower()
+    return host == "rema1000.dk" or host.endswith(".rema1000.dk")
+
+
 def _is_json(text: str) -> bool:
     try:
         json.loads(text)
@@ -899,6 +912,7 @@ class RemaClient:
             str, tuple[float, tuple[tuple[int, ...], tuple[str, ...], tuple[str, ...]]]
         ] = {}
         self._primary_list: tuple[float, int] | None = None
+        self._refresh_failures = 0  # HTTP 500s in a row from the token refresh
         self.dealer_id = TJEK_DEALER_ID  # the shop's avis on Tjek
 
     @property
@@ -989,22 +1003,40 @@ class RemaClient:
         params: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
     ) -> URL:
-        """Request a page following redirects; return where we ended up."""
-        try:
-            async with self._session.request(
-                method,
-                url,
-                params=params,
-                headers=headers,
-                allow_redirects=True,
-                timeout=REQUEST_TIMEOUT,
-            ) as resp:
-                await resp.read()
-                if resp.status >= 400:
-                    raise RemaApiError(f"{url} returned HTTP {resp.status}", resp.status)
-                return resp.url
-        except (aiohttp.ClientError, TimeoutError) as err:
-            raise RemaConnectionError(f"Could not reach REMA 1000: {err}") from err
+        """Request a page, following redirects to REMA's own sites; return where we ended up.
+
+        Each hop is checked before it is followed: a login never goes to
+        another site than rema1000.dk's, whatever a redirect says.
+        """
+        address = url
+        for _hop in range(MAX_LOGIN_HOPS):
+            target = URL(address)
+            if target.scheme == "http" and _rema_host(target.host):
+                target = target.with_scheme("https")
+                address = str(target)
+            if target.scheme != "https" or not _rema_host(target.host):
+                raise RemaApiError(f"Login was sent to another site ({target.host})")
+            try:
+                async with self._session.request(
+                    method,
+                    address,
+                    params=params,
+                    headers=headers,
+                    allow_redirects=False,
+                    timeout=REQUEST_TIMEOUT,
+                ) as resp:
+                    await resp.read()
+                    location = resp.headers.get("Location", "")
+                    if resp.status in (301, 302, 303, 307, 308) and location:
+                        address = str(URL(address).join(URL(location)))
+                        method, params = "GET", None
+                        continue
+                    if resp.status >= 400:
+                        raise RemaApiError(f"{address} returned HTTP {resp.status}", resp.status)
+                    return resp.url
+            except (aiohttp.ClientError, TimeoutError) as err:
+                raise RemaConnectionError(f"Could not reach REMA 1000: {err}") from err
+        raise RemaApiError("Login: too many redirects")
 
     def _cookie(self, site: str, name: str) -> str | None:
         """Read a cookie the site has set."""
@@ -1029,11 +1061,20 @@ class RemaClient:
                 headers={**BASE_HEADERS, "Origin": self._site},
                 timeout=REQUEST_TIMEOUT,
             ) as resp:
+                if resp.status == 500:
+                    # REMA answers a session that is over with 500. The first may
+                    # be a busy server; a second in a row: log in again.
+                    self._refresh_failures += 1
+                    if self._refresh_failures >= 2:
+                        self._refresh_failures = 0
+                        raise RemaAuthError("Token refresh refused twice (HTTP 500)")
+                    raise RemaConnectionError("Token refresh returned HTTP 500")
                 if resp.status in RETRY_STATUSES or resp.status >= 500:
                     # REMA is busy: not a reason to log in again with the password.
                     raise RemaConnectionError(f"Token refresh returned HTTP {resp.status}")
                 if resp.status >= 400:
                     raise RemaAuthError(f"Token refresh returned HTTP {resp.status}")
+                self._refresh_failures = 0
                 data = _json_or_error(await resp.text(), "token refresh")
         except (aiohttp.ClientError, TimeoutError) as err:
             raise RemaConnectionError(f"Could not reach REMA 1000: {err}") from err
@@ -1473,15 +1514,43 @@ class RemaClient:
         adding to what was bought last time, and is always set back to unbought.
         """
         existing = shopping_list.find(product_id=product_id, name=name)
-        if existing is None:
-            await self.async_create_item(
-                shopping_list.id, amount=amount, product_id=product_id, name=name
-            )
-            return
-        new_amount = amount if existing.bought else existing.amount + amount
-        await self.async_update_item(shopping_list.id, existing.id, amount=new_amount, bought=False)
-        existing.amount = new_amount
-        existing.bought = False
+        before = existing.amount if existing and not existing.bought else 0
+        target = amount if existing is None or existing.bought else existing.amount + amount
+        try:
+            if existing is None:
+                await self.async_create_item(
+                    shopping_list.id, amount=amount, product_id=product_id, name=name
+                )
+                return
+            await self.async_update_item(shopping_list.id, existing.id, amount=target, bought=False)
+        except RemaConnectionError:
+            # Lost on the way: REMA may have done it. Look before anyone tries
+            # again, so a second send never puts the item on twice.
+            if not await self._async_written(shopping_list.id, product_id, name, target, before):
+                raise
+        if existing is not None:
+            existing.amount = target
+            existing.bought = False
+
+    async def _async_written(
+        self, list_id: int, product_id: int | None, name: str | None, target: int, before: int
+    ) -> bool:
+        """After a write that timed out: is the line on the list at the wanted amount?
+
+        Read a few times, a moment apart (REMA's list can lag). ``before``: the
+        line's amount before the write, so an unchanged line is not taken for it.
+        """
+        for attempt in range(WRITE_CHECKS):
+            if attempt:
+                await asyncio.sleep(WRITE_CHECK_DELAY)
+            try:
+                current = await self.async_get_list(list_id)
+            except RemaError:
+                continue
+            line = current.find(product_id=product_id, name=name)
+            if line is not None and not line.bought and line.amount == target != before:
+                return True
+        return False
 
     # ------------------------------------------------------------ products
 

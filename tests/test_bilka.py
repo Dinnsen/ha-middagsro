@@ -74,6 +74,36 @@ def test_to_product() -> None:
     assert not plain.is_campaign
     assert plain.underline is None
     assert plain.image is None
+    # The store's price is what it charges; the hit's price is the one without the offer,
+    # and beforePrice is always 0.
+    offer = bilka.to_product(
+        {"id": 2, "name": "Smør", "price": 2500, "storeData": {"1653": {
+            "price": 1500, "beforePrice": 0, "offerDescription": "Skarp pris", "offerMax": 2}}}
+    )  # fmt: skip
+    assert offer is not None
+    assert (offer.price, offer.normal_price, offer.is_campaign) == (15.0, 25.0, True)
+    assert (offer.max_per_order, offer.labels) == (2, ["Skarp pris"])
+    mix = bilka.to_product(
+        {"id": 3, "name": "Bananer", "price": 275, "storeData": {"1653": {
+            "price": 275, "beforePrice": 0, "offerDescription": "", "offerCount": 10,
+            "multiPromoPrice": "2500", "offerMax": 0}}}
+    )  # fmt: skip
+    assert mix is not None
+    assert (mix.price, mix.normal_price, mix.is_campaign, mix.max_per_order) == (
+        2.75,
+        2.75,
+        True,
+        None,
+    )
+    store_price = bilka.to_product(
+        {"id": 4, "name": "Mælk", "price": 1500, "storeData": {"1653": {"price": 1105}}}
+    )
+    assert store_price is not None
+    assert (store_price.price, store_price.normal_price, store_price.is_campaign) == (
+        11.05,
+        11.05,
+        False,
+    )
     assert bilka.to_product({"name": "Uden id", "price": 100}) is None
     assert bilka.to_product({"id": 1, "name": "Uden pris"}) is None
     assert bilka.to_product({"id": 1, "price": "x", "name": "Pris?"}) is None

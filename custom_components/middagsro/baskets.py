@@ -5,13 +5,16 @@ its own Middagsro entry), the plan's lines are searched there with the account's
 own prices, and the found products can be put in that shop's basket. Middagsro
 never chooses a delivery time and never orders: the family finishes in the shop.
 
-The fees (delivery, packing) depend on the family's choices in the shop, so the
-panel adds them; this only sums the goods.
+The fees, the minimum order and (Nemlig.com) the cheapest delivery time are read
+from the shop's own basket when the entry has a login; the panel adds them to the
+goods. Without a login the panel's own estimate stands in for them.
 """
 
 from __future__ import annotations
 
 import asyncio
+from decimal import ROUND_HALF_UP, Decimal
+import logging
 from typing import TYPE_CHECKING, Any
 
 from .bilka import BILKA_ID
@@ -23,6 +26,8 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from .coordinator import RemaConfigEntry
+
+_LOGGER = logging.getLogger(__name__)
 
 WEBSHOPS = (NEMLIG_ID, BILKA_ID)
 _CONCURRENCY = 4
@@ -49,6 +54,24 @@ def _lines(plan: dict[str, Any]) -> list[dict[str, Any]]:
         for line in plan.get("shopping") or []
         if not line.get("skipped") and not line.get("buy_at")
     ][:_MAX_LINES]
+
+
+def money(value: float) -> float:
+    """Kroner rounded half up to whole øre."""
+    return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def cost(product: Any, packages: int) -> float:
+    """What ``packages`` of a product cost: an offer's limit per order counted.
+
+    Over the limit the shop charges the price without the offer.
+    """
+    price = float(product.price or 0)
+    limit = getattr(product, "max_per_order", None)
+    normal = getattr(product, "normal_price", None) or price
+    if limit and packages > limit and normal > price:
+        return money(limit * price + (packages - limit) * normal)
+    return money(price * packages)
 
 
 def _query(line: dict[str, Any]) -> str:
@@ -84,10 +107,24 @@ async def _search_shop(other: RemaConfigEntry, lines: list[dict[str, Any]]) -> d
                 "image": product.image,
             },
             "packages": packages,
-            "cost": round(product.price * packages, 2),
+            "cost": cost(product, packages),
+            "max_per_order": getattr(product, "max_per_order", None),
         }
 
-    results = await asyncio.gather(*(one(line) for line in lines))
+    async def terms() -> dict[str, Any] | None:
+        read = getattr(client, "async_terms", None)
+        if cart is None or read is None:
+            return None
+        try:
+            found: dict[str, Any] | None = await read()
+        except Exception as err:  # the estimate stands in for the fees
+            _LOGGER.debug("Fees from %s could not be read: %s", store_of(other.data), err)
+            return None
+        return found
+
+    results, shop_terms = await asyncio.gather(
+        asyncio.gather(*(one(line) for line in lines)), terms()
+    )
     items = [item for item in results if item]
     found = {item["line_id"] for item in items}
     return {
@@ -98,7 +135,8 @@ async def _search_shop(other: RemaConfigEntry, lines: list[dict[str, Any]]) -> d
         "pickup": getattr(cart, "pickup_name", "") or "",
         "items": items,
         "missing": [line.get("name") for line in lines if line.get("id") not in found],
-        "total": round(sum(item["cost"] for item in items), 2),
+        "total": money(sum(item["cost"] for item in items)),
+        "terms": shop_terms,
     }
 
 
@@ -112,7 +150,7 @@ async def async_compare(
         "store": store_of(entry.data),
         "name": store_name(store_of(entry.data)),
         "count": len(lines),
-        "total": round(sum(line.get("cost") or 0 for line in lines), 2),
+        "total": money(sum(line.get("cost") or 0 for line in lines)),
         "priced": sum(1 for line in lines if line.get("cost")),
     }
     shops = await asyncio.gather(*(_search_shop(o, lines) for o in webshop_entries(hass, entry)))

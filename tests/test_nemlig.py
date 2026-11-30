@@ -13,11 +13,14 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
     AiohttpClientMocker,
     AiohttpClientMockResponse,
 )
+from yarl import URL
 
 from custom_components.middagsro.api import RemaAuthError, RemaConnectionError, ShoppingList
 from custom_components.middagsro.bilka import BilkaError
 from custom_components.middagsro.const import DOMAIN
 from custom_components.middagsro.nemlig import (
+    AUTH_COOKIE,
+    BFF,
     NEMLIG_ID,
     SEARCH,
     SITE,
@@ -25,6 +28,10 @@ from custom_components.middagsro.nemlig import (
     NemligError,
     NemligQueueError,
     basket_items,
+    basket_terms,
+    bff_blocks,
+    bff_offer,
+    cheapest_slot,
     new_session_kwargs,
     offer_groups,
     to_offer,
@@ -130,7 +137,8 @@ def test_products_offers_and_basket() -> None:
         "Letmælk",
         "l",
     )
-    assert product.is_organic and product.is_campaign and not product.is_advertised
+    # "Discount" alone is Nemlig's everyday mark, not an offer.
+    assert product.is_organic and not product.is_campaign and not product.is_advertised
     assert to_product({**MILK, "Availability": {"IsDeliveryAvailable": False}}) is None
     assert to_product({"Id": "x", "Name": "Mælk", "Price": 1}) is None
     assert to_product({"Id": "1", "Name": "Mælk", "Price": "?"}) is None
@@ -166,6 +174,7 @@ async def test_login_search_offers_and_basket(
     login = next(c for c in aioclient_mock.mock_calls if str(c[1]).endswith("/webapi/login"))
     assert login[3]["Authorization"] == "Bearer token"
 
+    aioclient_mock.get(f"{BFF}/page", status=404)  # the old offer lists stand in
     aioclient_mock.get(f"{SITE}/tilbud", json=PAGE)
     aioclient_mock.get(
         f"{BASE}/Products/GetByProductGroupId",
@@ -359,12 +368,255 @@ async def test_session_ended_logs_in_again(
         await nemlig.async_search("mælk")
     aioclient_mock.clear_requests()
     login_mocks(aioclient_mock)
+    aioclient_mock.get(f"{BFF}/page", status=500)
     aioclient_mock.get(f"{SITE}/tilbud", json=PAGE)
     aioclient_mock.get(f"{BASE}/Products/GetByProductGroupId", status=500)
     assert await nemlig.async_offers() == []
     aioclient_mock.post(f"{SITE}/webapi/basket/AddToBasket", exc=TimeoutError())
     aioclient_mock.get(f"{SITE}/webapi/basket/GetBasket", json=basket(2))
     await nemlig.async_set_amount(2301199, 2)  # timed out, but the basket has it
+
+
+def test_campaign_prices() -> None:
+    """The basket's price: CampaignPrice for a discount (also above Price), TotalPrice
+    for a multi-buy; a gift, a sold-out product and the Discount label are no offers."""
+    hit = {"Id": "1", "Name": "Smør", "Price": 25.0, "UnitPriceCalc": 100.0}
+    discount = {
+        "Type": "ProductCampaignDiscount",
+        "CampaignPrice": 19.95,
+        "CampaignUnitPrice": 79.8,
+        "MaxQuantity": 2,
+        "IntervalEnd": "2026-12-06T22:59:59Z",
+    }
+    product = to_product({**hit, "Campaign": discount})
+    assert product is not None
+    assert (product.price, product.normal_price, product.compare_unit_price) == (19.95, 25.0, 79.8)
+    assert product.is_campaign and product.max_per_order == 2
+    assert product.price_valid_to == "2026-12-06T22:59:59Z"
+    offer = to_offer({**hit, "Campaign": discount}, *week_of(datetime(2026, 12, 2, tzinfo=UTC)))
+    assert offer is not None
+    assert (offer.price, offer.pre_price) == (19.95, 25.0)
+    assert offer.description and "(max 2 stk.)" in offer.description
+
+    # "God pris": the basket charges CampaignPrice, above Price. The price, no offer.
+    dearer = to_product({**hit, "Campaign": {"CampaignPrice": 29.0, "Code": "K"}})
+    assert dearer is not None
+    assert (dearer.price, dearer.normal_price, dearer.is_campaign) == (29.0, 29.0, False)
+    assert dearer.max_per_order is None
+
+    gift = to_product(
+        {
+            **hit,
+            "Campaign": {
+                "Type": "ProductCampaignFreeProduct",
+                "CampaignPrice": 0.0,
+                "MaxQuantity": 1,
+            },
+        }
+    )
+    assert gift is not None and (gift.price, gift.is_campaign) == (25.0, False)
+
+    multi = {"MinQuantity": 3, "TotalPrice": 60.0, "CampaignPrice": 20.0}
+    three = to_product({**hit, "Campaign": multi})
+    assert three is not None and (three.price, three.is_campaign) == (25.0, True)
+    offer = to_offer({**hit, "Campaign": multi}, *week_of(datetime(2026, 12, 2, tzinfo=UTC)))
+    assert offer is not None
+    assert (offer.price, offer.quantity, offer.pre_price) == (60.0, "3 stk.", 75.0)
+
+    sold_out = {**hit, "Availability": {"IsDeliveryAvailable": True, "IsAvailableInStock": False}}
+    assert to_product(sold_out) is None
+    plain = to_product({**hit, "Labels": ["Discount"], "DiscountItem": True})
+    assert plain is not None and not plain.is_campaign
+    assert to_product({**hit, "Price": 0.125}).price == 0.13  # half up to whole øre
+
+
+OFFER_PAGE = {
+    "pageContent": [
+        {"contentType": "AdformBanner"},
+        {"contentType": "ProductList", "header": {"title": "Skarp pris"}, "products": [
+            {"id": "11", "title": "Short ribs", "description": "1 kg", "price": 10000,
+             "priceOriginal": None, "campaignLines": [{"text": "Skarp pris"}],
+             "pricePerUnit": {"value": 10000, "unitType": "Weight"},
+             "availability": {"type": "Available"},
+             "image": {"source": "https://img/11.webp"}},
+            {"id": "12", "title": "Udsolgt", "price": 500, "availability": {"type": "SoldOut"}},
+        ]},
+        {"contentType": "ProductList", "header": {"title": "Undgå madspild"}, "products": [
+            {"id": "13", "title": "Kort dato", "price": 500, "priceOriginal": 1000},
+        ]},
+        {"contentType": "ProductList", "header": {
+            "title": "Mejeri og æg", "button": {"label": "Se alle", "url": "/tilbud/mejeri-og-aeg"}},
+         "products": [{"id": "21", "title": "Smør", "price": 1500, "priceOriginal": 2500}]},
+        {"contentType": "ProductList", "header": {
+            "title": "Drikkevarer", "button": {"label": "Se alle", "url": "/tilbud/drikkevarer"}},
+         "products": [{"id": "31", "title": "Cola", "price": 2000, "priceOriginal": 2500}]},
+    ]
+}  # fmt: skip
+DAIRY_PAGE = {
+    "pageContent": [
+        {"contentType": "ProductList", "header": {"title": "Lurpak kun 12 kr."}, "products": [
+            {"id": "21", "title": "Smør", "price": 1500, "priceOriginal": 2500},
+            {"id": "22", "title": "Ost", "price": 3000, "priceOriginal": None,
+             "campaignBadge": {"primaryText": "God pris"}},
+            {"id": "23", "title": "Yoghurt", "price": 1200, "priceOriginal": 1500,
+             "campaignLines": [{"text": "2 stk. 15,-"}], "labelMaxQuantity": 4},
+            {"id": "24", "title": "Gave", "price": 0, "priceOriginal": 2000},
+            {"id": "25", "title": "Dyrere", "price": 3000, "priceOriginal": 2500},
+        ]},
+    ]
+}  # fmt: skip
+
+
+def test_offer_page_data() -> None:
+    blocks = bff_blocks(OFFER_PAGE)
+    assert [(h, p) for h, p, _i in blocks] == [
+        ("Skarp pris", ""),
+        ("Undgå madspild", ""),
+        ("Mejeri og æg", "/tilbud/mejeri-og-aeg"),
+        ("Drikkevarer", "/tilbud/drikkevarer"),
+    ]
+    assert bff_blocks("x") == []
+    start, end = week_of(datetime(2026, 12, 2, tzinfo=UTC))
+    pair = bff_offer(blocks[0][2][0], start, end, listed=True)
+    assert pair is not None
+    offer, product = pair
+    assert (offer.id, offer.price, offer.pre_price) == ("nemlig-11", 100.0, None)
+    assert (product.compare_unit, product.compare_unit_price) == ("kg", 100.0)
+    assert product.image == "https://img/11.webp"
+    assert bff_offer(blocks[0][2][1], start, end, listed=True) is None  # sold out
+    items = DAIRY_PAGE["pageContent"][0]["products"]
+    found = [bff_offer(i, start, end, listed=False) for i in items]
+    assert [p[0].id if p else None for p in found] == ["nemlig-21", None, "nemlig-23", None, None]
+    yoghurt = found[2]
+    assert yoghurt is not None
+    assert (yoghurt[0].price, yoghurt[0].quantity, yoghurt[1].max_per_order) == (15.0, "2 stk.", 4)
+    assert bff_offer({"id": "x"}, start, end, listed=True) is None
+
+
+async def test_offers_from_the_offer_page(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The offer lists, then every category's own page; a page that fails keeps its block."""
+    nemlig = client(hass)
+    login_mocks(aioclient_mock)
+
+    async def page(method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        path = url.query["path"]
+        if path == "/tilbud":
+            return AiohttpClientMockResponse(method, url, json=OFFER_PAGE)
+        if path == "/tilbud/mejeri-og-aeg":
+            return AiohttpClientMockResponse(method, url, json=DAIRY_PAGE)
+        return AiohttpClientMockResponse(method, url, status=500)
+
+    aioclient_mock.get(f"{BFF}/page", side_effect=page)
+    offers = await nemlig.async_offers()
+    # Skarp pris first; madspild left out; Drikkevarer's page failed: its block stands in.
+    assert [o.id for o in offers] == ["nemlig-11", "nemlig-31", "nemlig-21", "nemlig-23"]
+    assert [p.id for p in nemlig.known([11, 23])] == [11, 23]
+    assert not any(str(c[1]).startswith(f"{SITE}/tilbud") for c in aioclient_mock.mock_calls)
+
+
+def test_basket_fees_and_cheapest_time() -> None:
+    data = {
+        "Email": "kunde@example.com",
+        "TotalBagsPrice": 6.0,
+        "TotalDepositsPrice": 0.0,
+        "DeliveryPrice": 29.0,
+        "IsMinTotalValid": False,
+        "MinimumOrderTotal": 300.0,
+        "FormattedDeliveryTime": "Tirsdag 3. nov. kl. 17-20",
+        "Lines": [{"Id": "1", "Quantity": 1}],
+    }
+    terms = basket_terms(data)
+    assert terms["mode"] == "home" and terms["delivery"] == 29.0 and terms["bags"] == 6.0
+    assert (terms["minimum"], terms["minimum_met"], terms["empty"]) == (300.0, False, False)
+    assert terms["slot"] == "Tirsdag 3. nov. kl. 17-20"
+    assert basket_terms({"Lines": []})["empty"] is True
+    days = {
+        "DayRangeHours": [
+            {"DayHours": [
+                {"Date": "2026-11-03T00:00:00", "StartHour": 7, "EndHour": 9,
+                 "DeliveryPrice": 0.0, "Availability": 1},
+                {"Date": "2026-11-03T00:00:00", "StartHour": 14, "EndHour": 21,
+                 "DeliveryPrice": 19.0, "Availability": 0},
+            ]},
+            {"DayHours": [
+                {"Date": "2026-11-04T00:00:00", "StartHour": 14, "EndHour": 21,
+                 "DeliveryPrice": 12.0, "Availability": 0},
+                {"Date": "x", "StartHour": 1, "DeliveryPrice": 5.0, "Availability": 0},
+            ]},
+        ]
+    }  # fmt: skip
+    assert cheapest_slot(days) == (5.0, None)
+    days["DayRangeHours"][1]["DayHours"].pop()
+    assert cheapest_slot(days) == (12.0, "ons 14-21")
+    assert cheapest_slot(None) == (None, None)
+
+
+async def test_terms_read_from_the_account(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    nemlig = client(hass)
+    login_mocks(aioclient_mock)
+    aioclient_mock.get(
+        f"{SITE}/webapi/basket/GetBasket",
+        json={"Email": "kunde@example.com", "DeliveryPrice": 0.0, "Lines": []},
+    )
+    aioclient_mock.get(
+        f"{SITE}/webapi/v2/Delivery/GetDeliveryDays",
+        json={"DayRangeHours": [{"DayHours": [
+            {"Date": "2026-11-05T00:00:00", "StartHour": 17, "EndHour": 22,
+             "DeliveryPrice": 9.0, "Availability": 0}]}]},
+    )  # fmt: skip
+    terms = await nemlig.async_terms()
+    assert (terms["delivery_from"], terms["delivery_from_slot"]) == (9.0, "tor 17-22")
+    aioclient_mock.clear_requests()
+    login_mocks(aioclient_mock)
+    aioclient_mock.get(f"{SITE}/webapi/basket/GetBasket", json={"Email": "a@b.dk", "Lines": []})
+    aioclient_mock.get(f"{SITE}/webapi/v2/Delivery/GetDeliveryDays", status=500)
+    assert (await nemlig.async_terms())["delivery_from"] is None
+
+
+async def test_a_visitors_basket_is_never_used(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A session that ended gives a basket without e-mail: log in again, then give up."""
+    nemlig = client(hass)
+    login_mocks(aioclient_mock)
+    aioclient_mock.get(f"{SITE}/webapi/basket/GetBasket", json={"Email": None, "Lines": []})
+    aioclient_mock.post(f"{SITE}/webapi/basket/AddToBasket", json=basket(1))
+    with pytest.raises(RemaAuthError):
+        await nemlig.async_list()
+    with pytest.raises(RemaAuthError):
+        await nemlig.async_set_amount(2301199, 1)
+    assert not any("AddToBasket" in str(c[1]) for c in aioclient_mock.mock_calls)
+
+
+async def test_saved_session_in_place_of_the_password(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    session = async_get_clientsession(hass)
+    saved: list[dict[str, str]] = []
+    # A saved session logs in without the password.
+    nemlig = NemligClient(session, EMAIL, "", {AUTH_COOKIE: "cookie"}, saved.append)
+    login_mocks(aioclient_mock)
+    assert await nemlig.async_login() == 2630735
+    assert not any(str(c[1]).endswith("/webapi/login") for c in aioclient_mock.mock_calls)
+    # The session is over and there is no password: the login has expired.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{SITE}/", text="<html></html>")
+    aioclient_mock.get(f"{SITE}/webapi/Token", json={"access_token": "token"})
+    aioclient_mock.get(f"{SITE}/webapi/user/GetCurrentUser", json={"DebitorId": None})
+    with pytest.raises(RemaAuthError, match="udløbet"):
+        await nemlig.async_login(force=True)
+    # With a password, it logs in and hands the new session over.
+    aioclient_mock.clear_requests()
+    login_mocks(aioclient_mock)
+    nemlig = NemligClient(session, EMAIL, PASSWORD, None, saved.append)
+    session.cookie_jar.update_cookies({AUTH_COOKIE: "fresh"}, response_url=URL(SITE))
+    assert await nemlig.async_login() == 2630735
+    assert saved == [{AUTH_COOKIE: "fresh"}]
+    assert nemlig.saved == {AUTH_COOKIE: "fresh"}
 
 
 async def test_many_products_are_forgotten(hass: HomeAssistant) -> None:
@@ -380,6 +632,7 @@ async def test_store_client(hass: HomeAssistant, aioclient_mock: AiohttpClientMo
     store = NemligStoreClient(hass, async_get_clientsession(hass), "e", EMAIL, PASSWORD)
     assert store.has_prices and store.cart is store.nemlig and store.dealer_id == NEMLIG_ID
     login_mocks(aioclient_mock)
+    aioclient_mock.get(f"{BFF}/page", status=404)
     aioclient_mock.get(f"{SITE}/tilbud", json=PAGE)
     aioclient_mock.get(f"{BASE}/Products/GetByProductGroupId", json={"Products": [JERSEY]})
     assert await store.async_login() == 2630735
@@ -512,3 +765,26 @@ async def test_setup_entry_uses_nemlig(hass: HomeAssistant, mock_panel: Any) -> 
         await hass.config_entries.async_setup(entry.entry_id)
     login.assert_awaited()
     assert entry.state.name == "SETUP_RETRY"
+
+
+async def test_setup_keeps_the_session_in_place_of_the_password(
+    hass: HomeAssistant, mock_panel: Any
+) -> None:
+    """After a login with the password, the entry keeps the session and drops the password."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="store_nemlig",
+        data={CONF_STORE: NEMLIG_ID, CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD},
+    )
+    entry.add_to_hass(hass)
+
+    async def login(self: NemligStoreClient) -> int:
+        assert self.nemlig.password == PASSWORD and self.nemlig.saved == {}
+        self.nemlig.on_session({AUTH_COOKIE: "cookie"})
+        raise NemligError("nede")  # stop the setup here
+
+    with patch.object(NemligStoreClient, "async_login", login):
+        await hass.config_entries.async_setup(entry.entry_id)
+    assert CONF_PASSWORD not in entry.data
+    assert entry.data["session"] == {AUTH_COOKIE: "cookie"}
+    assert entry.data[CONF_EMAIL] == EMAIL
