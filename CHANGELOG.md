@@ -2,6 +2,27 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.0] - 2026-11-30
+
+Denne udgave samler betaerne 3.1.0b1–3.1.0b5; detaljerne står under hver beta nedenfor.
+
+### Added
+- **Hurtig-knappen (+)** på alle sider: ét felt, der både konterer et beløb og sætter varer på listen, med *Ofte købt* som billeder (3.1.0b1–b3).
+- **Højtidspynt på forsiden** og **Indstillinger › Højtider og mærkedage** (3.1.0b4).
+- **Rigtige gebyrer i "Hvad koster kurven andre steder?"**: levering, pakkeservice, poser, pant og minimumskøb fra jeres egen kurv, og Nemlig.com's billigste ledige leveringstid (3.1.0b5).
+- **Alle Nemlig.com-tilbud** fra kategorisiderne, og **max pr. ordre** på tilbud regnes med i prisen (3.1.0b5).
+- **Login gemmes som session i stedet for kodeord** for Nemlig.com og BilkaToGo (3.1.0b5).
+
+### Fixed
+- Nemlig.com: rigtig pris på tilbud, "Discount"-mærket er ikke et tilbud, ingen 0-kr.-gaver og ingen udsolgte varer (3.1.0b5).
+- Bilka: tilbud findes igen i søgningen (3.1.0b5).
+- REMA 1000: login går ikke i stå, når sessionen er slut, og ingen dobbelte varer efter timeout (3.1.0b5).
+- BilkaToGo: udløbet session logger stille ind igen, rate-limit er ikke "forkert kodeord", og hjemlevering flyttes aldrig til afhentning (3.1.0b5).
+- Nemlig.com: aldrig en anonym kurv (3.1.0b5).
+
+### Notes
+- Nemlig.com og BilkaToGo: kodeordet fjernes fra opsætningen efter første login. Afslutter butikken sessionen, beder Home Assistant om det igen.
+
 ## [3.1.0b5] - 2026-11-30
 
 ### Fixed
