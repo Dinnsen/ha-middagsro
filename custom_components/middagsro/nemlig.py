@@ -10,6 +10,15 @@ Uses the webshop's own calls, as the browser makes them (unofficial, like REMA
   Skarp pris, Dagstilbud ...), read with ``Products/GetByProductGroupId``.
 - ``basket/AddToBasket`` sets a product's quantity in the basket (an absolute
   quantity, 0 removes it) and answers with the whole basket.
+- ``productbff/api/web/page?path=/tilbud`` is the offer page as data: its offer
+  lists and one block per category, each with a "Se alle" page of its own.
+- ``v2/Delivery/GetDeliveryDays`` lists the delivery times with their price (read
+  only: the family chooses the time on nemlig.com).
+
+Prices: with a discount campaign ``Price`` is the price before the offer and
+``CampaignPrice`` the one the basket charges (also when it is higher: then it is
+no offer). A multi-buy (``MinQuantity`` > 1) costs ``TotalPrice`` for that many.
+The "Discount" label alone is Nemlig's everyday mark, not an offer.
 
 Nemlig.com sits behind a Queue-it waiting room: a session without its accept
 cookie is sent to ``nemlig.queue-it.net``, which (when there is no real queue)
@@ -17,14 +26,18 @@ sends it straight back with a ``queueittoken`` that the site exchanges for the
 cookie. The client follows that the way a browser does, and only between the
 two sites; a real queue or a check that needs a browser is reported as such.
 
-The password stays in the config entry; tokens and cookies live only in memory.
+After a login the session cookie (``.ASPXAUTH``, about a year) is handed to the
+config entry instead of the password. A dead session gives an anonymous basket,
+not an error, so every basket read checks that it is the account's.
 Middagsro never chooses a delivery time and never places an order.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 import logging
 import re
 import time
@@ -53,6 +66,10 @@ NEMLIG_ID = "nemlig"
 NEMLIG_NAME = "Nemlig.com"
 SITE = "https://www.nemlig.com"
 SEARCH = "https://webapi.prod.knl.nemlig.it/searchgateway/api/search"
+BFF = "https://webapi.prod.knl.nemlig.it/productbff/api/web"
+# The webshop's own version; Nemlig may turn an old one away. Update it here.
+APP_VERSION = "11.236.2"
+AUTH_COOKIE = ".ASPXAUTH"
 TIMEOUT = aiohttp.ClientTimeout(total=25)
 TOKEN_TTL = 240  # seconds; Nemlig's tokens last 300
 SETTINGS_TTL = 1800
@@ -60,6 +77,10 @@ OFFERS_TTL = 3600
 SEARCH_CACHE = 3600
 MAX_PRODUCTS = 3000
 MAX_GROUPS = 8
+MAX_OFFERS = 1500
+MAX_CATEGORY_PAGES = 16
+FREE = "ProductCampaignFreeProduct"
+DELIVERY_DAYS = 7
 # The webshop sends these with every call; an unknown client may be turned away.
 _HEADERS = {
     "User-Agent": (
@@ -69,7 +90,7 @@ _HEADERS = {
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "da-DK,da;q=0.9,en;q=0.5",
     "platform": "web",
-    "version": "11.236.2",
+    "version": APP_VERSION,
     "device-size": "desktop",
 }
 # What a browser sends for a page (the waiting room answers pages, not API calls).
@@ -85,6 +106,11 @@ MAX_HOPS = 10
 # Product groups on the offer page that are not the week's offers.
 _NOT_OFFERS = re.compile(r"favorit|madspild|sponsor|gave|inspiration|nyhed", re.IGNORECASE)
 _UNIT = re.compile(r"kr\.?\s*/\s*([a-zæøå]+)", re.IGNORECASE)
+# The offer lists on /tilbud (the other blocks there are categories).
+_OFFER_LISTS = re.compile(r"skarp pris|priskup|dagstilbud", re.IGNORECASE)
+# "2 stk. 15,-" or "Mix 3 stk. 35,-": a multi-buy on an offer page.
+_MULTI = re.compile(r"^(?:mix\s+)?(\d+)\s*stk\.?\s*(\d+(?:[.,]\d+)?)", re.IGNORECASE)
+_BFF_UNITS = {"Weight": "kg", "Volume": "l", "Pieces": "stk"}
 
 
 class NemligError(RemaApiError):
@@ -109,10 +135,55 @@ def new_session_kwargs() -> dict[str, Any]:
 
 
 def _num(value: Any) -> float | None:
+    """Kroner rounded half up to whole øre (never a binary-float half-way surprise)."""
+    if value is None or isinstance(value, bool):
+        return None
     try:
-        return round(float(value), 2) if value is not None else None
+        return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _ore(value: Any) -> float | None:
+    """An amount in øre (the product API's prices) as kroner."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(Decimal(str(value)) / 100)
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _campaign_price(campaign: dict[str, Any]) -> float | None:
+    """What one piece costs with a single-item campaign, or None for none/multi-buy."""
+    if not campaign:
+        return None
+    try:
+        if int(campaign.get("MinQuantity") or 0) > 1:
+            return None
     except (TypeError, ValueError):
         return None
+    if campaign.get("Type") == FREE:
+        return None  # a gift (one free with an order) is no price for the plan
+    return _num(campaign.get("CampaignPrice"))
+
+
+def _multi(campaign: dict[str, Any]) -> tuple[int, float] | None:
+    """(pieces, total) of a multi-buy campaign ("3 for 48 kr."), or None."""
+    try:
+        pieces = int(campaign.get("MinQuantity") or 0)
+    except (TypeError, ValueError):
+        return None
+    total = _num(campaign.get("TotalPrice")) or _num(campaign.get("CampaignPrice"))
+    return (pieces, total) if pieces > 1 and total else None
+
+
+def _max(value: Any) -> int | None:
+    try:
+        number = int(value or 0)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
 
 
 def _pid(value: Any) -> int | None:
@@ -129,20 +200,35 @@ def _organic(item: dict[str, Any]) -> bool:
 
 
 def to_product(item: dict[str, Any]) -> Product | None:
-    """A Nemlig product in the shape the app knows (REMA's products)."""
+    """A Nemlig product in the shape the app knows (REMA's products).
+
+    ``price`` is what the basket charges for one piece now; ``normal_price`` the
+    price without the offer. A product that can't be delivered or is sold out is
+    left out.
+    """
     pid = _pid(item.get("Id"))
     name = " ".join(str(item.get("Name") or "").split())
-    price = _num(item.get("Price"))
-    if pid is None or not name or price is None:
+    normal = _num(item.get("Price"))
+    if pid is None or not name or normal is None:
         return None
     availability = item.get("Availability") or {}
-    if availability and availability.get("IsDeliveryAvailable") is False:
+    if availability and (
+        availability.get("IsDeliveryAvailable") is False
+        or availability.get("IsAvailableInStock") is False
+    ):
         return None
     campaign = item.get("Campaign") or {}
+    if not isinstance(campaign, dict):
+        campaign = {}
+    pay = _campaign_price(campaign)
+    price = normal if pay is None else pay
+    cheaper = pay is not None and pay < normal
+    multi = _multi(campaign)
+    on_offer = cheaper or (multi is not None and multi[1] < normal * multi[0])
     unit_label = str(item.get("UnitPriceLabel") or "")
     unit = _UNIT.search(unit_label)
     labels = [str(label) for label in item.get("Labels") or []]
-    on_offer = bool(campaign) or "Discount" in labels
+    unit_price = _num(campaign.get("CampaignUnitPrice")) if pay is not None else None
     return Product(
         id=pid,
         name=name,
@@ -150,18 +236,21 @@ def to_product(item: dict[str, Any]) -> Product | None:
         department=str(item.get("ProductMainGroupName") or item.get("Category") or "") or None,
         category=str(item.get("ProductSubGroupName") or item.get("SubCategory") or "") or None,
         price=price,
-        normal_price=price,
+        normal_price=normal if cheaper else price,
         compare_unit=unit.group(1).lower() if unit else None,
-        compare_unit_price=_num(item.get("UnitPriceCalc")),
-        is_advertised=bool(campaign),
+        compare_unit_price=unit_price
+        if unit_price is not None
+        else _num(item.get("UnitPriceCalc")),
+        is_advertised=on_offer,
         is_campaign=on_offer,
-        price_valid_to=str(campaign.get("IntervalEnd") or "") or None,
+        price_valid_to=(str(campaign.get("IntervalEnd") or "") or None) if on_offer else None,
         upcoming_price=None,
         upcoming_from=None,
         upcoming_is_advertised=False,
         is_organic=_organic(item),
         labels=labels,
         image=str(item.get("PrimaryImage") or "") or None,
+        max_per_order=_max(campaign.get("MaxQuantity")) if on_offer else None,
     )
 
 
@@ -171,17 +260,30 @@ def to_offer(item: dict[str, Any], start: datetime, end: datetime) -> Offer | No
     if product is None:
         return None
     campaign = item.get("Campaign") or {}
-    pieces = int(campaign.get("MinQuantity") or 0)
-    total = _num(campaign.get("CampaignPrice") or campaign.get("TotalPrice"))
+    if not isinstance(campaign, dict):
+        campaign = {}
+    multi = _multi(campaign)
+    text = str(item.get("Description") or "") or None
     price: float | None
+    pre_price: float | None = None
     quantity: str | None
     description: str | None
-    if pieces > 1 and total:
+    if multi:
+        pieces, total = multi
         price, quantity = total, f"{pieces} stk."
-        description = f"{pieces} for {total:.2f} kr. · {item.get('Description') or ''}".strip(" ·")
+        before = _num(item.get("Price"))
+        pre_price = _num(before * pieces) if before else None
+        description = f"{pieces} for {total:.2f} kr. · {text or ''}".strip(" ·")
     else:
-        price, quantity = (total or product.price), str(item.get("Description") or "") or None
-        description = str(item.get("Description") or "") or None
+        price, quantity, description = product.price, text, text
+        if (
+            product.normal_price
+            and product.price is not None
+            and product.price < product.normal_price
+        ):
+            pre_price = product.normal_price
+    if product.max_per_order:
+        description = f"{description or ''} (max {product.max_per_order} stk.)".strip()
     valid_from = str(campaign.get("IntervalStart") or "") or start.isoformat()
     valid_to = str(campaign.get("IntervalEnd") or "") or end.isoformat()
     return Offer(
@@ -189,7 +291,7 @@ def to_offer(item: dict[str, Any], start: datetime, end: datetime) -> Offer | No
         heading=product.name,
         description=description,
         price=price,
-        pre_price=None,
+        pre_price=pre_price,
         quantity=quantity,
         valid_from=valid_from,
         valid_to=valid_to,
@@ -197,6 +299,160 @@ def to_offer(item: dict[str, Any], start: datetime, end: datetime) -> Offer | No
         product_names=(product.name,),
         unlinked=False,
     )
+
+
+def _bff_lines(item: dict[str, Any]) -> list[str]:
+    return [
+        str(line.get("text") or "").strip()
+        for line in item.get("campaignLines") or []
+        if isinstance(line, dict)
+    ]
+
+
+def bff_offer(
+    item: dict[str, Any], start: datetime, end: datetime, *, listed: bool
+) -> tuple[Offer, Product] | None:
+    """A product from the offer page's data (prices in øre) as an offer and a product.
+
+    ``listed``: it is on one of the offer lists (Skarp pris, Priskup ...). In a
+    category block only a product that is cheaper than before, or a multi-buy, is
+    an offer; the rest stand there at their normal price ("God pris").
+    """
+    pid = _pid(item.get("id"))
+    name = " ".join(str(item.get("title") or "").split())
+    price = _ore(item.get("price"))
+    if pid is None or not name or not price:
+        return None  # no price, or a gift (free with an order): not for the plan
+    if str((item.get("availability") or {}).get("type") or "Available") != "Available":
+        return None
+    before = _ore(item.get("priceOriginal"))
+    if before is not None and price >= before:
+        return None  # no cheaper than its normal price: no offer
+    lines = _bff_lines(item)
+    multi_line = next((line for line in lines if _MULTI.match(line)), None)
+    multi = _MULTI.match(multi_line) if multi_line else None
+    if not (listed or multi or (before is not None and price < before)):
+        return None
+    limit = _max(item.get("labelMaxQuantity"))
+    text = str(item.get("description") or "") or None
+    per_unit = item.get("pricePerUnit") or {}
+    image = item.get("image") or {}
+    product = Product(
+        id=pid,
+        name=name,
+        underline=(text or "").upper() or None,
+        department=None,
+        category=None,
+        price=price,
+        normal_price=before if before is not None else price,
+        compare_unit=_BFF_UNITS.get(str(per_unit.get("unitType") or "")),
+        compare_unit_price=_ore(per_unit.get("value")),
+        is_advertised=True,
+        is_campaign=True,
+        price_valid_to=None,
+        upcoming_price=None,
+        upcoming_from=None,
+        upcoming_is_advertised=False,
+        is_organic=bool(re.search(r"\bøko", name.lower())),
+        labels=lines,
+        image=(str(image.get("source") or "") or None) if isinstance(image, dict) else None,
+        max_per_order=limit,
+    )
+    quantity: str | None = text
+    offer_price: float | None = price
+    pre_price = before
+    description = text
+    if multi:
+        pieces = int(multi.group(1))
+        offer_price = _num(multi.group(2).replace(",", "."))
+        quantity = f"{pieces} stk."
+        pre_price = _num((before or price) * pieces)
+        description = f"{multi_line} · {text or ''}".strip(" ·")
+    if limit:
+        description = f"{description or ''} (max {limit} stk.)".strip()
+    offer = Offer(
+        id=f"nemlig-{pid}",
+        heading=name,
+        description=description,
+        price=offer_price,
+        pre_price=pre_price,
+        quantity=quantity,
+        valid_from=start.isoformat(),
+        valid_to=end.isoformat(),
+        product_ids=(pid,),
+        product_names=(name,),
+        unlinked=False,
+    )
+    return offer, product
+
+
+def bff_blocks(page: Any) -> list[tuple[str, str, list[dict[str, Any]]]]:
+    """(heading, "Se alle" path, products) of each product list on an offer page."""
+    blocks: list[tuple[str, str, list[dict[str, Any]]]] = []
+    if not isinstance(page, dict):
+        return blocks
+    for block in page.get("pageContent") or []:
+        if not isinstance(block, dict):
+            continue
+        products = block.get("products")
+        if block.get("contentType") != "ProductList" and not products:
+            continue
+        header = block.get("header") or {}
+        heading = str(header.get("title") or "").strip()
+        button = header.get("button") or {}
+        path = str(button.get("url") or "") if isinstance(button, dict) else ""
+        if not re.fullmatch(r"/tilbud/[a-z0-9-]+", path):
+            path = ""
+        items = [p for p in products or [] if isinstance(p, dict)]
+        blocks.append((heading, path, items))
+    return blocks
+
+
+def basket_terms(data: dict[str, Any]) -> dict[str, Any]:
+    """The basket's fees and minimum order, as Nemlig.com charges them now."""
+    lines = [
+        line
+        for line in data.get("Lines") or []
+        if isinstance(line, dict) and int(_num(line.get("Quantity")) or 0) > 0
+    ]
+    return {
+        "mode": "home",
+        "pickup_store": None,
+        "delivery": _num(data.get("DeliveryPrice")),
+        "bags": _num(data.get("TotalBagsPrice")),
+        "deposit": _num(data.get("TotalDepositsPrice")),
+        "packing": None,
+        "minimum": _num(data.get("MinimumOrderTotal")),
+        "minimum_met": data.get("IsMinTotalValid")
+        if isinstance(data.get("IsMinTotalValid"), bool)
+        else None,
+        "slot": str(data.get("FormattedDeliveryTime") or "") or None,
+        "empty": not lines,
+    }
+
+
+def cheapest_slot(data: Any) -> tuple[float | None, str | None]:
+    """The cheapest delivery time that can still be chosen: (price, "tir 14-21")."""
+    best: tuple[float, str] | None = None
+    days = data.get("DayRangeHours") if isinstance(data, dict) else None
+    names = ("man", "tir", "ons", "tor", "fre", "lør", "søn")
+    for day in days or []:
+        if not isinstance(day, dict):
+            continue
+        for hour in day.get("DayHours") or []:
+            if not isinstance(hour, dict) or hour.get("Availability") != 0:
+                continue
+            price = _num(hour.get("DeliveryPrice"))
+            if price is None:
+                continue
+            try:
+                when = datetime.fromisoformat(str(hour.get("Date"))[:10])
+                label = f"{names[when.weekday()]} {int(hour['StartHour'])}-{int(hour['EndHour'])}"
+            except (KeyError, TypeError, ValueError):
+                label = ""
+            if best is None or price < best[0]:
+                best = (price, label)
+    return (best[0], best[1] or None) if best else (None, None)
 
 
 def basket_items(data: dict[str, Any]) -> list[ShoppingListItem]:
@@ -266,11 +522,24 @@ class NemligClient:
 
     pickup_name = ""
 
-    def __init__(self, session: aiohttp.ClientSession, email: str, password: str) -> None:
-        """Keep credentials in the config entry; tokens and cookies live only in memory."""
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        email: str,
+        password: str,
+        saved: dict[str, Any] | None = None,
+        on_session: Callable[[dict[str, str]], None] | None = None,
+    ) -> None:
+        """Log in with a saved session (or, the first time, the password).
+
+        ``on_session`` is told the session after a login with the password, so
+        the config entry can keep it in the password's place.
+        """
         self.session = session
         self.email = email
         self.password = password
+        self.saved = dict(saved or {})
+        self.on_session = on_session
         self.user_id: int | None = None
         self._token: str | None = None
         self._token_at = 0.0
@@ -388,7 +657,11 @@ class NemligClient:
         return token
 
     async def async_login(self, *, force: bool = False) -> int:
-        """Session cookies -> token -> login -> the account's token and number."""
+        """Session cookies -> token -> login -> the account's token and number.
+
+        A saved session is tried first; when it is over, the password (if the
+        entry still has one) logs in again, else the login has expired.
+        """
         async with self._login_lock:
             if not force and self._logged_in and self.user_id:
                 await self._async_token()
@@ -398,6 +671,20 @@ class NemligClient:
             # The front page gives the session its cookies (the waiting room's
             # accept cookie and the XSRF token).
             await self._async_pass_queue()
+            cookie = str(self.saved.get(AUTH_COOKIE) or "")
+            if cookie:
+                self.session.cookie_jar.update_cookies(
+                    {AUTH_COOKIE: cookie}, response_url=URL(SITE)
+                )
+                uid = await self._async_account()
+                if uid is not None:
+                    return uid
+                self.saved = {}  # over: nemlig answers as for a visitor
+                self.session.cookie_jar.clear(lambda morsel: morsel.key == AUTH_COOKIE)
+                if not self.password:
+                    raise RemaAuthError("Nemlig.com-login er udløbet. Log ind igen")
+            if not self.password:
+                raise RemaAuthError("Nemlig.com needs a login")
             await self._async_token(force=True)
             try:
                 answer = await self._raw(
@@ -421,14 +708,33 @@ class NemligClient:
                 answer.get("ErrorMessage") and not answer.get("RedirectUrl")
             ):
                 raise RemaAuthError("Nemlig.com did not accept the login")
-            await self._async_token(force=True)
-            user = await self._raw("GET", f"{SITE}/webapi/user/GetCurrentUser")
-            uid = _pid((user or {}).get("DebitorId")) if isinstance(user, dict) else None
+            uid = await self._async_account()
             if uid is None:
                 raise RemaAuthError("Nemlig.com did not confirm the account")
-            self.user_id, self._logged_in = uid, True
-            self._settings_at = 0.0  # the account's delivery zone and prices
+            self._hand_over_session()
             return uid
+
+    async def _async_account(self) -> int | None:
+        """The account's number with the session's cookies, or None for a visitor."""
+        await self._async_token(force=True)
+        try:
+            user = await self._raw("GET", f"{SITE}/webapi/user/GetCurrentUser")
+        except RemaAuthError:
+            return None
+        uid = _pid((user or {}).get("DebitorId")) if isinstance(user, dict) else None
+        if uid is None:
+            return None
+        self.user_id, self._logged_in = uid, True
+        self._settings_at = 0.0  # the account's delivery zone and prices
+        return uid
+
+    def _hand_over_session(self) -> None:
+        cookie = self.session.cookie_jar.filter_cookies(URL(SITE)).get(AUTH_COOKIE)
+        if cookie is None or not cookie.value:
+            return
+        self.saved = {AUTH_COOKIE: cookie.value}
+        if self.on_session is not None:
+            self.on_session(dict(self.saved))
 
     async def _call(
         self,
@@ -473,11 +779,68 @@ class NemligClient:
         )
 
     async def async_offers(self) -> list[Offer]:
-        """This week's offers on Nemlig's offer page (kept for an hour)."""
+        """This week's offers (kept for an hour): the offer lists first, then every
+        offer on each category's own page. The old product-group calls are the
+        fallback if the offer page's data can't be read."""
         if self._offers and time.monotonic() - self._offers_at < OFFERS_TTL:
             return self._offers
-        settings = await self._async_settings()
         start, end = week_of(datetime.now(UTC))
+        try:
+            offers = await self._async_page_offers(start, end)
+        except (NemligError, RemaConnectionError) as err:
+            _LOGGER.debug("Nemlig.com's offer page data could not be read: %s", err)
+            offers = []
+        if not offers:
+            offers = await self._async_group_offers(start, end)
+        self._offers, self._offers_at = offers[:MAX_OFFERS], time.monotonic()
+        return self._offers
+
+    async def _async_page(self, path: str) -> Any:
+        return await self._call("GET", f"{BFF}/page", params={"path": path})
+
+    async def _async_page_offers(self, start: datetime, end: datetime) -> list[Offer]:
+        page = await self._async_page("/tilbud")
+        blocks = bff_blocks(page)
+        found: dict[str, Offer] = {}
+
+        def take(items: list[dict[str, Any]], *, listed: bool) -> None:
+            for item in items:
+                try:
+                    pair = bff_offer(item, start, end, listed=listed)
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if pair is not None and pair[0].id not in found:
+                    found[pair[0].id] = pair[0]
+                    if pair[1].id not in self._products:  # a search knows it better
+                        self._remember(pair[1])
+
+        blocks = [b for b in blocks if not _NOT_OFFERS.search(b[0])]
+        for heading, _path, items in blocks:
+            if _OFFER_LISTS.search(heading):
+                take(items, listed=True)
+        paths = list(dict.fromkeys(path for _h, path, _i in blocks if path))[:MAX_CATEGORY_PAGES]
+        pages = await asyncio.gather(
+            *(self._async_page(path) for path in paths), return_exceptions=True
+        )
+        # A category page that fails: its block on /tilbud stands in for it.
+        failed = {
+            path for path, got in zip(paths, pages, strict=True) if isinstance(got, BaseException)
+        }
+        for heading, path, items in blocks:
+            if not _OFFER_LISTS.search(heading) and (
+                not path or path in failed or path not in paths
+            ):
+                take(items, listed=False)
+        for got in pages:
+            if isinstance(got, BaseException):
+                continue
+            for heading, _path, items in bff_blocks(got):
+                if not _NOT_OFFERS.search(heading):
+                    take(items, listed=False)
+        return list(found.values())
+
+    async def _async_group_offers(self, start: datetime, end: datetime) -> list[Offer]:
+        settings = await self._async_settings()
         offers: dict[str, Offer] = {}
         for heading, group in self._groups:
             try:
@@ -498,8 +861,7 @@ class NemligClient:
                     offers[offer.id] = offer
                     if (product := to_product(item)) is not None:
                         self._remember(product)
-        self._offers, self._offers_at = list(offers.values()), time.monotonic()
-        return self._offers
+        return list(offers.values())
 
     async def async_catalogs(self) -> list[Catalog]:
         """This week's offers as one avis (Nemlig has no printed one)."""
@@ -568,11 +930,23 @@ class NemligClient:
     async def async_select_location(self, *, force: bool = True) -> None:
         """Nemlig delivers to the account's address: nothing to choose."""
 
+    async def _async_basket(self) -> dict[str, Any]:
+        """The account's basket. A session that ended gives a visitor's basket (no
+        e-mail), not an error: log in again once, and never use a visitor's basket."""
+        for attempt in (0, 1):
+            data = await self._call("GET", f"{SITE}/webapi/basket/GetBasket")
+            if not isinstance(data, dict):
+                raise NemligError("Nemlig.com returned an unexpected basket")
+            if data.get("Email") or "Email" not in data:
+                return data
+            if attempt:
+                break
+            await self.async_login(force=True)
+        raise RemaAuthError("Nemlig.com gav en kurv uden login")
+
     async def async_list(self) -> ShoppingList:
         """The basket as it is now."""
-        data = await self._call("GET", f"{SITE}/webapi/basket/GetBasket")
-        if not isinstance(data, dict):
-            raise NemligError("Nemlig.com returned an unexpected basket")
+        data = await self._async_basket()
         items = basket_items(data)
         self._amounts = {item.id: item.amount for item in items}
         return ShoppingList(id=1, name=NEMLIG_NAME, items=items)
@@ -588,6 +962,7 @@ class NemligClient:
         """Set an absolute quantity (Nemlig's AddToBasket sets, it doesn't add)."""
         async with self._change:
             data: Any = None
+            await self._async_basket()  # never fill a visitor's basket
             # A timed-out write may have succeeded; the check after it tells.
             try:
                 data = await self._call(
@@ -620,3 +995,20 @@ class NemligClient:
         shopping = await self.async_list()
         actual = {item.id: item.amount for item in shopping.items}
         return {pid for pid, amount in targets.items() if actual.get(pid, 0) == amount}
+
+    # ------------------------------------------------------------ fees
+
+    async def async_terms(self) -> dict[str, Any]:
+        """Fees, minimum order and the cheapest delivery time now (read only)."""
+        terms = basket_terms(await self._async_basket())
+        try:
+            days = await self._call(
+                "GET",
+                f"{SITE}/webapi/v2/Delivery/GetDeliveryDays",
+                params={"days": DELIVERY_DAYS, "showForSubscriptions": "false"},
+            )
+        except (NemligError, RemaConnectionError) as err:
+            _LOGGER.debug("Nemlig.com's delivery times could not be read: %s", err)
+            days = None
+        terms["delivery_from"], terms["delivery_from_slot"] = cheapest_slot(days)
+        return terms

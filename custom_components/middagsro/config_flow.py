@@ -22,7 +22,7 @@ from homeassistant.helpers.selector import (
 from .api import RemaAuthError, RemaClient, RemaConnectionError, RemaError
 from .bilka import BILKA_ID, BilkaSearch
 from .bilka_cart import CONF_PICKUP, CONF_PICKUP_NAME, CONF_PRICE_STORE, BilkaCart
-from .const import DOMAIN
+from .const import CONF_SESSION, DOMAIN
 from .migrate import MIGRATE_FROM, old_entries
 from .nemlig import NEMLIG_ID, NemligClient, NemligQueueError, new_session_kwargs
 from .schema import vol
@@ -387,7 +387,9 @@ class RemaConfigFlow(ConfigFlow, domain=DOMAIN):
         if not errors:
             if uid != entry.data.get("nemlig_user_id"):
                 return self.async_abort(reason="wrong_account")
-            return self.async_update_reload_and_abort(entry, data_updates={CONF_PASSWORD: password})
+            return self.async_update_reload_and_abort(
+                entry, data_updates={CONF_PASSWORD: password, CONF_SESSION: None}
+            )
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=REAUTH_SCHEMA,
@@ -412,7 +414,7 @@ class RemaConfigFlow(ConfigFlow, domain=DOMAIN):
                         return self.async_abort(reason="wrong_account")
                     return self.async_update_reload_and_abort(
                         entry,
-                        data_updates={CONF_PASSWORD: user_input[CONF_PASSWORD]},
+                        data_updates={CONF_PASSWORD: user_input[CONF_PASSWORD], CONF_SESSION: None},
                     )
                 return self.async_show_form(
                     step_id="reauth_confirm",

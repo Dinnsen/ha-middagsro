@@ -149,6 +149,38 @@ async def test_compare_searches_the_other_webshops() -> None:
     assert result["shops"][1]["basket"] is False and result["shops"][1]["total"] == 0
 
 
+def test_cost_counts_the_offer_limit() -> None:
+    """Over an offer's limit per order the shop charges the price without the offer."""
+    product = _product(1, "Smør", 15.0)
+    product.normal_price, product.max_per_order = 25.0, 2
+    assert baskets.cost(product, 2) == 30.0
+    assert baskets.cost(product, 3) == 55.0
+    product.max_per_order = None
+    assert baskets.cost(product, 3) == 45.0
+    assert baskets.money(0.125) == 0.13 and baskets.money(2.675) == 2.68
+
+
+async def test_compare_carries_the_shops_own_fees() -> None:
+    """With a login the shop's basket gives the fees; a failed read leaves the estimate."""
+    rema = _entry("rema", "rema", MagicMock())
+    terms = {"mode": "home", "delivery": 29.0, "minimum": 300.0}
+    shop = _webshop({"mælk": [_product(2, "Minimælk", 11.0)]}, FakeCart())
+    shop.async_terms = AsyncMock(return_value=terms)
+    nemlig = _entry("nem", NEMLIG_ID, shop)
+    broken = _webshop({}, FakeCart())
+    broken.async_terms = AsyncMock(side_effect=RemaError("nede"))
+    bilka = _entry("bil", BILKA_ID, broken)
+    result = await baskets.async_compare(_hass(rema, nemlig, bilka), rema, PLAN)
+    assert result["shops"][0]["terms"] == terms
+    assert result["shops"][0]["items"][0]["max_per_order"] is None
+    assert result["shops"][1]["terms"] is None
+    no_cart = _webshop({}, None)
+    no_cart.async_terms = AsyncMock()
+    result = await baskets.async_compare(_hass(rema, _entry("x", NEMLIG_ID, no_cart)), rema, PLAN)
+    assert result["shops"][0]["terms"] is None
+    no_cart.async_terms.assert_not_awaited()
+
+
 async def test_transfer_sets_at_least_the_amount() -> None:
     """Only what the basket lacks is set, so pressing twice adds nothing."""
     rema = _entry("rema", "rema", MagicMock())

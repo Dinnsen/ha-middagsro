@@ -30,6 +30,8 @@ from .const import DOMAIN
 from .nemlig import NEMLIG_ID, NEMLIG_NAME, NemligClient
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
@@ -255,11 +257,17 @@ class BilkaStoreClient(StoreClient):
         email: str = "",
         password: str = "",
         pickup: str = "",
+        saved: dict[str, Any] | None = None,
+        on_session: Callable[[dict[str, str]], None] | None = None,
     ) -> None:
         """Initialize."""
         super().__init__(hass, session, entry_id, BILKA_ID)
         self.bilka = BilkaSearch(hass)
-        self.cart = BilkaCart(session, self.bilka, email, password, pickup) if email else None
+        self.cart = (
+            BilkaCart(session, self.bilka, email, password, pickup, saved, on_session)
+            if email
+            else None
+        )
         self._transfers: Store[dict[str, Any]] = Store(
             hass, 1, f"{DOMAIN}.{entry_id}.bilka_transfers"
         )
@@ -274,6 +282,10 @@ class BilkaStoreClient(StoreClient):
         uid = await self.cart.async_login()
         await self.cart.async_select_location()
         return uid
+
+    async def async_terms(self) -> dict[str, Any] | None:
+        """The cart's fees and minimum order (None without a login)."""
+        return await self.cart.async_terms() if self.cart else None
 
     async def async_get_list(self, list_id: int) -> ShoppingList:
         """Read the remote cart when this entry has a BilkaToGo login."""
@@ -418,10 +430,12 @@ class NemligStoreClient(BilkaStoreClient):
         entry_id: str,
         email: str,
         password: str,
+        saved: dict[str, Any] | None = None,
+        on_session: Callable[[dict[str, str]], None] | None = None,
     ) -> None:
         """Initialize."""
         StoreClient.__init__(self, hass, session, entry_id, NEMLIG_ID)
-        self.nemlig = NemligClient(session, email, password)
+        self.nemlig = NemligClient(session, email, password, saved, on_session)
         self.bilka = self.nemlig  # type: ignore[assignment]  # the same search calls
         self.cart = self.nemlig  # type: ignore[assignment]  # the same cart calls
         self._transfers = Store(hass, 1, f"{DOMAIN}.{entry_id}.nemlig_transfers")
@@ -432,6 +446,10 @@ class NemligStoreClient(BilkaStoreClient):
     async def async_login(self) -> int:
         """Log in to the account (there is no pickup store to choose)."""
         return await self.nemlig.async_login()
+
+    async def async_terms(self) -> dict[str, Any]:
+        """The basket's fees, minimum order and cheapest delivery time."""
+        return await self.nemlig.async_terms()
 
     async def async_get_catalogs(self) -> list[Catalog]:
         """The offer page as this week's avis."""

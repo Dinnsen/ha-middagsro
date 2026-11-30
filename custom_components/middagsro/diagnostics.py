@@ -9,9 +9,10 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 
 from .api import Catalog
+from .const import CONF_SESSION
 from .coordinator import RemaConfigEntry
 
-TO_REDACT = {CONF_EMAIL, CONF_PASSWORD, "title", "unique_id", "bilka_user_id"}
+TO_REDACT = {CONF_EMAIL, CONF_PASSWORD, CONF_SESSION, "title", "unique_id", "bilka_user_id"}
 
 
 def _catalog(catalog: Catalog | None) -> dict[str, Any] | None:

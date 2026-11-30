@@ -8619,15 +8619,43 @@ Object.assign(V3_METHODS, {
 
 /* Indkøb: the list in the other webshops. Varer: the top 20. Sundhed: the basket's plate. */
 Object.assign(V3_METHODS, {
-  _v3Fees(shop) {
+  _v3Fees(shop, goods = 0) {
     const f = this._v3s().fees;
-    if (shop.store === "nemlig") {
-      const zones = Math.max(1, Math.min(4, Number(f.zones) || 2));
-      const fee = Number(f.nemlig) + Math.min(23.8, zones * 5.95);
-      return { fee, text: `${V3.fmt(f.nemlig)} kr. levering + ${zones} × 5,95 kr. pakkegebyr`, sub: "Levering til døren" };
+    const zoneFee = () => { const zones = Math.max(1, Math.min(4, Number(f.zones) || 2)); return { zones, fee: Math.min(23.8, zones * 5.95) }; };
+    const t = shop.terms;
+    if (t) {
+      // The shop's own basket: its fees, minimum order and (Nemlig) cheapest time.
+      let fee = 0;
+      const parts = [];
+      const add = (v, label) => { if (v != null && v > 0) { fee += v; parts.push(`${label} ${V3.krd(v, 2)}`); } };
+      let sub;
+      if (shop.store === "nemlig") {
+        const chosen = !!t.slot;
+        const d = chosen ? t.delivery : (t.delivery_from ?? t.delivery);
+        if (d != null) { fee += d; parts.push(d > 0 ? `${chosen ? "levering" : "levering fra"} ${V3.krd(d, 2)}${chosen ? ` (${t.slot})` : t.delivery_from_slot ? ` (${t.delivery_from_slot})` : ""}` : `gratis levering${t.delivery_from_slot && !chosen ? ` (${t.delivery_from_slot})` : ""}`); }
+        if (!t.empty && t.bags) add(t.bags, "poser");
+        else { const z = zoneFee(); fee += z.fee; parts.push(`ca. ${V3.krd(z.fee, 2)} pakkegebyr`); }
+        add(t.deposit, "pant");
+        sub = chosen ? `Levering til døren · ${t.slot}` : "Levering til døren";
+      } else {
+        if (t.delivery != null && t.delivery > 0) add(t.delivery, "levering");
+        if (t.packing) add(t.packing, "pakkeservice");
+        else if (t.empty) { fee += 39; parts.push(`ca. ${V3.krd(39, 2)} pakkeservice`); }
+        add(t.packaging, "emballage");
+        add(t.deposit, "pant");
+        sub = t.mode === "home" ? "Hjemlevering" : t.pickup_store ? `Afhent i ${t.pickup_store}` : shop.pickup ? `Afhent i ${shop.pickup}` : "Afhent i Bilka";
+      }
+      const text = parts.length ? V3.cap(parts.join(" + ")) : "Ingen gebyrer";
+      const warn = t.minimum && goods > 0 && goods < t.minimum ? `Minimumskøb ${V3.krd(t.minimum, 0)} – mangler ${V3.krd(t.minimum - goods, 2)}` : "";
+      return { fee, text, sub, warn, real: true };
     }
-    if (f.bilka === "pickup") return { fee: 58, text: "19 kr. levering + 39 kr. pakkeservice", sub: shop.pickup ? `Pickup · ${shop.pickup}` : "Pickup i pakkeboks" };
-    return { fee: 0, text: "Pakkeservicegebyr vises i kurven", sub: shop.pickup ? `Afhent i ${shop.pickup}` : "Afhent i Bilka" };
+    if (shop.store === "nemlig") {
+      const z = zoneFee();
+      const fee = Number(f.nemlig) + z.fee;
+      return { fee, text: `${V3.fmt(f.nemlig)} kr. levering + ${z.zones} × 5,95 kr. pakkegebyr`, sub: "Levering til døren", warn: "", real: false };
+    }
+    if (f.bilka === "pickup") return { fee: 58, text: "19 kr. levering + 39 kr. pakkeservice", sub: shop.pickup ? `Pickup · ${shop.pickup}` : "Pickup i pakkeboks", warn: "", real: false };
+    return { fee: 0, text: "Pakkeservicegebyr vises i kurven", sub: shop.pickup ? `Afhent i ${shop.pickup}` : "Afhent i Bilka", warn: "", real: false };
   },
 
   _v3CompareKey(plan) {
@@ -8664,7 +8692,7 @@ Object.assign(V3_METHODS, {
     if (!shops.length) return info;
     const opts = [
       { key: "own", name: own.name, sub: "Madplanens butik", goods: own.total, fee: 0, feeText: "Ingen gebyrer", color: "var(--g-mejeri)", count: own.priced, of: own.count },
-      ...shops.map((x, i) => { const f = this._v3Fees(x); return { key: x.entry_id, shop: x, name: x.name, sub: f.sub, goods: x.total, fee: x.items.length ? f.fee : 0, feeText: f.text, color: ["var(--g-kolonial)", "var(--g-drikke)"][i % 2], count: x.items.length, of: own.count }; }),
+      ...shops.map((x, i) => { const f = this._v3Fees(x, x.total); return { key: x.entry_id, shop: x, name: x.name, sub: f.sub, goods: x.total, fee: x.items.length ? f.fee : 0, feeText: f.text, warn: f.warn, real: f.real, color: ["var(--g-kolonial)", "var(--g-drikke)"][i % 2], count: x.items.length, of: own.count }; }),
     ];
     const max = Math.max(...opts.map((o) => o.goods + o.fee), 1);
     const full = opts.filter((o) => (o.key === "own" || o.count === o.of) && o.goods > 0);
@@ -8678,14 +8706,16 @@ Object.assign(V3_METHODS, {
       <div class="race">${opts.map((o, i) => { const tot = o.goods + o.fee, diff = tot - opts[0].goods; return `<div class="lane" style="animation-delay:${i * 0.1}s">
         <div class="ln-head"><span class="mono big" style="background:${o.color}">${esc(o.name[0])}</span><div><b>${esc(o.name)}</b><small>${esc(o.sub)}</small></div><span class="ln-tot num">${V3.krd(tot, 2)}</span></div>
         <div class="ln-bar"><i class="goods" style="width:${((o.goods / max) * 100).toFixed(1)}%;background:${o.color}"></i><i class="fee" style="width:${((o.fee / max) * 100).toFixed(1)}%"></i></div>
-        <div class="ln-foot"><span>Varer ${V3.krd(o.goods, 2)}${o.count < o.of ? ` · ${o.count} af ${o.of} fundet` : ""}</span><span>${esc(o.feeText)}</span>${o.key === "own" ? "" : `<span class="${diff > 0 ? "up" : "down"}">${diff > 0 ? "+" : "−"}${V3.krd(Math.abs(diff), 2)} mod ${esc(opts[0].name)}</span>`}</div>
+        <div class="ln-foot"><span>Varer ${V3.krd(o.goods, 2)}${o.count < o.of ? ` · ${o.count} af ${o.of} fundet` : ""}</span><span>${esc(o.feeText)}</span>${o.warn ? `<span class="up">${esc(o.warn)}</span>` : ""}${o.key === "own" ? "" : `<span class="${diff > 0 ? "up" : "down"}">${diff > 0 ? "+" : "−"}${V3.krd(Math.abs(diff), 2)} mod ${esc(opts[0].name)}</span>`}</div>
         ${o.key === "own" ? "" : o.shop.basket ? `<button class="btn ${o === best ? "primary" : ""} xfer" data-action="v3-xfer" data-arg="${esc(o.key)}" ${o.count ? "" : "disabled"}>${V3.ic("truck", 16)} Læg i kurven hos ${esc(o.name)}</button>` : `<span class="sub">Log ind på ${esc(o.name)} i Middagsro for at lægge varerne i kurven.</span>`}</div>`; }).join("")}</div>
       <details class="fees"${s.feesOpen ? " open" : ""} data-fold="v3fees"><summary>Gebyrer og levering</summary>
         <div class="fee-grid">
-          ${shops.some((x) => x.store !== "nemlig") ? `<label>Bilka ToGo <select data-bind="v3fee" data-field="bilka"><option value="pickup" ${f.bilka === "pickup" ? "selected" : ""}>Pickup i pakkeboks (19 + 39 kr.)</option><option value="store" ${f.bilka === "store" ? "selected" : ""}>Afhent i Bilka (gebyr i kurven)</option></select></label>` : ""}
-          ${shops.some((x) => x.store === "nemlig") ? `<label>Nemlig.com levering <input type="range" min="0" max="69" step="1" value="${f.nemlig}" data-bind="v3fee" data-field="nemlig"><span class="num" id="v3-nfee">${f.nemlig} kr.</span></label>
+          ${shops.some((x) => x.store !== "nemlig" && !x.terms) ? `<label>Bilka ToGo <select data-bind="v3fee" data-field="bilka"><option value="pickup" ${f.bilka === "pickup" ? "selected" : ""}>Pickup i pakkeboks (19 + 39 kr.)</option><option value="store" ${f.bilka === "store" ? "selected" : ""}>Afhent i Bilka (gebyr i kurven)</option></select></label>` : ""}
+          ${shops.some((x) => x.store === "nemlig" && !x.terms) ? `<label>Nemlig.com levering <input type="range" min="0" max="69" step="1" value="${f.nemlig}" data-bind="v3fee" data-field="nemlig"><span class="num" id="v3-nfee">${f.nemlig} kr.</span></label>
           <label>Nemlig.com pakkegebyr <select data-bind="v3fee" data-field="zones">${[1, 2, 3, 4].map((z) => `<option value="${z}" ${Number(f.zones) === z ? "selected" : ""}>${z} ${z === 1 ? "zone" : "zoner"} · ${V3.fmt(Math.min(23.8, z * 5.95), 2)} kr.</option>`).join("")}</select></label>` : ""}
+          ${shops.some((x) => x.store === "nemlig" && x.terms) ? `<label>Nemlig.com pakkegebyr (skøn) <select data-bind="v3fee" data-field="zones">${[1, 2, 3, 4].map((z) => `<option value="${z}" ${Number(f.zones) === z ? "selected" : ""}>${z} ${z === 1 ? "zone" : "zoner"} · ${V3.fmt(Math.min(23.8, z * 5.95), 2)} kr.</option>`).join("")}</select></label>` : ""}
         </div>
+        ${shops.some((x) => x.terms) ? `<p class="foot">Med login læses gebyrer, minimumskøb og Nemlig.com's billigste ledige leveringstid fra jeres egen kurv. Pakkegebyret hos Nemlig.com er et skøn, til der er varer i kurven.</p>` : ""}
         <p class="foot">Nemlig.com tager 0–69 kr. for levering alt efter tidspunkt og postnummer og 5,95 kr. i pakkegebyr pr. temperaturzone (højst 23,80 kr.). Bilka ToGo-pickup koster 19 kr. i levering og 39 kr. i pakkeservicegebyr; ved afhentning i varehuset og hjemmelevering står gebyret i kurven. Begge har et minimumskøb.</p>
       </details></div>`;
   },

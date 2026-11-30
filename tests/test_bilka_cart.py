@@ -8,7 +8,10 @@ from unittest.mock import AsyncMock, patch
 import aiohttp
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant_custom_component.test_util.aiohttp import (
+    AiohttpClientMocker,
+    AiohttpClientMockResponse,
+)
 
 from custom_components.middagsro.api import (
     RemaAuthError,
@@ -17,7 +20,14 @@ from custom_components.middagsro.api import (
     ShoppingListItem,
 )
 from custom_components.middagsro.bilka import BilkaError, BilkaSearch, to_product
-from custom_components.middagsro.bilka_cart import API, CONF_PICKUP, IDENTITY, BilkaCart, cart_items
+from custom_components.middagsro.bilka_cart import (
+    API,
+    CONF_PICKUP,
+    IDENTITY,
+    BilkaCart,
+    cart_items,
+    cart_terms,
+)
 from custom_components.middagsro.const import DOMAIN
 from custom_components.middagsro.store_client import BILKA_ID, CONF_STORE, BilkaStoreClient
 from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
@@ -30,6 +40,19 @@ from .conftest import EMAIL, PASSWORD, make_plan
 
 LOCATION = {"id": "21046", "name": "Bilka Odense", "sid": "1654", "zip": "5230", "facility": 3}
 OTHER = {"id": "3192", "name": "Bilka Waves", "sid": "1653", "zip": "2670", "facility": 3}
+# The cart's delivery address: a Bilka store (pickup) or the family's home.
+PICKUP_CART = {
+    "uid": 42,
+    "deliveryAddress": {
+        "name": "Bilka Waves",
+        "sid": "1653",
+        "dawa_uid": None,
+        "recipient_name": "",
+        "facility": 3,
+    },
+}
+HOME_CART = {"uid": 42, "deliveryAddress": {"name": "Kunde", "sid": "1653", "dawa_uid": "0a3f",
+                                            "recipient_name": "Kunde", "facility": 3}}  # fmt: skip
 
 
 def response(amount: int = 1) -> dict[str, Any]:
@@ -141,6 +164,110 @@ async def test_login_rejections(hass: HomeAssistant, login: dict, jwt: dict, aut
         await cart.async_login()
 
 
+async def test_saved_token_and_rate_limit(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A saved login_token logs in without the password; a password login hands the
+    token over; Gigya's rate limit is "try later", never a wrong password."""
+    saved: list[dict[str, str]] = []
+    cart = BilkaCart(
+        async_get_clientsession(hass), BilkaSearch(hass), EMAIL, "", "21046",
+        {"login_token": "kept"}, saved.append,
+    )  # fmt: skip
+    aioclient_mock.post(f"{IDENTITY}/accounts.getJWT", json={"id_token": "access"})
+    aioclient_mock.post(f"{API}/auth/LoginJWT", json={"uid": 42})
+    with patch.object(cart, "_key", AsyncMock(return_value="public-key")):
+        assert await cart.async_login() == 42
+    assert not any("accounts.login" in str(c[1]) for c in aioclient_mock.mock_calls)
+    assert saved == []
+    # The token is over and there is no password: the login has expired.
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(
+        f"{IDENTITY}/accounts.getJWT", status=403, json={"errorCode": 403005, "statusCode": 403}
+    )
+    with (
+        patch.object(cart, "_key", AsyncMock(return_value="public-key")),
+        pytest.raises(RemaAuthError, match="udløbet"),
+    ):
+        await cart.async_login(force=True)
+    # With the password: a new token, handed over.
+    cart.password = PASSWORD
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(f"{IDENTITY}/accounts.login", json={"sessionInfo": {"cookieValue": "new"}})
+    aioclient_mock.post(f"{IDENTITY}/accounts.getJWT", json={"id_token": "access"})
+    aioclient_mock.post(f"{API}/auth/LoginJWT", json={"uid": 42})
+    with patch.object(cart, "_key", AsyncMock(return_value="public-key")):
+        assert await cart.async_login(force=True) == 42
+    assert saved == [{"login_token": "new"}]
+    # Gigya's rate limit and server errors: try again later.
+    for answer in ({"errorCode": 403048}, {"errorCode": 500001}):
+        aioclient_mock.clear_requests()
+        aioclient_mock.post(f"{IDENTITY}/accounts.login", status=403, json=answer)
+        cart.saved = {}
+        with (
+            patch.object(cart, "_key", AsyncMock(return_value="public-key")),
+            pytest.raises(RemaConnectionError),
+        ):
+            await cart.async_login(force=True)
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(f"{IDENTITY}/accounts.login", status=503, text="busy")
+    with (
+        patch.object(cart, "_key", AsyncMock(return_value="public-key")),
+        pytest.raises(RemaConnectionError),
+    ):
+        await cart.async_login(force=True)
+
+
+async def test_session_over_logs_in_again_quietly(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """BilkaToGo answers an ended session with HTTP 200 and code 1: log in, try again."""
+    cart = client(hass)
+    cart.user_id = 42
+    calls = 0
+
+    async def answer(method: str, url: Any, data: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return AiohttpClientMockResponse(
+                method, url, json={"code": 1, "msg": "Du er ikke logget ind"}
+            )
+        return AiohttpClientMockResponse(method, url, json={"uid": 42, "lines": []})
+
+    aioclient_mock.get(f"{API}/shop/v6/Cart", side_effect=answer)
+    with patch.object(cart, "async_login", AsyncMock(return_value=42)) as login:
+        assert (await cart.async_list()).items == []
+    assert login.await_args_list[-1].kwargs == {"force": True}
+
+
+def test_cart_terms() -> None:
+    """Fees in øre, the minimum order and whether the cart is pickup or home delivery."""
+    pickup = {
+        "stat": {"delivery_price": 0, "packing": 3900, "packaging_price": 0, "deposit": 0,
+                 "minimum_left": 0, "minimum_left_text": ""},
+        "deliveryAddress": {"name": "Bilka Vejle", "sid": "1661", "dawa_uid": None,
+                            "recipient_name": "", "minimum_buy": 0},
+        "lines": [],
+    }  # fmt: skip
+    terms = cart_terms(pickup)
+    assert (terms["mode"], terms["pickup_store"]) == ("pickup", "Bilka Vejle")
+    assert (terms["delivery"], terms["packing"], terms["packaging"]) == (0.0, 39.0, None)
+    assert (terms["minimum"], terms["minimum_met"], terms["empty"]) == (None, True, True)
+    home = {
+        "stat": {"delivery_price": 3900, "packing": 3900, "minimum_left": 37300,
+                 "minimum_left_text": "<strong>373,00 kr.</strong> fra minimumskøb"},
+        "deliveryAddress": {"name": "Kunde", "sid": "1661", "dawa_uid": "0a3f",
+                            "recipient_name": "Kunde", "minimum_buy": 50000},
+        **response(),
+    }  # fmt: skip
+    terms = cart_terms(home)
+    assert (terms["mode"], terms["pickup_store"], terms["delivery"]) == ("home", None, 39.0)
+    assert (terms["minimum"], terms["minimum_met"], terms["minimum_left"]) == (500.0, False, 373.0)
+    assert terms["minimum_text"] == "373,00 kr. fra minimumskøb"
+    assert cart_terms({})["mode"] is None
+
+
 async def test_key_discovery(hass: HomeAssistant) -> None:
     cart = client(hass)
     bundle = 'NUXT_ENV_GIGYA_API_KEY:"public-key",NUXT_ENV_GIGYA_BASE_URL:"https://accounts.eu1.gigya.com"'
@@ -201,6 +328,7 @@ async def test_physical_stores_only_and_selection(hass: HomeAssistant) -> None:
         "_shop",
         AsyncMock(
             side_effect=[
+                PICKUP_CART,
                 data,
                 {"eid": -1},
                 {**data, "activeAddress": LOCATION},
@@ -209,8 +337,8 @@ async def test_physical_stores_only_and_selection(hass: HomeAssistant) -> None:
     ) as shop:
         await cart.async_select_location()
     assert cart.store_id == "1654" and cart.search.store_id == "1654"
-    assert cart.pickup_name == "Bilka Odense"
-    assert shop.call_args_list[1].args == ("SetDeliveryAddress",)
+    assert cart.pickup_name == "Bilka Odense" and cart.mode == "pickup"
+    assert shop.call_args_list[2].args == ("SetDeliveryAddress",)
     # Checked a moment ago: a cart change doesn't ask again.
     with patch.object(cart, "_shop", AsyncMock()) as shop:
         await cart.async_select_location(force=False)
@@ -220,16 +348,26 @@ async def test_physical_stores_only_and_selection(hass: HomeAssistant) -> None:
         cart, "_shop", AsyncMock(return_value={**data, "activeAddress": LOCATION})
     ) as shop:
         await cart.async_select_location()
-    assert shop.await_count == 1
+    assert shop.await_count == 2
     # The app did not take the store.
     with (
-        patch.object(cart, "_shop", AsyncMock(side_effect=[data, {"eid": -1}, data])),
+        patch.object(cart, "_shop", AsyncMock(side_effect=[PICKUP_CART, data, {"eid": -1}, data])),
         pytest.raises(BilkaError),
     ):
         await cart.async_select_location()
     cart.pickup = "unknown"
     with patch.object(cart, "_shop", AsyncMock(return_value=data)), pytest.raises(BilkaError):
         await cart.async_select_location()
+
+
+async def test_home_delivery_is_never_moved_to_pickup(hass: HomeAssistant) -> None:
+    """A cart set to home delivery stays so: no store is set, prices follow the home."""
+    cart = client(hass)
+    with patch.object(cart, "_shop", AsyncMock(side_effect=[HOME_CART])) as shop:
+        await cart.async_select_location()
+    assert [c.args[0] for c in shop.call_args_list] == ["Cart"]
+    assert (cart.mode, cart.pickup_name, cart.store_id) == ("home", "", "1653")
+    assert cart.search.store_id == "1653"
 
 
 async def test_store_changed_in_app_is_set_back_before_write(hass: HomeAssistant) -> None:
@@ -242,6 +380,7 @@ async def test_store_changed_in_app_is_set_back_before_write(hass: HomeAssistant
         "_shop",
         AsyncMock(
             side_effect=[
+                PICKUP_CART,
                 data,
                 {"eid": -1},
                 {**data, "activeAddress": LOCATION},
@@ -251,6 +390,7 @@ async def test_store_changed_in_app_is_set_back_before_write(hass: HomeAssistant
     ) as shop:
         await cart.async_set_amount(84120, 2, verify=False)
     assert [c.args[0] for c in shop.call_args_list] == [
+        "Cart",
         "AvailableDeliveryAddresses",
         "SetDeliveryAddress",
         "AvailableDeliveryAddresses",

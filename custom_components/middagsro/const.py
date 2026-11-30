@@ -4,6 +4,9 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "middagsro"
+# A webshop's saved login (Nemlig.com's cookie, BilkaToGo's token), kept in the
+# config entry in the password's place.
+CONF_SESSION: Final = "session"
 
 LIST_SCAN_INTERVAL: Final = timedelta(minutes=2)
 OFFERS_SCAN_INTERVAL: Final = timedelta(hours=3)

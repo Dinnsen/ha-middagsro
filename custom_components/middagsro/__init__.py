@@ -19,7 +19,7 @@ from .api import Catalog, RemaAuthError, RemaClient, RemaError
 from .bilka import BILKA_ID
 from .bilka_cart import CONF_PICKUP
 from .budget import async_sync_receipts
-from .const import DOMAIN, STORAGE_VERSION
+from .const import CONF_SESSION, DOMAIN, STORAGE_VERSION
 from .coordinator import (
     RemaConfigEntry,
     RemaOffersCoordinator,
@@ -72,6 +72,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
         hass, **(new_session_kwargs() if store_id == NEMLIG_ID else {})
     )
     client: RemaClient
+
+    @callback
+    def keep_session(saved: dict[str, str]) -> None:
+        """Keep the shop's session in the entry in the password's place."""
+        data = {key: value for key, value in entry.data.items() if key != CONF_PASSWORD}
+        hass.config_entries.async_update_entry(entry, data={**data, CONF_SESSION: saved})
+
     if store_id == REMA:
         client = RemaClient(session, entry.data[CONF_EMAIL], entry.data[CONF_PASSWORD])
     elif store_id == BILKA_ID:
@@ -82,10 +89,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
             entry.data.get(CONF_EMAIL, ""),
             entry.data.get(CONF_PASSWORD, ""),
             entry.data.get(CONF_PICKUP, ""),
+            entry.data.get(CONF_SESSION),
+            keep_session,
         )
     elif store_id == NEMLIG_ID:
         client = NemligStoreClient(
-            hass, session, entry.entry_id, entry.data[CONF_EMAIL], entry.data[CONF_PASSWORD]
+            hass,
+            session,
+            entry.entry_id,
+            entry.data[CONF_EMAIL],
+            entry.data.get(CONF_PASSWORD, ""),
+            entry.data.get(CONF_SESSION),
+            keep_session,
         )
     else:
         client = StoreClient(hass, session, entry.entry_id, store_id)

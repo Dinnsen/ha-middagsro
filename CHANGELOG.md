@@ -2,6 +2,33 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.0b5] - 2026-11-30
+
+### Fixed
+- **Nemlig.com: rigtig pris på tilbud.** Ved rabat-kampagner er `Price` prisen *før* tilbud – nu bruges den pris, kurven tager (`CampaignPrice`), også når den er højere ("God pris", som så ikke er et tilbud). Mængdetilbud ("3 for 48 kr.") bruger `TotalPrice`.
+- **Nemlig.com:** mærket "Discount" alene er Nemligs faste mærke og tæller ikke længere som tilbud. Gratis varer (gave til ordren) giver ikke længere en pris på 0 kr. Udsolgte varer vælges ikke.
+- **Bilka: tilbud blev aldrig fundet i søgningen.** Normalprisen blev læst fra `beforePrice`, som altid er 0. Nu er normalprisen varens pris uden tilbud, og tilbudsteksten ("Skarp pris", "Mix 10 for 25,00") afgør, om den er på tilbud.
+- **REMA 1000: login gik i stå, når sessionen var slut.** REMA svarer 500 (ikke 401) på en udløbet session. To 500 i træk ved fornyelse giver nu et nyt login i stedet for fejl, til Home Assistant genstartes.
+- **BilkaToGo: ingen unødvendig "log ind igen".** En udløbet session (HTTP 200 med "Du er ikke logget ind") logger stille ind igen. Salling Groups rate-limit og serverfejl betyder "prøv igen", ikke forkert kodeord.
+- **Nemlig.com: en død session lægger aldrig varer i en anonym kurv.** Kurven tjekkes for kontoens e-mail, før der læses eller skrives.
+- **REMA 1000: ingen dobbelte varer efter timeout.** Går en tilføjelse tabt på vejen, læses listen, før nogen prøver igen.
+- **BilkaToGo: hjemlevering flyttes aldrig til afhentning.** Er kurven sat til hjemlevering, skifter Middagsro ikke varehus i appen.
+- BilkaToGo's `cart`-cookie sendes aldrig med ved login (den kunne erstatte kontoens kurv).
+
+### Added
+- **Rigtige gebyrer i "Hvad koster kurven andre steder?".** Med login læses levering, poser/pakkeservice, emballage, pant og minimumskøb fra jeres egen kurv, og for Nemlig.com den billigste ledige leveringstid. Mangler minimumskøbet, står det på linjen. Uden login bruges skønnet som før.
+- **Alle Nemlig.com-tilbud.** Ud over tilbudslisterne læses hver kategoris egen tilbudsside (frugt og grønt, mejeri, drikkevarer …), så tilbud uden for de faste lister kommer med.
+- **Max pr. ordre** på tilbud (Nemlig og Bilka) regnes med i prisen: ud over grænsen koster varen normalpris.
+- **Login gemmes som session i stedet for kodeord** for Nemlig.com (login-cookien) og BilkaToGo (login-tokenet). Kodeordet fjernes fra opsætningen efter første login; afslutter butikken sessionen, beder Home Assistant om det igen. REMA 1000 beholder kodeordet, fordi kvitteringerne kræver det.
+- En test sikrer, at Middagsro aldrig får kald til bestilling, betaling eller valg af leveringstid.
+
+### Changed
+- REMA 1000-login følger kun redirects til REMA's egne sider.
+- Beløb afrundes til hele øre (halvt op).
+
+### Notes
+- Beta. BilkaToGo's login-token har en levetid, butikken bestemmer – beder Home Assistant ofte om kodeordet, så sig til.
+
 ## [3.1.0b4] - 2026-11-29
 
 ### Added
