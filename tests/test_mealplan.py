@@ -1992,3 +1992,27 @@ async def test_plan_built_on_all_chains(
         await _generate(planner, ai)
     assert "TILBUD I NETTO" not in ai.prompts[0]
     read.assert_not_awaited()
+
+
+def test_clean_days_keeps_step_links() -> None:
+    """A plan's steps keep which ingredients they use, re-numbered after dropped ones."""
+    days = mp.MealPlanner._clean_days(
+        [
+            {
+                "date": "2026-12-07",
+                "dish": "Kødsovs",
+                "ingredients": [{"name": "løg", "amount": "1"}, {"name": ""}, {"name": "oksekød"}],
+                "steps": [
+                    {"text": "Brun det.", "minutes": 8, "uses": [0, 2], "short": "brun"},
+                    {"text": "Server.", "minutes": 0},
+                    "Spis.",
+                ],
+            }
+        ],
+        [date(2026, 12, 7)],
+    )
+    assert days[0]["steps"] == [
+        {"text": "Brun det.", "minutes": 8, "uses": [0, 1], "short": "brun"},
+        {"text": "Server.", "minutes": 0},
+        {"text": "Spis.", "minutes": 0},
+    ]

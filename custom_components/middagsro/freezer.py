@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 from .inventory import apply_inventory, inventory, prompt_items
 from .mealplan import MealPlanner, recipe_line
 from .recipes import scale_amount
+from .steplinks import PROMPT_RULE
 from .words import is_tap_water, pantry_words
 
 
@@ -40,8 +41,9 @@ def build_prompt(settings: dict[str, Any], count: int, note: str) -> str:
         + prompt_items(settings.get("_freezer_inventory") or [])
         + 'Svar KUN JSON: {"days":[{"dish":"Kødsovs","servings":4,'
         '"ingredients":[{"name":"Hakket oksekød","amount":"400 g"}],'
-        '"steps":[{"text":"Brun kødet.","minutes":5}],'
-        '"active_minutes":20,"total_minutes":60,"tip":"Server med friskkogt pasta."}]}.'
+        '"steps":[{"text":"Brun kødet.","minutes":5,"uses": [0],"short": "brun"}],'
+        '"active_minutes":20,"total_minutes":60,"tip":"Server med friskkogt pasta."}]}. '
+        + PROMPT_RULE
     )
 
 

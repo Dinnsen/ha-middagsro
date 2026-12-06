@@ -2,6 +2,12 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [Unreleased]
+
+### Added
+- **Opskriften som tabel:** ingredienserne står i venstre kolonne og trinene fra venstre mod højre. Et trins celle dækker de ingredienser, det arbejder med, så man kan se, hvad der blandes med hvad. Knappen *Vis som liste* skifter tilbage, og valget huskes. Trinene i ord står altid åbne under tabellen, så intet vigtigt kun står i en celle eller et tooltip (man kan have fedtede fingre).
+- Trin kan have `uses` (numrene på de ingredienser, trinnet bruger) og `short` (en kort tekst til cellen). AI'en beder om begge, når den skriver en opskrift, henter en fra et link, scanner en kogebog eller laver en fryserplan. Opskrifter uden dem vises som liste som før.
+
 ## [3.1.0] - 2026-11-30
 
 Denne udgave samler betaerne 3.1.0b1–3.1.0b5; detaljerne står under hver beta nedenfor.

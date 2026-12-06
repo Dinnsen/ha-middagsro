@@ -59,6 +59,7 @@ const TAB_ICONS = {
   budget: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h14.5a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18V6.5A1.5 1.5 0 0 1 5.5 5H17"/><path d="M16 12.5h4v3h-4a1.5 1.5 0 0 1 0-3z"/></svg>',
 };
 const NAV_STORAGE = "middagsro.navigation.v1";
+const RECIPE_VIEW_STORAGE = "middagsro.recipe_view.v1";
 const PHONE_TABS = ["home", "plan", "shopping", "budget"];
 const OLD_PHONE_TABS = ["plan", "recipes", "shopping", "favorites"];
 const MORE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>';
@@ -296,6 +297,80 @@ function localToday() {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/**
+ * A recipe as a table: ingredients down the left, steps from left to right. A step's
+ * cell spans the rows of the ingredients it works on, and everything mixed with them in
+ * earlier steps. Steps before the first one that uses an ingredient become full-width
+ * rows on top (turn on the oven); a later step without ingredients spans every row.
+ * Returns null when no step says which ingredients it uses.
+ */
+function recipeTable(ingredients, steps, render) {
+  const n = ingredients.length;
+  const usesOf = (step) => [...new Set((step.uses || []).filter((u) => Number.isInteger(u) && u >= 0 && u < n))];
+  if (!n || !steps.some((step) => usesOf(step).length)) return null;
+  const leaves = ingredients.map((_, i) => ({ leaf: i, children: [], order: i }));
+  const owner = leaves.slice(); // ingredient -> the newest node it is part of
+  let roots = [];
+  const prep = [];
+  steps.forEach((step, idx) => {
+    const uses = usesOf(step);
+    if (!uses.length && !roots.length) {
+      prep.push(idx);
+      return;
+    }
+    const used = uses.length ? uses : ingredients.map((_, i) => i);
+    const children = [];
+    for (const i of used) if (!children.includes(owner[i])) children.push(owner[i]);
+    // Earlier steps first, then new ingredients in list order.
+    children.sort((a, b) => (a.leaf != null) - (b.leaf != null) || a.order - b.order);
+    const node = { step: idx, children, order: idx };
+    roots = roots.filter((r) => !children.includes(r));
+    roots.push(node);
+    const mark = (x) => (x.leaf != null ? (owner[x.leaf] = node) : x.children.forEach(mark));
+    children.forEach(mark);
+  });
+  // Ingredients no step uses go at the bottom.
+  leaves.forEach((leaf, i) => owner[i] === leaf && roots.push(leaf));
+  const col = (x) => (x.col ??= x.leaf != null ? 0 : 1 + Math.max(...x.children.map(col)));
+  roots.forEach(col);
+  const last = Math.max(...roots.map(col));
+  const cells = [];
+  let row = 0;
+  // Lay out one node; returns its first row and its row count.
+  const place = (x) => {
+    const top = row;
+    if (x.leaf != null) {
+      cells.push({ r: row, c: 0, html: `<td class="i">${render.ingredient(x.leaf)}</td>` });
+      row += 1;
+    } else {
+      placeAll(x.children, x.col);
+      const rs = row - top;
+      cells.push({ r: top, c: x.col, html: `<td${rs > 1 ? ` rowspan="${rs}"` : ""}>${render.step(x.step)}</td>` });
+    }
+  };
+  // Lay out siblings; neighbours that wait for the same column share one blank cell.
+  const placeAll = (list, parentCol) => {
+    let i = 0;
+    while (i < list.length) {
+      const top = row;
+      const c = col(list[i]);
+      while (i < list.length && col(list[i]) === c) place(list[(i += 1) - 1]);
+      const gap = parentCol - c - 1;
+      const rs = row - top;
+      if (gap > 0)
+        cells.push({ r: top, c: c + 1, html: `<td${gap > 1 ? ` colspan="${gap}"` : ""}${rs > 1 ? ` rowspan="${rs}"` : ""}></td>` });
+    }
+  };
+  placeAll(roots, last + 1);
+  const rows = Array.from({ length: row }, () => []);
+  cells.sort((a, b) => a.c - b.c).forEach((cell) => rows[cell.r].push(cell.html));
+  const width = last + 1;
+  return [
+    ...prep.map((idx) => `<tr><td${width > 1 ? ` colspan="${width}"` : ""}>${render.step(idx)}</td></tr>`),
+    ...rows.map((cellsInRow) => `<tr>${cellsInRow.join("")}</tr>`),
+  ].join("");
+}
+
 const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 // Whole kroner, for budgets: "1.127 kr."
@@ -445,6 +520,7 @@ class Rema1000Panel extends HTMLElement {
     this._itemFilter = "";
     this._wake = null;
     this._wakeWanted = false;
+    try { this._recipeAsList = localStorage.getItem(RECIPE_VIEW_STORAGE) === "list"; } catch { this._recipeAsList = false; }
     this._onVisibility = () => {
       if (document.visibilityState !== "visible") return;
       if (this._wakeWanted && !this._wake) this._requestWake();
@@ -1231,6 +1307,11 @@ class Rema1000Panel extends HTMLElement {
         this._render();
         this._syncPath();
       },
+      "recipe-view": () => {
+        this._recipeAsList = !this._recipeAsList;
+        try { localStorage.setItem(RECIPE_VIEW_STORAGE, this._recipeAsList ? "list" : "table"); } catch { /* not kept */ }
+        this._render();
+      },
       day: () => {
         this._day = Number(arg);
         this._dayKey = this._recipeKey();
@@ -1436,6 +1517,10 @@ class Rema1000Panel extends HTMLElement {
         if (op === "add") rows.push(list === "ingredients" ? { amount: "", name: "" } : { text: "", minutes: 0 });
         else rows.splice(Number(idx), 1);
         if (list === "ingredients" && op !== "add") {
+          // The steps point at ingredients by number: follow the rows that moved.
+          const gone = Number(idx);
+          for (const step of m.recipe.steps)
+            if (step.uses) step.uses = step.uses.filter((u) => u !== gone).map((u) => (u > gone ? u - 1 : u));
           m.found = {}; // the rows moved: the suggestions no longer fit them
           this._rcLinksSoon(m);
         }
@@ -5257,6 +5342,28 @@ class Rema1000Panel extends HTMLElement {
           ${timer}</li>`;
       })
       .join("");
+    const timerButton = (step, id) =>
+      step.minutes
+        ? this._timers[id]
+          ? `<button class="timer running" data-action="timer" data-arg="${esc(id)}|${step.minutes}"><span data-timer="${esc(id)}">${step.minutes}:00</span> ✕</button>`
+          : `<button class="timer" data-action="timer" data-arg="${esc(id)}|${step.minutes}">⏱ ${step.minutes}</button>`
+        : "";
+    const table = recipeTable(day.ingredients, day.steps, {
+      ingredient: (i) => {
+        const id = `${key}|i${i}`;
+        const ing = day.ingredients[i];
+        return `<span class="rt-tick${this._checked[id] ? " done" : ""}" data-action="tick" data-arg="${esc(id)}">${esc(ing.amount)} ${esc(ing.name)}</span>`;
+      },
+      step: (i) => {
+        const id = `${key}|s${i}`;
+        const step = day.steps[i];
+        return `<span class="rt-tick${this._checked[id] ? " done" : ""}" data-action="tick" data-arg="${esc(id)}" title="${esc(step.text)}">${esc(step.short || step.text)}</span>${timerButton(step, id)}`;
+      },
+    });
+    const asTable = table && !this._recipeAsList;
+    const viewToggle = table
+      ? `<button class="btn small" data-action="recipe-view">${asTable ? "Vis som liste" : "Vis som tabel"}</button>`
+      : "";
     const type = TYPE_LABELS[day.type] ?? day.type;
     const leftovers = day.uses_leftovers_from
       ? `<div class="banner info">Rester fra ${esc(dateLabel(day.uses_leftovers_from))} – varm op og server.</div>`
@@ -5285,13 +5392,18 @@ class Rema1000Panel extends HTMLElement {
              <button class="btn small" data-action="recipe" ${this._busy ? "disabled" : ""}>${aiLabel("Prøv igen")}</button></div>`
           : ""}
         <div class="recipe-grid">
-          <section>
+          ${asTable
+            ? `<section class="rt-wrap">
+            <div class="row between wrap"><h2>Opskrift</h2>${viewToggle}</div>
+            <table class="rtable">${table}</table>
+            <details class="rt-steps" open><summary>Trinene i ord</summary><ol class="steps">${steps}</ol></details>`
+            : `<section>
             <h2>Ingredienser</h2>
             <ul class="ingredients">${ingredients || "<li>Ingen</li>"}</ul>
           </section>
           <section>
-            <h2>Sådan gør du</h2>
-            <ol class="steps">${steps || "<li>Ingen trin</li>"}</ol>
+            <div class="row between wrap"><h2>Sådan gør du</h2>${viewToggle}</div>
+            <ol class="steps">${steps || "<li>Ingen trin</li>"}</ol>`}
             ${day.tip ? `<p class="tip">💡 ${esc(day.tip)}</p>` : ""}
             <p class="row wrap">${day.mealie ? "" : `<button class="btn small" data-action="recipe" ${this._busy ? "disabled" : ""}>${aiLabel("Lav opskriften igen")}</button>`}
               ${this._mealieButton(plan.id, day.date)}</p>
@@ -7132,6 +7244,16 @@ const STYLE_BASE = `
     align-items: center; justify-content: center; color: var(--rema-on-accent); flex: none; font-size: 14px; }
   li.done .box { background: var(--rema-accent); } li.done { opacity: .5; text-decoration: line-through; }
   .steps { list-style: none; padding: 0; margin: 0; }
+  .rt-wrap { grid-column: 1 / -1; overflow-x: auto; }
+  .rtable { border-collapse: collapse; width: 100%; border: 3px solid #3a8a3a; font-size: 15px; }
+  .rtable td { border: 2px solid #3a8a3a; padding: 6px 5px; text-align: center; vertical-align: middle; }
+  .rtable td.i { text-align: left; width: 34%; }
+  .rtable .rt-tick { cursor: pointer; }
+  .rtable .rt-tick.done { text-decoration: line-through; opacity: 0.55; }
+  .rtable .timer { display: block; margin: 4px auto 0; padding: 2px 6px; font-size: 12px; white-space: nowrap; }
+  .rtable td { hyphens: auto; overflow-wrap: anywhere; }
+  .rt-steps { margin-top: 12px; }
+  .rt-steps summary { cursor: pointer; color: var(--secondary-text-color); }
   .step { padding: 12px 0; border-bottom: 1px solid var(--divider-color); display: flex; gap: 10px; align-items: flex-start;
     justify-content: space-between; flex-wrap: wrap; }
   .step-text { font-size: 19px; line-height: 1.5; cursor: pointer; flex: 1; min-width: 200px; display: flex; gap: 12px; }
