@@ -37,6 +37,7 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from .const import DOMAIN
 from .dishes import matches_any, same_dish
 from .media_source import SCANS, ScannedPage
+from .steplinks import PROMPT_RULE, index_map, link_fields
 
 if TYPE_CHECKING:
     from .mealplan import MealPlanner
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 MAX_RECIPES = 500
+MAX_INGREDIENTS = 80
 PROMPT_RECIPES = 40
 ACTIONS = ("like", "dislike", "favorite")
 SORTS = ("name", "newest", "most_used", "quickest")
@@ -125,10 +127,12 @@ def _ingredient(item: Any) -> dict[str, Any] | None:
     return None
 
 
-def _step(item: Any) -> dict[str, Any] | None:
+def _step(item: Any, index: list[int | None]) -> dict[str, Any] | None:
     if isinstance(item, dict):
         text = str(item.get("text") or "").strip()[:1000]
-        return {"text": text, "minutes": _int(item.get("minutes"), 600)} if text else None
+        if not text:
+            return None
+        return {"text": text, "minutes": _int(item.get("minutes"), 600), **link_fields(item, index)}
     if isinstance(item, str) and item.strip():
         return {"text": item.strip()[:1000], "minutes": 0}
     return None
@@ -151,6 +155,12 @@ def clean_recipe(raw: dict[str, Any], existing: dict[str, Any] | None = None) ->
     if favorite:
         rating = "like"
     kind = str(pick("type", "normal") or "normal").lower()
+    cleaned = [_ingredient(x) for x in pick("ingredients", []) or []]
+    # Step links point at ingredients; keep them right after empty ones are dropped.
+    index = [
+        i if i is not None and i < MAX_INGREDIENTS else None
+        for i in index_map([c is not None for c in cleaned])
+    ]
     return {
         "id": old.get("id") or uuid.uuid4().hex[:10],
         "name": name[:300],
@@ -158,10 +168,8 @@ def clean_recipe(raw: dict[str, Any], existing: dict[str, Any] | None = None) ->
         "servings": _int(pick("servings", 4), 50, 4) or 4,
         "active_minutes": _int(pick("active_minutes", 0), 600),
         "total_minutes": _int(pick("total_minutes", 0), 1440),
-        "ingredients": [i for i in (_ingredient(x) for x in pick("ingredients", []) or []) if i][
-            :80
-        ],
-        "steps": [s for s in (_step(x) for x in pick("steps", []) or []) if s][:60],
+        "ingredients": [i for i in cleaned if i][:MAX_INGREDIENTS],
+        "steps": [s for s in (_step(x, index) for x in pick("steps", []) or []) if s][:60],
         "tip": str(pick("tip", "") or "").strip()[:1000],
         "rating": rating,
         "favorite": favorite,
@@ -682,11 +690,20 @@ def build_extract_prompt(text: str) -> str:
                     "active_minutes": 20,
                     "total_minutes": 40,
                     "ingredients": [{"name": "kyllingebryst", "amount": "600 g"}],
-                    "steps": [{"text": "Skær kyllingen i tern.", "minutes": 5}],
+                    "steps": [
+                        {
+                            "text": "Skær kyllingen i tern.",
+                            "minutes": 5,
+                            "uses": [0],
+                            "short": "skær",
+                        }
+                    ],
                     "tip": "",
                 },
                 ensure_ascii=False,
             ),
+            "",
+            PROMPT_RULE,
             "",
             "SIDENS TEKST:",
             text,
@@ -746,11 +763,19 @@ def build_scan_prompt(pages: int) -> str:
                     "active_minutes": 20,
                     "total_minutes": 40,
                     "ingredients": [{"name": "kyllingebryst", "amount": "600 g"}],
-                    "steps": [{"text": "Skær kyllingen i tern.", "minutes": 5}],
+                    "steps": [
+                        {
+                            "text": "Skær kyllingen i tern.",
+                            "minutes": 5,
+                            "uses": [0],
+                            "short": "skær",
+                        }
+                    ],
                     "tip": "",
                 },
                 ensure_ascii=False,
             ),
+            PROMPT_RULE,
         ]
     )
 

@@ -90,6 +90,26 @@ def test_ingredients_and_recipes() -> None:
         rc.clean_recipe({"name": " "})
 
 
+def test_clean_recipe_keeps_step_links() -> None:
+    """A step's ingredient numbers follow the ingredients that are kept."""
+    recipe = rc.clean_recipe(
+        {
+            "name": "Kødsovs",
+            "ingredients": [{"name": "løg", "amount": "1"}, {"name": ""}, "500 g hakket oksekød"],
+            "steps": [
+                {"text": "Hak løget.", "minutes": 3, "uses": [0], "short": "hak"},
+                {"text": "Brun kødet med løget.", "minutes": 8, "uses": [0, 2], "short": "brun"},
+                {"text": "Server.", "minutes": 0, "uses": [1]},
+            ],
+        }
+    )
+    assert recipe["steps"] == [
+        {"text": "Hak løget.", "minutes": 3, "uses": [0], "short": "hak"},
+        {"text": "Brun kødet med løget.", "minutes": 8, "uses": [0, 1], "short": "brun"},
+        {"text": "Server.", "minutes": 0},
+    ]
+
+
 def test_ratings() -> None:
     """Pressing again takes it back; the other one replaces it."""
     recipe: dict[str, Any] = {"rating": None, "favorite": False}

@@ -83,7 +83,15 @@ def recipe_structure(lib: Any) -> Any:
     return lib.Schema(
         {
             lib.Required("ingredients"): [{lib.Required("name"): str, lib.Required("amount"): str}],
-            lib.Required("steps"): [{lib.Required("text"): str, lib.Required("minutes"): int}],
+            lib.Required("steps"): [
+                {
+                    lib.Required("text"): str,
+                    lib.Required("minutes"): int,
+                    # Which ingredients the step works on, for the recipe table.
+                    lib.Optional("uses"): [int],
+                    lib.Optional("short"): str,
+                }
+            ],
             lib.Optional("tip"): str,
             lib.Optional("active_minutes"): int,
             lib.Optional("total_minutes"): int,

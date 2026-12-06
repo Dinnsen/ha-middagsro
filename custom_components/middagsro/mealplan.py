@@ -82,6 +82,7 @@ from .recipes import (
 from .rema_catalog import RemaRecipeCatalog
 from .rema_recipes import RemaRecipes
 from .sites import RecipeSites
+from .steplinks import PROMPT_RULE, index_map, link_fields
 from .storage import RemaPlanStore, ensure_line_ids
 from .store_client import genitive
 from .structures import choices_structure, plan_structure, recipe_structure, schema_library
@@ -927,7 +928,20 @@ def build_recipe_prompt(
         json.dumps(
             {
                 "ingredients": [{"name": "laksefilet", "amount": "600 g"}],
-                "steps": [{"text": "Tænd ovnen på 200 grader.", "minutes": 1}],
+                "steps": [
+                    {
+                        "text": "Tænd ovnen på 200 grader.",
+                        "minutes": 1,
+                        "uses": [],
+                        "short": "tænd ovn",
+                    },
+                    {
+                        "text": "Bag laksen i 20 minutter.",
+                        "minutes": 20,
+                        "uses": [0],
+                        "short": "bag 20 min",
+                    },
+                ],
                 "tip": "Kort tip",
                 "active_minutes": 20,
                 "total_minutes": 35,
@@ -942,6 +956,7 @@ def build_recipe_prompt(
             ensure_ascii=False,
         ),
         "nutrition er dit bedste skøn over næringen i én voksenportion.",
+        PROMPT_RULE,
     ]
     return "\n".join(out)
 
@@ -2834,6 +2849,10 @@ class MealPlanner(ProductMatcher):
         days = []
         for idx, current in enumerate(dates):
             day = by_date.get(current.isoformat()) or (ordered[idx] if idx < len(ordered) else {})
+            # Step links point at ingredients; keep them right after unnamed ones are dropped.
+            index = index_map(
+                [isinstance(i, dict) and bool(i.get("name")) for i in day.get("ingredients") or []]
+            )
             days.append(
                 {
                     "date": current.isoformat(),
@@ -2860,6 +2879,7 @@ class MealPlanner(ProductMatcher):
                             "minutes": int(_num(st.get("minutes"), 0) or 0)
                             if isinstance(st, dict)
                             else 0,
+                            **link_fields(st, index),
                         }
                         for st in day.get("steps") or []
                         if st
