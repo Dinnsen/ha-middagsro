@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from .test_baskets import FakeCart, _product, _webshop
-from .test_etilbud import COOP, LIDL, Website, lidl, lines, log_in, site
+from .test_etilbud import COOP, LIDL, Website, lidl, lines, log_in, offer, site
 
 __all__ = ["lidl", "site"]
 
@@ -540,3 +540,83 @@ async def test_a_plan_made_again(lidl: MockConfigEntry, ws: Panel, site: Website
     assert store.get_plan("q")["shopping"][0]["id"] == "n"  # the new one's basket is left
     assert await ws("list/undo") is True
     assert len((await ws("state"))["lists"]["lines"]) >= 3 and len(site.names()) == 1
+
+
+async def test_an_offer_keeps_its_link(lidl: MockConfigEntry, ws: Panel, site: Website) -> None:
+    """An offer in the family's own shop is still that offer in eTilbudsavis, however it got there."""
+    planner = lidl.runtime_data.planner
+    await log_in(planner.hass)
+    cheese = {"id": "offer-cheese", "heading": "MILBONA  Smøreost", "price": 9.95}
+    found = {
+        LIDL: [
+            offer(LIDL, "MILBONA  Smøreost", 9.95, id="offer-cheese"),
+            offer(LIDL, "Spaghetti", 8.0),
+        ]
+    }
+    ids = {"dealer_id": LIDL, "to": "etilbud"}
+    with patch.object(
+        planner.chains, "async_offers", AsyncMock(side_effect=lambda d, force=False: found[d])
+    ):
+        # Without a plan: on the shop's own list first, and from there.
+        await ws("chains/rema_add", offer=cheese)
+        item = (await ws("state"))["rema_list"]["items"][0]
+        await ws("list/move", **ids, item_ids=[item["id"]])
+        row = site.rows[7][-1]
+        assert (row["offer"]["publicOfferId"], row["offer"]["price"]) == ("offer-cheese", 9.95)
+        shown = (await ws("state"))["etilbud"]["items"][-1]
+        assert (shown["shop"], shown["price"]) == (LIDL, 9.95)
+        # With a plan.
+        site.rows[7].clear()
+        await ws("chains/rema_add", offer=cheese, plan_id="p", listed=True)
+        pasta, line = lines(lidl)[2], lines(lidl)[-1]
+        await on_lists(ws, pasta)
+        await ws("etilbud/send", plan_id="p", line_ids=[line["id"], pasta["id"]])
+        rows = {r["name"].split(" · ")[0]: r.get("offer") for r in site.rows[7]}
+        assert rows["MILBONA Smøreost"]["publicOfferId"] == "offer-cheese"
+        assert rows[pasta["name"]] is None  # an ingredient that is only called the same
+        # Typed, with exactly the offer's name; and something that isn't on offer.
+        site.rows[7].clear()
+        await ws("etilbud/add", name="milbona smøreost", dealer_id=LIDL)
+        await ws("etilbud/add", name="Smøreost", dealer_id=LIDL)
+        assert [bool(r.get("offer")) for r in site.rows[7]] == [True, False]
+
+
+async def test_a_product_on_offer_keeps_its_link(
+    lidl: MockConfigEntry, ws: Panel, site: Website
+) -> None:
+    """REMA's products are linked to the offer that covers them; not to one that looks alike."""
+    planner = lidl.runtime_data.planner
+    shared = await log_in(planner.hass)
+    found = [
+        offer(LIDL, "Lurpak bagning", 12.0),
+        offer(LIDL, "Lurpak smør, smørbar eller plantebaseret", 7.0, id="offer-butter"),
+        offer(LIDL, "Lurpak næste uge", 5.0, valid_from="2026-10-25T22:00:00+0000"),
+    ]
+    covers = {"offer-lurpak bagning": (1,), "offer-butter": (25506, 2)}
+
+    async def products(offers: list[Any]) -> list[Any]:
+        assert "offer-lurpak næste uge" not in [o.id for o in offers]
+        return [SimpleNamespace(product_ids=covers.get(o.id)) for o in offers]
+
+    def own(product_id: int, name: str, **product: Any) -> dict[str, Any]:
+        return {"name": name, "product_id": product_id, "product": {"price": 7.0, **product}}
+
+    rows = [
+        own(25506, "Lurpak smørbar", is_on_discount=True),
+        own(25506, "Lurpak smørbar", is_on_discount=False),
+        own(99, "Lurpak light"),
+    ]
+    with (
+        patch.object(planner.chains, "async_offers", AsyncMock(return_value=found)),
+        patch.object(planner.client, "async_get_offer_products", side_effect=products),
+    ):
+        assert await shared.async_bring(planner, LIDL, [(None, r) for r in rows], [1] * 3) == [
+            0,
+            1,
+            2,
+        ]
+    assert [(r.get("offer") or {}).get("publicOfferId") for r in site.rows[7]] == [
+        "offer-butter",
+        None,
+        None,
+    ]

@@ -438,7 +438,7 @@ async def async_buy_in(
     else:
         latest = planner.store.latest_plan
         if latest is None:
-            await shared.async_put(name, dealer_id)
+            await shared.async_put(name, dealer_id, planner=planner)
         elif home:
             await async_add_text(planner, latest["id"], name, count, listed=True)
         else:
@@ -596,7 +596,11 @@ async def _async_to_shared(
                 line = {
                     "name": name,
                     "product_id": item.product_id,
-                    "product": {"underline": item.underline},
+                    "product": {
+                        "underline": item.underline,
+                        "price": item.price,
+                        "is_on_discount": item.is_on_discount,
+                    },
                 }
                 plan = None
             rows.append((plan, line))

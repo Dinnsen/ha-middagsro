@@ -43,7 +43,7 @@ from homeassistant.util import dt as dt_util
 
 from .amounts import to_base
 from .api import parse_time
-from .chains import SHOPS, ChainError
+from .chains import SHOPS, ChainError, as_offer, query_words, runs_on, text_has
 from .const import DOMAIN
 from .errors import _invalid
 from .store_selection import selected_entry
@@ -67,6 +67,7 @@ DEBOUNCE = 2.0
 NOTE_SEP = " · "
 MAX_NAME = 250
 MAX_COUNT = 99
+MAX_LOOKUPS = 20  # offers whose products are looked up for one item
 _KEY = f"{DOMAIN}_etilbud"
 
 
@@ -233,16 +234,42 @@ def _item(row: dict[str, Any]) -> dict[str, Any] | None:
 # ------------------------------------------------------------------ a line as an item
 
 
+def _plain(text: Any) -> str:
+    return " ".join(str(text or "").split()).casefold()
+
+
+def _heading(line: dict[str, Any]) -> str:
+    """What the offer a line was made from is called, if it was made from one.
+
+    What the family put on the list itself has the offer's own name. Not a dish's
+    ingredient: "Broccoli" in a recipe is not the week's offer on broccoli for sure.
+    """
+    own = "" if line.get("id") and not line.get("added") else line.get("name")
+    if line.get("buy_at"):
+        return str(line.get("chain_heading") or own or "")
+    if line.get("offer_name"):
+        return str(line["offer_name"])
+    if line.get("product_id"):
+        return ""  # looked up by its product
+    return str((line.get("avis_item") or {}).get("name") or own or "")
+
+
+def _on_offer(product: dict[str, Any]) -> bool:
+    """Can a product be on offer? Yes, unless the shop says it isn't."""
+    said = [product[k] for k in ("is_advertised", "is_campaign", "is_on_discount") if k in product]
+    return any(said) or not said
+
+
 def find_offer(
     offers: list[dict[str, Any]], heading: str, price: float | None, now: datetime
 ) -> dict[str, Any] | None:
     """The offer a line was made from: by its heading, the same price first, then the soonest."""
-    wanted = heading.strip().casefold()
+    wanted = _plain(heading)
     found = [
         offer
         for offer in offers
         if wanted
-        and str(offer.get("heading") or "").strip().casefold() == wanted
+        and _plain(offer.get("heading")) == wanted
         and ((end := parse_time(offer.get("valid_to"))) is None or end >= now)
     ]
     late = datetime.max.replace(tzinfo=UTC)
@@ -316,7 +343,7 @@ def line_item(
     """A shopping line as it goes on the list: under its shop, and as its offer if it is one."""
     own = str(line.get("name") or "").strip()
     if offer is not None:
-        name = str(offer["heading"]).strip()
+        name = " ".join(str(offer["heading"]).split())
     elif line.get("buy_at"):
         name = str(line.get("chain_heading") or own).strip()
     else:
@@ -735,15 +762,26 @@ class EtilbudList:
     # -------------------------------------------------------------- one item, and emptying
 
     async def async_put(
-        self, name: str, shop: str | None = None, offer: dict[str, Any] | None = None
+        self,
+        name: str,
+        shop: str | None = None,
+        offer: dict[str, Any] | None = None,
+        planner: MealPlanner | None = None,
     ) -> None:
-        """Put something on the list that is in no plan (for a shop, or for none)."""
+        """Put something on the list that is in no plan (for a shop, or for none).
+
+        Without ``offer`` the shop's offer of exactly that name is looked for (``planner``).
+        """
         name = " ".join(name.split())
         if not name:
             raise _invalid("empty_quick_add")
         line = {"name": name, "etilbud": {"id": str(uuid.uuid4())}, "packages": 1}
         if offer is not None and not str(offer.get("id") or "").startswith("bilka-"):
             item = line_item(line, shop, {**offer, "heading": name})
+        elif offer is None and planner is not None and shop in SHOPS:
+            where = {**line, "buy_at": shop}
+            offers = await self._async_offers(planner, [where])
+            item = line_item(line, shop, await self._async_offer_of(planner, where, offers))
         else:
             item = line_item(line, shop, None)
         async with self._lock:
@@ -844,11 +882,7 @@ class EtilbudList:
             offers = await self._async_offers(planner, new)
             failure: EtilbudError | None = None
             for line in new:
-                price = line.get("chain_price") if line.get("buy_at") else None
-                heading = line.get("chain_heading" if line.get("buy_at") else "offer_name")
-                offer = find_offer(
-                    offers.get(dealer_id, []), str(heading or ""), price, dt_util.utcnow()
-                )
+                offer = await self._async_offer_of(planner, line, offers)
                 try:
                     await self._async_add(line_item(line, dealer_id, offer))
                 except EtilbudError as err:
@@ -977,11 +1011,7 @@ class EtilbudList:
         failure: EtilbudError | None = None
         for line in lines:
             dealer_id = line.get("buy_at") or planner.dealer_id
-            price = line.get("chain_price") if line.get("buy_at") else None
-            heading = line.get("chain_heading") if line.get("buy_at") else line.get("offer_name")
-            offer = find_offer(
-                offers.get(dealer_id, []), str(heading or ""), price, dt_util.utcnow()
-            )
+            offer = await self._async_offer_of(planner, line, offers)
             try:
                 await self._async_add(line_item(line, dealer_id, offer))
             except EtilbudError as err:
@@ -1036,7 +1066,7 @@ class EtilbudList:
         dealers = {
             str(line.get("buy_at") or planner.dealer_id)
             for line in lines
-            if line.get("buy_at") or line.get("offer_name")
+            if _heading(line) or self._product_of(line)
         }
         found: dict[str, list[dict[str, Any]]] = {}
         for dealer_id in sorted(dealers & set(SHOPS)):
@@ -1045,6 +1075,49 @@ class EtilbudList:
             except ChainError as err:
                 _LOGGER.debug("Offers of %s not read: %s", dealer_id, err)
         return found
+
+    @staticmethod
+    def _product_of(line: dict[str, Any]) -> int | None:
+        """The product of a line for the family's own shop, if it can be on offer."""
+        if line.get("buy_at") or not line.get("product_id"):
+            return None
+        return int(line["product_id"]) if _on_offer(line.get("product") or {}) else None
+
+    async def _async_offer_of(
+        self,
+        planner: MealPlanner,
+        line: dict[str, Any],
+        offers: dict[str, list[dict[str, Any]]],
+    ) -> dict[str, Any] | None:
+        """The offer to link a line to: the one it was made from, or one with its product."""
+        found = offers.get(str(line.get("buy_at") or planner.dealer_id), [])
+        price = line.get("chain_price") if line.get("buy_at") else None
+        if offer := find_offer(found, _heading(line), price, dt_util.utcnow()):
+            return offer
+        if (product_id := self._product_of(line)) is None:
+            return None
+        product = line.get("product") or {}
+        words = [w for w in query_words(str(product.get("name") or line["name"])) if len(w) > 2]
+        today, price = dt_util.now().date(), product.get("price")
+        near = [
+            offer
+            for offer in found
+            if (runs_on(offer, today) or (price and offer.get("price") == price))
+            and any(
+                text_has([w], f"{offer['heading']} {offer.get('description') or ''}") for w in words
+            )
+        ]
+        near.sort(key=lambda o: (not runs_on(o, today), str(o.get("valid_from") or "")))
+        near = near[:MAX_LOOKUPS]
+        known = await planner.client.async_get_offer_products([as_offer(o) for o in near])
+        return next(
+            (
+                offer
+                for offer, full in zip(near, known, strict=True)
+                if product_id in (full.product_ids or ())
+            ),
+            None,
+        )
 
     async def async_tick(self, client_id: str, ticked: bool) -> None:
         """Tick an item on or off from Middagsro (also one the family added itself)."""
