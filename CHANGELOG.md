@@ -2,6 +2,14 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.1b6] - 2026-12-15
+
+### Fixed
+- **Prissammenligningen** ser på flere af butikkens søgeresultater og tager den billigste af de varer, der sikkert er den rigtige. Nemlig.com viser mange slags røget laks før laksefileterne, så den billigste filet blev overset.
+
+### Notes
+- Beta.
+
 ## [3.1.1b5] - 2026-12-15
 
 ### Fixed

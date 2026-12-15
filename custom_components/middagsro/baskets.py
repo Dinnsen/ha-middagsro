@@ -48,6 +48,7 @@ _LOGGER = logging.getLogger(__name__)
 WEBSHOPS = (NEMLIG_ID, BILKA_ID)
 _CONCURRENCY = 4
 _MAX_LINES = 60
+_HITS = 30  # products read of each search
 
 
 def webshop_entries(hass: HomeAssistant, entry: RemaConfigEntry) -> list[RemaConfigEntry]:
@@ -125,12 +126,17 @@ class ShopMatcher(ProductMatcher):
 
     async def _async_search(self, query: str, at: datetime | None) -> list[Product]:
         """Search the shop as it is now, and count the searches that went wrong."""
+        key = (query.lower(), "")
+        if self._search_cache is not None and key in self._search_cache:
+            return self._search_cache[key]
         try:
-            products = await super()._async_search(query, None)
+            products: list[Product] = await self.client.async_search_products(query, _HITS)
         except Exception as err:
             self.failed += 1
             raise RemaError(str(err)) from err
         self.answered += 1
+        if self._search_cache is not None:
+            self._search_cache[key] = products
         return products
 
     def _requirement(
@@ -163,7 +169,11 @@ class ShopMatcher(ProductMatcher):
     def _candidates(
         self, line: dict[str, Any], products: list[Product], *args: Any, **kwargs: Any
     ) -> tuple[list[Product], dict[int, float]]:
-        """For an amount by weight, a package's weight before its pieces ("6 STK. / 330 G")."""
+        """Every hit counts (a shop may put ten kinds of smoked salmon before the fillets).
+
+        For an amount by weight, a package's weight goes before its pieces ("6 STK. / 330 G").
+        """
+        kwargs["limit"] = len(products)
         unit = to_base(1, line.get("unit"))
         if unit and unit[0] in ("g", "ml"):
             products = [_by_weight(p, unit[0]) for p in products]
@@ -234,8 +244,17 @@ def _asked(line: dict[str, Any], by: str) -> dict[str, Any] | None:
 
 
 async def async_find(matcher: ShopMatcher, line: dict[str, Any]) -> dict[str, Any] | None:
-    """A line with the other shop's product on it, or None when none surely is it."""
+    """A line with the other shop's product on it, or None when none surely is it.
+
+    Searched in up to three ways. What fits the whole name wins; else the surest, and
+    the cheapest of two that are both sure.
+    """
     best: dict[str, Any] | None = None
+
+    def order(asked: dict[str, Any]) -> tuple[int, float]:
+        sure = asked["confidence"] == "high"
+        return _SURE.index(asked["confidence"]), float(asked["cost"] or 0) if sure else 0.0
+
     for by in ("name", "search", "product"):
         asked = _asked(line, by)
         if asked is None:
@@ -250,9 +269,9 @@ async def async_find(matcher: ShopMatcher, line: dict[str, Any]) -> dict[str, An
         fat = _percents(asked["product"]["name"])
         if fat and (wanted := _percents(asked["name"])) and not fat & wanted:
             continue  # 0,4 % cottage cheese is not the 4 % one
-        if best is None or _SURE.index(asked["confidence"]) < _SURE.index(best["confidence"]):
+        if best is None or order(asked) < order(best):
             best = asked
-        if best["confidence"] == "high":
+        if by == "name" and best["confidence"] == "high":
             break
     return best
 
