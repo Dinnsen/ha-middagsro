@@ -683,7 +683,9 @@ async def ws_etilbud_add(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Put something straight on the list: for a shop, or for none."""
-    await etilbud_list(hass).async_put(msg["name"], msg.get("dealer_id"), msg.get("offer"))
+    await etilbud_list(hass).async_put(
+        msg["name"], msg.get("dealer_id"), msg.get("offer"), _entry(hass, msg).runtime_data.planner
+    )
     connection.send_result(msg["id"], etilbud_list(hass).public())
 
 
