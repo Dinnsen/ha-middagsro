@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -14,6 +17,7 @@ from custom_components.middagsro import baskets
 from custom_components.middagsro.api import Product, RemaError
 from custom_components.middagsro.bilka import BILKA_ID
 from custom_components.middagsro.nemlig import NEMLIG_ID
+from custom_components.middagsro.storage import clean_settings
 from homeassistant.core import HomeAssistant
 
 from .conftest import make_plan
@@ -70,8 +74,16 @@ class FakeCart:
 
 
 def _entry(entry_id: str, store: str, client: Any) -> Any:
+    family = SimpleNamespace(
+        settings=clean_settings({}),
+        choice_for=lambda key, shop: None,
+        rejected_products=lambda key, shop: set(),
+    )
+    planner = SimpleNamespace(hass=None, store=family, bilka=None)
     return SimpleNamespace(
-        entry_id=entry_id, data={"store": store}, runtime_data=SimpleNamespace(client=client)
+        entry_id=entry_id,
+        data={"store": store},
+        runtime_data=SimpleNamespace(client=client, planner=planner),
     )
 
 
@@ -79,10 +91,14 @@ def _webshop(results: dict[str, list[Product]], cart: Any = None, prices: bool =
     async def search(query: str, limit: int = 24) -> list[Product]:
         if query == "boom":
             raise RemaError("nede")
-        return results.get(query, [])
+        return results.get(query.lower(), [])
 
     return SimpleNamespace(
-        has_prices=prices, cart=cart, async_search_products=AsyncMock(side_effect=search)
+        dealer_id=NEMLIG_ID,
+        has_prices=prices,
+        cart=cart,
+        async_search_products=AsyncMock(side_effect=search),
+        async_get_products=AsyncMock(return_value=[]),
     )
 
 
@@ -114,8 +130,8 @@ async def test_compare_searches_the_other_webshops() -> None:
         NEMLIG_ID,
         _webshop(
             {
-                "mælk": [_product(1, "Uden pris", None), _product(2, "Minimælk", 11.0, "m.png")],
-                "Rugbrød": [_product(3, "Rugbrød", 18.5)],
+                "mælk": [_product(1, "Uden pris", None), _product(2, "Letmælk", 11.0, "m.png")],
+                "rugbrød": [_product(3, "Rugbrød", 18.5)],
             },
             cart,
         ),
@@ -140,12 +156,12 @@ async def test_compare_searches_the_other_webshops() -> None:
     assert shop["total"] == 40.5  # 2 x 11 + 18.5
     assert shop["items"][0]["product"] == {
         "id": 2,
-        "name": "Minimælk",
+        "name": "Letmælk",
         "underline": "1 stk",
         "price": 11.0,
         "image": "m.png",
     }
-    assert shop["missing"] == ["Fejl", ""]
+    assert shop["missing"] == ["Fejl", ""] and shop["missing_cost"] == 0
     assert result["shops"][1]["basket"] is False and result["shops"][1]["total"] == 0
 
 
@@ -157,9 +173,67 @@ async def test_a_shop_that_cannot_be_searched() -> None:
     result = await baskets.async_compare(_hass(rema, _entry("nem", NEMLIG_ID, down)), rema, PLAN)
     shop = result["shops"][0]
     assert (shop["error"], shop["failed"], shop["items"]) == (True, 3, [])
-    some = _webshop({"mælk": [_product(2, "Minimælk", 11.0)]}, FakeCart())
+    some = _webshop({"mælk": [_product(2, "Letmælk", 11.0)]}, FakeCart())
     result = await baskets.async_compare(_hass(rema, _entry("nem", NEMLIG_ID, some)), rema, PLAN)
     assert (result["shops"][0]["error"], result["shops"][0]["failed"]) == (False, 1)
+
+
+async def test_like_is_compared_with_like() -> None:
+    """Nemlig.com's own answers for a real week: fillets for fillets, not the first hit."""
+    corpus = json.loads((Path(__file__).parent / "corpus" / "nemlig_basket.json").read_text())
+    products = {
+        query.lower(): [
+            replace(
+                _product(pid, name, price),
+                underline=underline,
+                department=department,
+                category=category,
+                is_organic=bool(organic),
+            )
+            for pid, name, underline, price, department, category, organic in rows
+        ]
+        for query, rows in corpus["searches"].items()
+    }
+    rema = _entry("rema", "rema", MagicMock())
+    nemlig = _entry("nem", NEMLIG_ID, _webshop(products))
+    result = await baskets.async_compare(
+        _hass(rema, nemlig), rema, {"id": "p", "shopping": corpus["lines"]}
+    )
+    shop = result["shops"][0]
+    found = {
+        item["name"]: (item["product"]["name"], item["packages"], item["cost"])
+        for item in shop["items"]
+    }
+    # Not the cheaper smoked salmon, which the shop's search puts first.
+    assert found["Laks"] == ("Laksefilet m. skind øko.", 1, 125.96)
+    # Spice, not the fresh curry paste; minced beef of the same fat, not 14-18%.
+    assert found["Karry"] == ("Karry (madras)", 1, 5.91)
+    assert found["Hakket oksekød"] == ("Hakket oksekød 8-12%", 1, 96.19)
+    # Organic here, so organic there; one can at a time, not twelve.
+    assert found["Hakkede tomater"] == ("Hakkede tomater øko.", 4, 67.2)
+    assert found["LETMÆLK 1,5% (1 LTR.)"] == ("Letmælk 1,5% øko.", 1, 13.95)
+    # Two tubes of 200 g here are three of 140 g there.
+    assert found["Tomatpuré"] == ("Tomatpuré", 3, 18.3)
+    # 600 g of sausages by their weight, not by the number in the pack.
+    assert found["Pølser"][1] == 2
+    # No tortelloni for the fettuccine: it is missing, with what it costs here.
+    assert shop["missing"] == ["Fettuccine spinat pasta"]
+    assert shop["missing_cost"] == 10.16
+    assert not shop["error"]
+
+
+async def test_a_doubtful_match_is_marked() -> None:
+    """Nothing organic there: the ordinary one, marked to be looked at."""
+    rema = _entry("rema", "rema", MagicMock())
+    milk = replace(_product(1, "Letmælk", 10.0), underline="1 L", category="Mælk")
+    line = {
+        "id": "m", "name": "Letmælk", "search": "letmælk", "packages": 1, "cost": 14.0,
+        "product": {"id": 9, "name": "LETMÆLK", "underline": "1 LTR. / ARLA", "is_organic": True},
+    }  # fmt: skip
+    shop = _entry("nem", NEMLIG_ID, _webshop({"letmælk": [milk]}))
+    plan = {"id": "p", "shopping": [line]}
+    result = (await baskets.async_compare(_hass(rema, shop), rema, plan))["shops"][0]
+    assert [(i["product"]["id"], i["unsure"]) for i in result["items"]] == [(1, True)]
 
 
 def test_cost_counts_the_offer_limit() -> None:
@@ -177,7 +251,7 @@ async def test_compare_carries_the_shops_own_fees() -> None:
     """With a login the shop's basket gives the fees; a failed read leaves the estimate."""
     rema = _entry("rema", "rema", MagicMock())
     terms = {"mode": "home", "delivery": 29.0, "minimum": 300.0}
-    shop = _webshop({"mælk": [_product(2, "Minimælk", 11.0)]}, FakeCart())
+    shop = _webshop({"mælk": [_product(2, "Letmælk", 11.0)]}, FakeCart())
     shop.async_terms = AsyncMock(return_value=terms)
     nemlig = _entry("nem", NEMLIG_ID, shop)
     broken = _webshop({}, FakeCart())

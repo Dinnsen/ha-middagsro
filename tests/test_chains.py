@@ -281,8 +281,11 @@ async def test_plan_and_lists(
     egg = next(line for line in plan["shopping"] if line["id"] == "egg")
     assert "buy_at" not in egg
     assert egg["cost"] == 30.0
-    plan = await ch.async_move_line(planner, "p", coffee["id"], None)  # only Netto has it
-    assert coffee["id"] not in {line["id"] for line in plan["shopping"]}
+    # Only Netto had it: at REMA it is looked for by its name.
+    plan = await ch.async_move_line(planner, "p", coffee["id"], None)
+    moved = next(line for line in plan["shopping"] if line["id"] == coffee["id"])
+    assert not {"buy_at", "chain_only", "chain_heading"} & set(moved)
+    assert (moved["packages"], moved["name"]) == (2, "Kaffe")
     tea = plan["shopping"][-1]["id"]
     plan = await ch.async_chain_line(planner, "p", tea, delete=True)
     assert tea not in {line["id"] for line in plan["shopping"]}

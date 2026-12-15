@@ -72,6 +72,12 @@
   D.state.shop = q.get("shop")
     ? { id: q.get("shop"), name: { "9ba51": "Netto", bdf5A: "føtex", "71c90": "Lidl" }[q.get("shop")] || q.get("shop"), rema: false, rema_only: REMA_ONLY }
     : { id: "rema", name: "REMA 1000", rema: true, rema_only: REMA_ONLY };
+  // ?et=1: the list in eTilbudsavis is connected, and Bilka ToGo is set up too.
+  if (q.get("et")) {
+    D.state.etilbud = { email: "familie@example.com", logged_in: true, ready: true, expired: false, list_id: 7, list_name: "Familien", lists: [], error: null,
+      items: [{ id: 1, client_id: "own1", name: "Stearinlys", note: "", count: 1, ticked: false, shop: null, price: null, image: null }] };
+    D.state.stores = [{ entry_id: "demo", name: "REMA 1000", dealer_id: "11deC", takes_items: true, cart_name: "" }, { entry_id: "b", name: "Bilka", dealer_id: "93f13", takes_items: true, cart_name: "BilkaToGo", pickup: "Bilka Kolding" }];
+  }
   D.state.notices = q.get("notice") ? ["store_choice"] : [];
   const handlers = {
     "middagsro/state": () => D.state,
@@ -177,11 +183,12 @@
     "middagsro/pantry": () => D.pantry,
     "middagsro/send": (msg) => {
       const plan = D.state.latest_plan;
-      const lines = plan.shopping.filter((l) => !l.sent && !l.buy_at && (msg.part === "late") === !!l.buy_from);
+      const lines = plan.shopping.filter((l) => !l.sent && !l.buy_at && !l.bought && !l.skipped && (msg.part === "late") === !!l.buy_from);
       const at = new Date().toISOString();
       lines.forEach((l) => (l.sent = at));
       plan.last_sent = { at, ids: lines.map((l) => l.id) };
       plan.status = "sent";
+      lines.forEach((l, i) => D.state.rema_list?.items.push({ id: 900 + i, name: l.product?.name || l.name, amount: l.packages || 1, bought: false, product_id: l.product?.id, underline: l.product?.underline, price: l.cost }));
       return { plan_id: plan.id, status: "sent" };
     },
     "middagsro/send/restore": () => {
@@ -238,7 +245,8 @@
       else if (msg.product_id) {
         const product = [...D.search, ...D.coffee].find((p) => p.id === msg.product_id);
         Object.assign(line, { product: { ...product }, cost: product.price * line.packages });
-      } else if (msg.packages) Object.assign(line, { packages: msg.packages, cost: (line.product?.price || 0) * msg.packages });
+      } else if (msg.bought != null) line.bought = msg.bought;
+      else if (msg.packages) Object.assign(line, { packages: msg.packages, cost: (line.product?.price || 0) * msg.packages });
       return plan;
     },
     "middagsro/health": () => D.health,
@@ -271,7 +279,7 @@
       const plan = D.state.latest_plan;
       const line = plan.shopping.find((l) => l.id === msg.line_id);
       if (msg.dealer_id) Object.assign(line, { buy_at: msg.dealer_id, chain_price: msg.price, chain_heading: msg.heading, bought: false, cost: msg.price * line.packages });
-      else delete line.buy_at;
+      else { delete line.buy_at; delete line.chain_only; }
       delete D.compare.lines[msg.line_id];
       return plan;
     },
@@ -282,6 +290,69 @@
       if (msg.bought != null) line.bought = msg.bought;
       if (msg.packages) Object.assign(line, { packages: msg.packages, cost: (line.chain_price || 0) * msg.packages });
       return plan;
+    },
+    "middagsro/baskets/compare": () => {
+      const own = { entry_id: "demo", store: "rema", name: "REMA 1000", count: 22, total: 472.5, priced: 22 };
+      const item = (n, name, cost, unsure) => ({ line_id: n, name, product: { id: n, name, underline: "500 G / DEMO", price: cost, image: null }, packages: 1, cost, max_per_order: null, unsure });
+      const shop = (id, store, name, total, missing, missing_cost) => ({ entry_id: id, store, name, basket: true, pickup: "", error: false, failed: 0, missing, missing_cost, total, terms: null,
+        items: Array.from({ length: 22 - missing.length }, (_, i) => item(i, `Vare ${i + 1}`, total / 22, i < 2)) });
+      return { plan_id: "plan-43", own, shops: [shop("b", "93f13", "Bilka", 455.2, ["Naanbrød"], 12), shop("n", "nemlig", "Nemlig.com", 538.4, ["Karry", "Pesto"], 24.5)] };
+    },
+    "middagsro/chains/send": (msg) => {
+      D.state.latest_plan.shopping.forEach((l) => msg.line_ids.includes(l.id) && (l.cart = new Date().toISOString()));
+      return { store: "Bilka", sent: msg.line_ids.length, missing: [] };
+    },
+    "middagsro/list/item": (msg) => {
+      const list = D.state.rema_list;
+      const item = list.items.find((i) => i.id === msg.item_id);
+      if (msg.delete) list.items = list.items.filter((i) => i !== item);
+      if (msg.bought != null) item.bought = msg.bought;
+      if (msg.amount) item.amount = msg.amount;
+      return true;
+    },
+    "middagsro/list/empty": (msg) => {
+      D.before = JSON.parse(JSON.stringify([D.state.latest_plan, D.state.rema_list, D.state.etilbud]));
+      const plan = D.state.latest_plan, main = D.state.shop.rema ? "11deC" : D.state.shop.id;
+      const mine = (shop) => !msg.dealer_id || shop === msg.dealer_id;
+      const off = (bought) => bought || !msg.bought_only;
+      let removed = 0;
+      for (const l of plan.shopping) {
+        if (!mine(l.buy_at || main) || l.done || l.cleared || (l.sent && !l.buy_at) || !off(l.bought)) continue;
+        removed += 1;
+        Object.assign(l, l.bought ? { done: true } : { cleared: "list", skipped: true });
+      }
+      if (mine(main)) D.state.rema_list.items = D.state.rema_list.items.filter((i) => !off(i.bought) || !++removed);
+      if (D.state.etilbud?.ready) D.state.etilbud.items = D.state.etilbud.items.filter((i) => !(mine(i.shop) && off(i.ticked)) || !++removed);
+      return { removed, errors: [] };
+    },
+    "middagsro/list/undo": () => { [D.state.latest_plan, D.state.rema_list, D.state.etilbud] = D.before; return true; },
+    "middagsro/list/refill": () => {
+      D.state.latest_plan.shopping.forEach((l) => { if (l.cleared) { delete l.cleared; delete l.skipped; } });
+      return { count: 1 };
+    },
+    "middagsro/etilbud/refresh": () => D.state.etilbud,
+    "middagsro/etilbud/send": (msg) => {
+      const main = D.state.shop.rema ? "11deC" : D.state.shop.id;
+      for (const l of D.state.latest_plan.shopping.filter((x) => msg.line_ids.includes(x.id))) {
+        l.etilbud = { id: `e-${l.id}`, on: true };
+        if (!l.buy_at) l.sent = new Date().toISOString();
+        D.state.etilbud.items.push({ id: 1, client_id: `e-${l.id}`, name: l.chain_heading || l.name, note: "", count: l.packages || 1, ticked: false, shop: l.buy_at || main, price: null, image: null });
+      }
+      return D.state.latest_plan;
+    },
+    "middagsro/etilbud/tick": (msg) => {
+      D.state.etilbud.items.find((i) => i.client_id === msg.client_id).ticked = msg.ticked;
+      return D.state.etilbud;
+    },
+    "middagsro/etilbud/item": (msg) => {
+      const item = D.state.etilbud.items.find((i) => i.client_id === msg.client_id);
+      if (msg.delete) D.state.etilbud.items = D.state.etilbud.items.filter((i) => i !== item);
+      if (msg.count) item.count = msg.count;
+      return D.state.etilbud;
+    },
+    "middagsro/etilbud/add": (msg) => {
+      D.state.etilbud.items.push({ id: 2, client_id: `n${Date.now()}`, name: msg.name, note: "", count: 1, ticked: false, shop: msg.dealer_id || null, price: msg.offer?.price ?? null, image: null });
+      return D.state.etilbud;
     },
     "middagsro/recipes/get": (msg) => D.recipes.find((r) => r.id === msg.recipe_id),
     "middagsro/recipes/import": async () => {

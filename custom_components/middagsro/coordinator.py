@@ -31,6 +31,7 @@ from .api import (
     RemaClient,
     RemaError,
     ShoppingList,
+    ShoppingListItem,
     is_week_avis,
     parse_time,
 )
@@ -196,6 +197,53 @@ class RemaShoppingListCoordinator(DataUpdateCoordinator[ShoppingList]):
             if changed:
                 await self.async_refresh()
         return changed
+
+    async def async_change_item(
+        self,
+        item_id: int,
+        *,
+        bought: bool | None = None,
+        amount: int | None = None,
+        delete: bool = False,
+    ) -> None:
+        """Tick off, change how many or delete one line on the primary list."""
+        async with self._change:
+            shopping_list = await self.client.async_get_primary_list()
+            if not any(item.id == item_id for item in shopping_list.items):
+                await self.async_refresh()
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="item_not_found",
+                    translation_placeholders={"uid": str(item_id)},
+                )
+            if delete:
+                await self.client.async_delete_items(shopping_list.id, [item_id])
+            else:
+                changes: dict[str, Any] = {}
+                if bought is not None:
+                    changes["bought"] = bought
+                if amount is not None:
+                    changes["amount"] = amount
+                if changes:
+                    await self.client.async_update_item(shopping_list.id, item_id, **changes)
+            await self.async_refresh()
+
+    async def async_put_back(self, items: list[ShoppingListItem]) -> None:
+        """Put lines back that were just taken off (not told to the mirrored to-do list)."""
+        async with self._change:
+            shopping_list = await self.client.async_get_primary_list()
+            for item in items:
+                name = None if item.product_id else item.name
+                await self.client.async_add_to_list(
+                    shopping_list, amount=item.amount, product_id=item.product_id, name=name
+                )
+            if bought := [item for item in items if item.bought]:
+                shopping_list = await self.client.async_get_primary_list()
+                for item in bought:
+                    name = None if item.product_id else item.name
+                    if found := shopping_list.find(product_id=item.product_id, name=name):
+                        await self.client.async_update_item(shopping_list.id, found.id, bought=True)
+            await self.async_refresh()
 
     async def async_clear(self, bought_only: bool = False) -> int:
         """Remove the items from the primary list (only the bought ones). Returns how many."""

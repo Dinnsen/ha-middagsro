@@ -160,24 +160,52 @@ async def main() -> None:
         await card(page, ".card", "collection.png", nth=1)
         await page.close()
 
-        page = await open_page(browser, base, "tab=shopping", DESK)
+        page = await open_page(browser, base, "tab=shopping&et=1", DESK)
         await page.wait_for_timeout(300)
-        await card(page, ".card", "shopping.png", 900)
-        await card(page, ".card", "rema-list.png", nth=1)
+        await js(page, "r.querySelector('.sl-act').remove();")
+        await card(page, ".sl", "shopping.png", 900)
+        await page.close()
+
+        # What can be saved, and the search in every shop.
+        page = await open_page(
+            browser, base, "tab=shopping&et=1", PHONE, "p._sls().tab = 'spar'; p._render();"
+        )
+        await js(page, "r.querySelector('nav.tabs').remove();")
+        await card(page, ".sl", "chains.png", 900)
         await page.close()
 
         page = await open_page(
             browser,
             base,
-            "tab=shopping",
+            "tab=shopping&et=1",
             DESK,
-            "await new Promise((r) => setTimeout(r, 300));"
-            "await p._ws('middagsro/chains/move', {plan_id: 'plan-43', line_id: 'l12', dealer_id: '9ba51', price: 22, heading: 'Danske frilandsæg'});"
-            "await p._ws('middagsro/chains/move', {plan_id: 'plan-43', line_id: 'l11', dealer_id: '9ba51', price: 9.95, heading: 'Letmælk'});"
-            "await p._load();",
+            "const i = p.shadowRoot.querySelector('input[data-bind=sl-q]');"
+            "i.value = 'mælk'; i.dispatchEvent(new Event('input', {bubbles: true}));"
+            "await new Promise((r) => setTimeout(r, 900));",
         )
-        await card(page, ".chain-list", "chains.png")
+        await card(page, ".sl-add", "search.png")
         await page.close()
+
+        # Where the items are sent, and the mode for use in the shop.
+        phones = []
+        for name, code in {
+            "send": "p._slClick('sl-send', 'all');",
+            "go": "p._slClick('sl-go'); for (const i of p._slGoItems().slice(0, 2)) p._slTick(i.key);",
+        }.items():
+            page = await open_page(
+                browser,
+                base,
+                "tab=shopping&et=1",
+                PHONE,
+                "await p._ws('middagsro/chains/move', {plan_id: 'plan-43', line_id: 'l12', dealer_id: '9ba51', price: 22, heading: 'Danske frilandsæg'});"
+                "await p._load();" + code,
+            )
+            await page.wait_for_timeout(400)
+            path = TMP / f"{name}.png"
+            await page.screenshot(path=str(path))
+            phones.append(Image.open(path).convert("RGB"))
+            await page.close()
+        strip(phones, "send.png")
 
         page = await open_page(browser, base, "tab=favorites", DESK)
         await card(page, ".card", "favorites.png", nth=1)
@@ -239,18 +267,6 @@ async def main() -> None:
 
         page = await open_page(browser, base, "tab=favorites", DESK)
         await card(page, ".card", "watch.png")
-        await page.close()
-
-        page = await open_page(
-            browser,
-            base,
-            "tab=plan",
-            DESK,
-            "const i = p.shadowRoot.querySelector('input[data-bind=everywhere]');"
-            "i.value = 'mælk'; i.dispatchEvent(new Event('change', {bubbles: true}));"
-            "await new Promise((r) => setTimeout(r, 900));",
-        )
-        await card(page, ".card:has(.chain-btn)", "search.png", 1000)
         await page.close()
 
         page = await open_page(

@@ -108,6 +108,8 @@ _CATEGORY_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     # fruit & vegetables
     (("krydderurt", "smagsforstærker"), frozenset({HERB, VEG})),
     (("pære", "æble", "banan", "citrus", "frugt", "bær", "melon", "drue"), frozenset({FRUIT, VEG})),
+    # Nemlig.com's shelves of cans: "Tomater, hakkede og flåede", "Tomater, puré og koncentrat"
+    (("tomater, hakkede", "tomater, puré", "tomater, passata"), frozenset({CANNED, SAUCE})),
     (("kartof", "løg", "kål", "agurk", "tomat", "peberfrugt", "grønt", "salat", "avocado", "svampe", "rodfrugt"), frozenset({VEG, HERB})),
     # frozen
     (("frost",), frozenset({FROZEN})),

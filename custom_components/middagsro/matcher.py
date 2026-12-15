@@ -173,6 +173,7 @@ class ProductMatcher:
             chain_heading=f"{product.name} ({product.underline})"
             if product.underline
             else product.name,
+            chain_product_id=product.id,
             bought=False,
             packages=packages,
             cost=round(packages * (product.price or 0), 2),
@@ -900,7 +901,9 @@ class ProductMatcher:
             plan = self.store.get_plan(plan_id)
             if plan is None:
                 raise _invalid("plan_not_found")
-            fixed = ("sent", "must_have", "added", "product_id", "buy_at", "reviewed", "skipped")
+            fixed = (
+                "sent", "bought", "must_have", "added", "product_id", "buy_at", "reviewed", "skipped",
+            )  # fmt: skip
             todo = [
                 line
                 for line in plan["shopping"]

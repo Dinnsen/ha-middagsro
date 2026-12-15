@@ -5,6 +5,10 @@ its own Middagsro entry), the plan's lines are searched there with the account's
 own prices, and the found products can be put in that shop's basket. Middagsro
 never chooses a delivery time and never orders: the family finishes in the shop.
 
+The products are found by the plan's own rules (matcher.py): salmon fillets are not
+compared with smoked salmon because the shop's search puts that first. What no
+product surely is, is missing there, not guessed at.
+
 The fees, the minimum order and (Nemlig.com) the cheapest delivery time are read
 from the shop's own basket when the entry has a login; the panel adds them to the
 goods. Without a login the panel's own estimate stands in for them.
@@ -13,19 +17,30 @@ goods. Without a login the panel's own estimate stands in for them.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
+import copy
+from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
+from .amounts import package_size, to_base
+from .api import Product, RemaError
 from .bilka import BILKA_ID
 from .const import DOMAIN
+from .matcher import ProductMatcher
 from .nemlig import NEMLIG_ID
 from .store_client import store_name, store_of
+from .words import _tokens
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from homeassistant.core import HomeAssistant
 
     from .coordinator import RemaConfigEntry
+    from .mealplan import MealPlanner
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,44 +89,168 @@ def cost(product: Any, packages: int) -> float:
     return money(price * packages)
 
 
-def _query(line: dict[str, Any]) -> str:
-    return str(line.get("search") or line.get("name") or "").strip()
+# What a line knows about the product bought here: nothing the other shop can use.
+_HERE = (
+    "product",
+    "product_id",
+    "avis_item",
+    "offer",
+    "offer_name",
+    "price_source",
+    "alternatives",
+    "must_have",
+    "recipe",
+    "confidence",
+    "note",
+    "catalog_id",
+)
+_FAT = re.compile(r"\d+(?:[.,]\d+)?(?:\s*-\s*\d+)?\s*%")
+_SURE = ("high", "medium", "low")
 
 
-async def _search_shop(other: RemaConfigEntry, lines: list[dict[str, Any]]) -> dict[str, Any]:
+class ShopMatcher(ProductMatcher):
+    """The plan's matching, with the family's rules and choices, in another shop."""
+
+    def __init__(self, planner: MealPlanner, client: Any) -> None:
+        """Initialize for the other shop's client."""
+        self.hass = planner.hass
+        self.store = planner.store
+        self.client = client
+        self.bilka = planner.bilka
+        self._search_cache = {}
+        self._send_lock = asyncio.Lock()
+        self.failed = 0
+        self.answered = 0
+
+    async def _async_search(self, query: str, at: datetime | None) -> list[Product]:
+        """Search the shop as it is now, and count the searches that went wrong."""
+        try:
+            products = await super()._async_search(query, None)
+        except Exception as err:
+            self.failed += 1
+            raise RemaError(str(err)) from err
+        self.answered += 1
+        return products
+
+    def _requirement(
+        self, line: dict[str, Any]
+    ) -> tuple[Callable[[Product], bool], str, list[str]] | None:
+        """The family's rules, and organic for what is bought organic here: like for like."""
+        rule = super()._requirement(line)
+        if rule is None and line.get("organic_here"):
+            return lambda p: p.is_organic, "en økologisk vare", [f"{line['search']} øko"]
+        return rule
+
+    def _candidates(
+        self, line: dict[str, Any], products: list[Product], *args: Any, **kwargs: Any
+    ) -> tuple[list[Product], dict[int, float]]:
+        """For an amount by weight, a package's weight before its pieces ("6 STK. / 330 G")."""
+        unit = to_base(1, line.get("unit"))
+        if unit and unit[0] in ("g", "ml"):
+            products = [_by_weight(p, unit[0]) for p in products]
+        return super()._candidates(line, products, *args, **kwargs)
+
+
+def _by_weight(product: Product, kind: str) -> Product:
+    parts = (product.underline or "").split(" / ")
+    weight = next((x for x in parts if (size := package_size(x)) and size[0] == kind), None)
+    if weight is None or weight == parts[0]:
+        return product
+    return replace(
+        product, underline=" / ".join([weight, *(part for part in parts if part != weight)])
+    )
+
+
+def _asked(line: dict[str, Any], by: str) -> dict[str, Any] | None:
+    """What a line asks another shop for, without the product it is here.
+
+    ``by``: searched by the line's whole name when that says more than its search
+    ("revet mozzarella" for "mozzarella"), by its search, or by what the product here
+    is called ("laksefileter" for "laks").
+    """
+    own = line.get("product") or line.get("avis_item") or {}
+    name = str(line.get("name") or "").strip()
+    search = str(line.get("search") or name).strip()
+    if by == "name":
+        words = set(_tokens(name))
+        if "eller" in words or not set(_tokens(search)) < words:
+            return None
+        search = name
+    elif by == "product":
+        name = search = str(own.get("name") or "")
+    if not name or not search:
+        return None
+    if (fat := _FAT.search(f"{own.get('name') or ''}")) and "%" not in name:
+        name = f"{name} {fat.group(0)}"  # minced beef 8-12% here is not 14-18% there
+    asked = {key: copy.copy(value) for key, value in line.items() if key not in _HERE}
+    asked.update(
+        name=name, search=search, product_id=None, organic_here=bool(own.get("is_organic"))
+    )
+    unit = to_base(1, asked.get("unit"))
+    size = package_size(own.get("underline"))
+    if size and size[0] in ("g", "ml") and (not unit or unit[0] not in ("g", "ml")):
+        # Two tubes of 200 g here: 400 g there too, whatever its tubes hold.
+        asked.update(amount=size[1] * int(line.get("packages") or 1), unit=size[0])
+        asked.pop("need", None)
+    elif line.get("packages_set") and size:
+        asked.update(amount=size[1] * int(line.get("packages") or 1), unit=size[0])
+        asked.pop("need", None)
+    elif not asked.get("amount"):
+        asked.update(amount=int(line.get("packages") or 1), unit="pk")
+    return asked
+
+
+async def async_find(matcher: ShopMatcher, line: dict[str, Any]) -> dict[str, Any] | None:
+    """A line with the other shop's product on it, or None when none surely is it."""
+    best: dict[str, Any] | None = None
+    for by in ("name", "search", "product"):
+        asked = _asked(line, by)
+        if asked is None:
+            continue
+        await matcher._async_match(asked)
+        rule = str(asked.get("note") or "").startswith("Ingen vare opfylder kravet")
+        if not asked.get("product") or (asked["confidence"] == "low" and not rule):
+            continue
+        if best is None or _SURE.index(asked["confidence"]) < _SURE.index(best["confidence"]):
+            best = asked
+        if best["confidence"] == "high":
+            break
+    return best
+
+
+async def _search_shop(
+    planner: MealPlanner, other: RemaConfigEntry, lines: list[dict[str, Any]]
+) -> dict[str, Any]:
     client = other.runtime_data.client
     cart = getattr(client, "cart", None)
     gate = asyncio.Semaphore(_CONCURRENCY)
-    failed: list[Any] = []  # the lines whose search went wrong (not: found nothing)
+    matcher = ShopMatcher(planner, client)
 
     async def one(line: dict[str, Any]) -> dict[str, Any] | None:
-        query = _query(line)
-        if not query:
-            return None
         async with gate:
-            try:
-                products = await client.async_search_products(query, 3)
-            except Exception as err:
-                _LOGGER.debug("%s could not be searched: %s", store_of(other.data), err)
-                failed.append(line.get("id"))
-                return None
-        product = next((p for p in products if p.price), None)
-        if product is None or product.price is None:
+            found = await async_find(matcher, line)
+        if found is None:
             return None
-        packages = max(1, int(line.get("packages") or 1))
+        product = found["product"]
+        known = next(
+            (
+                p
+                for products in (matcher._search_cache or {}).values()
+                for p in products
+                if p.id == product["id"]
+            ),
+            None,
+        )
         return {
             "line_id": line.get("id"),
             "name": line.get("name"),
             "product": {
-                "id": product.id,
-                "name": product.name,
-                "underline": product.underline,
-                "price": product.price,
-                "image": product.image,
+                key: product.get(key) for key in ("id", "name", "underline", "price", "image")
             },
-            "packages": packages,
-            "cost": cost(product, packages),
-            "max_per_order": getattr(product, "max_per_order", None),
+            "packages": found["packages"],
+            "cost": cost(known, found["packages"]) if known else money(found["cost"]),
+            "max_per_order": getattr(known, "max_per_order", None),
+            "unsure": found["confidence"] != "high",
         }
 
     async def terms() -> dict[str, Any] | None:
@@ -138,9 +277,13 @@ async def _search_shop(other: RemaConfigEntry, lines: list[dict[str, Any]]) -> d
         "pickup": getattr(cart, "pickup_name", "") or "",
         "items": items,
         # Nothing could be searched: that is no price of 0 kr.
-        "error": bool(failed) and len(failed) == sum(1 for line in lines if _query(line)),
-        "failed": len(failed),
+        "error": bool(matcher.failed) and not matcher.answered,
+        "failed": matcher.failed,
         "missing": [line.get("name") for line in lines if line.get("id") not in found],
+        # What the missing items cost here, so the shops can be compared like for like.
+        "missing_cost": money(
+            sum(line.get("cost") or 0 for line in lines if line.get("id") not in found)
+        ),
         "total": money(sum(item["cost"] for item in items)),
         "terms": shop_terms,
     }
@@ -159,7 +302,10 @@ async def async_compare(
         "total": money(sum(line.get("cost") or 0 for line in lines)),
         "priced": sum(1 for line in lines if line.get("cost")),
     }
-    shops = await asyncio.gather(*(_search_shop(o, lines) for o in webshop_entries(hass, entry)))
+    planner = entry.runtime_data.planner
+    shops = await asyncio.gather(
+        *(_search_shop(planner, other, lines) for other in webshop_entries(hass, entry))
+    )
     return {"plan_id": plan.get("id"), "own": own, "shops": list(shops)}
 
 

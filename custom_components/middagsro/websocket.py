@@ -87,6 +87,14 @@ from .recipes import (
 from .record import async_record_plan
 from .rema_recipes import TAGS as REMA_TAGS
 from .schema import vol
+from .shoplist import (
+    async_empty,
+    async_refill,
+    async_to_shop,
+    async_undo_empty,
+    dealer_of,
+    takes_items,
+)
 from .sites import SITES, site_of
 from .storage import ALLERGY_OPTIONS, AVOID_OPTIONS, FAVORITE_FREQUENCIES
 from .store_client import REMA, REMA_ONLY, rema_only, store_name, store_of
@@ -196,6 +204,10 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
                 "pickup": getattr(
                     getattr(other.runtime_data.client, "cart", None), "pickup_name", ""
                 ),
+                # Where another shop's items on the list can be sent (shoplist.py).
+                "dealer_id": dealer_of(other),
+                "takes_items": takes_items(other),
+                "cart_name": getattr(other.runtime_data.client, "cart_label", ""),
             }
             for other in hass.config_entries.async_loaded_entries(DOMAIN)
         ],
@@ -265,7 +277,15 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
         "rema_list": {
             "name": shopping.name,
             "items": [
-                {"id": i.id, "name": i.name, "amount": i.amount, "bought": i.bought}
+                {
+                    "id": i.id,
+                    "name": i.name,
+                    "amount": i.amount,
+                    "bought": i.bought,
+                    "product_id": i.product_id,
+                    "underline": i.underline,
+                    "price": i.total_price,
+                }
                 for i in shopping.items
             ],
             "total": shopping.unbought_total,
@@ -580,7 +600,12 @@ async def ws_etilbud_refresh(
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "middagsro/etilbud/send", ENTRY: str, vol.Required("plan_id"): str}
+    {
+        vol.Required("type"): "middagsro/etilbud/send",
+        ENTRY: str,
+        vol.Required("plan_id"): str,
+        vol.Optional("line_ids"): [str],
+    }
 )
 @websocket_api.async_response
 @_wrap
@@ -589,7 +614,8 @@ async def ws_etilbud_send(
 ) -> None:
     """Put a plan's items on the list, each under its shop."""
     planner = _entry(hass, msg).runtime_data.planner
-    connection.send_result(msg["id"], await etilbud_list(hass).async_send(planner, msg["plan_id"]))
+    plan = await etilbud_list(hass).async_send(planner, msg["plan_id"], msg.get("line_ids"))
+    connection.send_result(msg["id"], plan)
 
 
 @websocket_api.websocket_command(
@@ -607,6 +633,46 @@ async def ws_etilbud_tick(
 ) -> None:
     """Tick an item on the list on or off."""
     await etilbud_list(hass).async_tick(msg["client_id"], msg["ticked"])
+    connection.send_result(msg["id"], etilbud_list(hass).public())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/etilbud/item",
+        ENTRY: str,
+        vol.Required("client_id"): str,
+        vol.Optional("count"): vol.All(int, vol.Range(min=1, max=99)),
+        vol.Optional("delete", default=False): bool,
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_etilbud_item(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Change how many of an item on the list, or take it off."""
+    await etilbud_list(hass).async_change(
+        msg["client_id"], count=msg.get("count"), delete=msg["delete"]
+    )
+    connection.send_result(msg["id"], etilbud_list(hass).public())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/etilbud/add",
+        ENTRY: str,
+        vol.Required("name"): str,
+        vol.Optional("dealer_id"): vol.Any(None, vol.In(list(SHOPS))),
+        vol.Optional("offer"): vol.Any(None, dict),
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_etilbud_add(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Put something straight on the list: for a shop, or for none."""
+    await etilbud_list(hass).async_put(msg["name"], msg.get("dealer_id"), msg.get("offer"))
     connection.send_result(msg["id"], etilbud_list(hass).public())
 
 
@@ -1088,6 +1154,78 @@ async def ws_pantry(
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): "middagsro/list/item",
+        ENTRY: str,
+        vol.Required("item_id"): int,
+        vol.Optional("bought"): bool,
+        vol.Optional("amount"): vol.All(int, vol.Range(min=1, max=99)),
+        vol.Optional("delete", default=False): bool,
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_list_item(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Tick off, change how many or delete one thing on the shop's list."""
+    await _entry(hass, msg).runtime_data.shopping_list.async_change_item(
+        msg["item_id"], bought=msg.get("bought"), amount=msg.get("amount"), delete=msg["delete"]
+    )
+    connection.send_result(msg["id"], True)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/list/empty",
+        ENTRY: str,
+        vol.Optional("plan_id"): vol.Any(None, str),
+        vol.Optional("bought_only", default=False): bool,
+        vol.Optional("dealer_id"): vol.Any(None, str),
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_list_empty(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Take what is bought, or everything, off the list in every shop (or one), also where
+    it was sent."""
+    result = await async_empty(
+        hass,
+        _entry(hass, msg),
+        msg.get("plan_id"),
+        bought_only=msg["bought_only"],
+        shop=msg.get("dealer_id"),
+    )
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "middagsro/list/undo", ENTRY: str})
+@websocket_api.async_response
+@_wrap
+async def ws_list_undo(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Put back what was just taken off the list."""
+    await async_undo_empty(hass, _entry(hass, msg))
+    connection.send_result(msg["id"], True)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "middagsro/list/refill", ENTRY: str, vol.Required("plan_id"): str}
+)
+@websocket_api.async_response
+@_wrap
+async def ws_list_refill(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Put the plan's items back on the list after it was emptied."""
+    count = await async_refill(_entry(hass, msg), msg["plan_id"])
+    connection.send_result(msg["id"], {"count": count})
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): "middagsro/plan/add",
         ENTRY: str,
         vol.Required("plan_id"): str,
@@ -1344,6 +1482,7 @@ async def ws_day_move(
         vol.Optional("delete", default=False): bool,
         vol.Optional("packages"): vol.Any(int, None),
         vol.Optional("product_id"): vol.Any(int, None),
+        vol.Optional("bought"): bool,
     }
 )
 @websocket_api.async_response
@@ -1360,6 +1499,7 @@ async def ws_plan_line(
         delete=msg["delete"],
         packages=msg.get("packages"),
         product_id=msg.get("product_id"),
+        bought=msg.get("bought"),
     )
     connection.send_result(msg["id"], plan)
 
@@ -1842,6 +1982,7 @@ async def ws_chain_products(
         vol.Required("dealer_id"): vol.Any(None, vol.In(list(SHOPS))),
         vol.Optional("price"): vol.Any(None, vol.Coerce(float)),
         vol.Optional("heading"): vol.Any(None, str),
+        vol.Optional("offer_id"): vol.Any(None, str),
     }
 )
 @websocket_api.async_response
@@ -1858,6 +1999,7 @@ async def ws_chain_move(
         msg["dealer_id"],
         msg.get("price"),
         msg.get("heading"),
+        msg.get("offer_id"),
     )
     connection.send_result(msg["id"], plan)
 
@@ -1907,6 +2049,27 @@ async def ws_chain_line(
         delete=msg["delete"],
     )
     connection.send_result(msg["id"], plan)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/chains/send",
+        ENTRY: str,
+        vol.Required("plan_id"): str,
+        vol.Required("dealer_id"): vol.In(list(SHOPS)),
+        vol.Required("line_ids"): [str],
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_chain_send(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Put another shop's items in that shop's own app or basket (never orders)."""
+    result = await async_to_shop(
+        hass, _entry(hass, msg), msg["plan_id"], msg["dealer_id"], msg["line_ids"]
+    )
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
@@ -2412,6 +2575,13 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_etilbud_refresh,
         ws_etilbud_send,
         ws_etilbud_tick,
+        ws_etilbud_item,
+        ws_etilbud_add,
+        ws_list_item,
+        ws_list_empty,
+        ws_list_undo,
+        ws_list_refill,
+        ws_chain_send,
         ws_settings,
         ws_store_switch,
         ws_store_ask,
