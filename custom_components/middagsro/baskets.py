@@ -155,12 +155,10 @@ class ShopMatcher(ProductMatcher):
             return
         words = [w for w in _tokens(name) if len(w) > 1]
         whole = [p for p in found if name_fit(words, p.name)[0] == len(words)]
-        if not whole:
-            line["confidence"] = "low"  # its search may find it, as well as this did
-            line["product"] = None
-            return
-        line["confidence"] = "high"
-        await self._async_match_by_name(line, whole)
+        line.update(product=None, confidence="high", search=name)
+        await self._async_match_by_name(line, whole or found)
+        if not whole and line["confidence"] == "high":
+            line["confidence"] = "medium"  # something is missing: its search may do better
 
     def _candidates(
         self, line: dict[str, Any], products: list[Product], *args: Any, **kwargs: Any
@@ -169,14 +167,18 @@ class ShopMatcher(ProductMatcher):
         unit = to_base(1, line.get("unit"))
         if unit and unit[0] in ("g", "ml"):
             products = [_by_weight(p, unit[0]) for p in products]
-        if line.get("organic_here") is False and any(not p.is_organic for p in products):
-            # Not organic here: the ordinary one there too, when it has what is asked for.
-            plain = super()._candidates(
-                line, [p for p in products if not p.is_organic], *args, **kwargs
-            )
-            if plain[0] and min(plain[1].get(p.id, 1.0) for p in plain[0]) < 5:
-                return plain
-        return super()._candidates(line, products, *args, **kwargs)
+        found, penalty = super()._candidates(line, products, *args, **kwargs)
+        if line.get("organic_here") is False and found:
+            # Not organic here: the ordinary one there too, when it is just as much what
+            # is asked for (a lemon is an organic lemon before it is a lemon biscuit).
+            best = min(found, key=lambda p: penalty.get(p.id, 1.0))
+            limit = penalty.get(best.id, 1.0) + 0.6
+            plain = [p for p in found if not p.is_organic]
+            if any(
+                penalty.get(p.id, 1.0) <= limit and p.department == best.department for p in plain
+            ):
+                found = plain
+        return found, penalty
 
 
 def _by_weight(product: Product, kind: str) -> Product:

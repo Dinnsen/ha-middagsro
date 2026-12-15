@@ -2,6 +2,14 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.1b5] - 2026-12-15
+
+### Fixed
+- **Prissammenligningen:** rettelsen i 3.1.1b4 kunne vælge en helt anden vare, når butikken kun havde varen økologisk (citronkiks for en citron, penne for fettuccine). Nu vælges den ikke-økologiske kun, når det er samme slags vare.
+
+### Notes
+- Beta. Hele ugekurven er nu efterprøvet mod Nemlig.coms egne søgesvar og ligger som en fast test.
+
 ## [3.1.1b4] - 2026-12-15
 
 ### Fixed

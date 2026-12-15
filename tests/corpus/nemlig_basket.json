@@ -291,6 +291,146 @@
     "price": 10.95,
     "is_organic": false
    }
+  },
+  {
+   "id": "ncitron",
+   "name": "Citron",
+   "amount": 1.0,
+   "unit": "stk",
+   "search": "citron",
+   "category": "Frugt & grønt",
+   "key": "citron",
+   "catalog": null,
+   "must_have": false,
+   "packages": 1,
+   "cost": 5,
+   "product": {
+    "id": 1,
+    "name": "CITRON SPANIEN KL. 1",
+    "underline": "1 STK. / FRUGTEN ER OVERFLADEBEH.",
+    "price": 5,
+    "is_organic": false
+   }
+  },
+  {
+   "id": "nhvidløg",
+   "name": "Hvidløg",
+   "amount": 1.0,
+   "unit": "stk",
+   "search": "hvidløg",
+   "category": "Frugt & grønt",
+   "key": "hvidløg",
+   "catalog": null,
+   "must_have": false,
+   "packages": 1,
+   "cost": 4,
+   "product": {
+    "id": 1,
+    "name": "ØKO. HVIDLØG",
+    "underline": "1 STK. / LAND/KL.: SE VAREN",
+    "price": 4,
+    "is_organic": true
+   }
+  },
+  {
+   "id": "ngulerødder",
+   "name": "Gulerødder (store)",
+   "amount": 5,
+   "unit": "stk",
+   "search": "GULERØDDER",
+   "category": "Frugt & grønt",
+   "key": "gulerødder",
+   "catalog": null,
+   "must_have": false,
+   "packages": 1,
+   "cost": 12,
+   "product": {
+    "id": 1,
+    "name": "GULERØDDER",
+    "underline": "1 KG. / DANMARK KL. 1",
+    "price": 12,
+    "is_organic": false
+   }
+  },
+  {
+   "id": "nmadlavningsfløde",
+   "name": "Madlavningsfløde",
+   "amount": 400,
+   "unit": "ml",
+   "search": "MADLAVNINGSFLØDE 8%",
+   "category": "Mejeri",
+   "key": "madlavningsfløde",
+   "catalog": null,
+   "must_have": false,
+   "packages": 2,
+   "cost": 27.9,
+   "product": {
+    "id": 1,
+    "name": "MADLAVNINGSFLØDE 8%",
+    "underline": "250 ML. / KAROLINES KØKKEN",
+    "price": 13.95,
+    "is_organic": false
+   }
+  },
+  {
+   "id": "npersille",
+   "name": "Persille",
+   "amount": 1,
+   "unit": "pk",
+   "search": "PERSILLE",
+   "category": "Frugt & grønt",
+   "key": "persille",
+   "catalog": null,
+   "must_have": false,
+   "packages": 1,
+   "cost": 10,
+   "product": {
+    "id": 1,
+    "name": "PERSILLE",
+    "underline": "1 STK. / DANMARK KL. 1",
+    "price": 10,
+    "is_organic": false
+   }
+  },
+  {
+   "id": "npiskefløde",
+   "name": "Piskefløde eller mælk",
+   "amount": 160,
+   "unit": "ml",
+   "search": "PISKEFLØDE 36%",
+   "category": "Mejeri",
+   "key": "piskefløde",
+   "catalog": null,
+   "must_have": false,
+   "packages": 1,
+   "cost": 12.95,
+   "product": {
+    "id": 1,
+    "name": "PISKEFLØDE 36%",
+    "underline": "0.25 LTR. / KAROLINES KØKKEN",
+    "price": 12.95,
+    "is_organic": false
+   }
+  },
+  {
+   "id": "npurløg",
+   "name": "Purløg",
+   "amount": 1,
+   "unit": "pk",
+   "search": "PURLØG",
+   "category": "Frugt & grønt",
+   "key": "purløg",
+   "catalog": null,
+   "must_have": false,
+   "packages": 1,
+   "cost": 10,
+   "product": {
+    "id": 1,
+    "name": "PURLØG",
+    "underline": "1 STK. / DANMARK KL. 1",
+    "price": 10,
+    "is_organic": false
+   }
   }
  ],
  "searches": {
@@ -385,6 +525,15 @@
     20.95,
     "Køl",
     "Frisk Pasta",
+    0
+   ],
+   [
+    5600001,
+    "Penne",
+    "500 G / CASA DEL MULINO PASTA",
+    8.72,
+    "Tørvarer",
+    "Pasta, penne",
     0
    ]
   ],
@@ -1010,6 +1159,364 @@
     "Mejeri",
     "Letmælk",
     0
+   ]
+  ],
+  "citron": [
+   [
+    5011243,
+    "Citroner øko.",
+    "500 G",
+    18.0,
+    "Frugt og grønt",
+    "Citrusfrugt",
+    1
+   ],
+   [
+    5012344,
+    "Citron øko.",
+    "1 STK.",
+    5.0,
+    "Frugt og grønt",
+    "Citrusfrugt",
+    1
+   ],
+   [
+    5601970,
+    "Citron kernefri øko.",
+    "1 STK.",
+    6.5,
+    "Frugt og grønt",
+    "Citrusfrugt",
+    1
+   ],
+   [
+    5034581,
+    "Citronsaft øko.",
+    "0,50 L / LEMON PLUS",
+    38.95,
+    "Tørvarer",
+    "Citrussaft",
+    1
+   ],
+   [
+    5600934,
+    "Yoghurt m. citron 0,1%",
+    "1 KG / UDEN TILSAT SUKKER / CHEASY",
+    15.0,
+    "Mejeri",
+    "Yoghurt",
+    0
+   ],
+   [
+    5602915,
+    "Citron Bites",
+    "8 STK. / 144 G / KAREN VOLF",
+    28.95,
+    "Tørvarer",
+    "Specialkager",
+    0
+   ]
+  ],
+  "hvidløg": [
+   [
+    100160,
+    "Hvidløg øko.",
+    "1 STK.",
+    4.0,
+    "Frugt og grønt",
+    "Løg",
+    1
+   ],
+   [
+    5053384,
+    "Hvidløg i net",
+    "200 G",
+    13.33,
+    "Frugt og grønt",
+    "Løg",
+    0
+   ],
+   [
+    1101017,
+    "Hvidløg dansk øko.",
+    "1 STK. / STEVNS",
+    12.0,
+    "Frugt og grønt",
+    "Løg",
+    1
+   ],
+   [
+    5007165,
+    "Hvidløg Solo",
+    "250 G",
+    25.0,
+    "Frugt og grønt",
+    "Løg",
+    0
+   ],
+   [
+    5034910,
+    "Hvidløgspulver",
+    "49 G / SANTA MARIA",
+    27.25,
+    "Tørvarer",
+    "Krydderier, glas",
+    0
+   ]
+  ],
+  "GULERØDDER": [
+   [
+    5032654,
+    "Gulerødder øko.",
+    "800 G",
+    18.0,
+    "Frugt og grønt",
+    "Gulerødder",
+    1
+   ],
+   [
+    5016873,
+    "Gulerødder øko.",
+    "1 KG",
+    15.0,
+    "Frugt og grønt",
+    "Gulerødder",
+    1
+   ],
+   [
+    5000790,
+    "Gulerødder Lammefjorden",
+    "1 KG",
+    22.0,
+    "Frugt og grønt",
+    "Gulerødder",
+    0
+   ],
+   [
+    3001016,
+    "Gulerødder",
+    "2 KG",
+    24.0,
+    "Frugt og grønt",
+    "Gulerødder",
+    0
+   ],
+   [
+    5066525,
+    "Gulerødder m. top",
+    "1 BDT.",
+    18.0,
+    "Frugt og grønt",
+    "Gulerødder",
+    0
+   ],
+   [
+    5003240,
+    "Gulerødder snack",
+    "200 G",
+    10.0,
+    "Frugt og grønt",
+    "Gulerødder",
+    0
+   ]
+  ],
+  "MADLAVNINGSFLØDE 8%": [
+   [
+    5003903,
+    "Madlavningsfløde 8%",
+    "0,25 L / ARLA KAROLINES KØKKEN",
+    13.95,
+    "Mejeri",
+    "Fløde",
+    0
+   ],
+   [
+    5003902,
+    "Madlavningsfløde 8%",
+    "0,50 L / ARLA KAROLINES KØKKEN",
+    28.52,
+    "Mejeri",
+    "Fløde",
+    0
+   ],
+   [
+    5603403,
+    "Madlavning 8% øko.",
+    "0,33 L / AMA",
+    12.75,
+    "Mejeri",
+    "Mælkealternativer",
+    1
+   ],
+   [
+    5039234,
+    "Madlavningsfløde 4%",
+    "0,25 L / OMA",
+    7.5,
+    "Mejeri",
+    "Fløde",
+    0
+   ]
+  ],
+  "PERSILLE": [
+   [
+    5016781,
+    "Persille bredbladet øko.",
+    "10,5 CM PT.",
+    15.0,
+    "Frugt og grønt",
+    "Krydderurter",
+    1
+   ],
+   [
+    2301153,
+    "Persille krus",
+    "7 CM PT.",
+    10.0,
+    "Frugt og grønt",
+    "Krydderurter",
+    0
+   ],
+   [
+    5012893,
+    "Persille krus",
+    "80 G",
+    12.0,
+    "Frugt og grønt",
+    "Krydderurter",
+    0
+   ],
+   [
+    5044351,
+    "Persille",
+    "250 G / FROST / ARDO",
+    17.95,
+    "Frost",
+    "Grøntsager, frost",
+    0
+   ],
+   [
+    5045406,
+    "Persillerødder øko.",
+    "500 G",
+    15.0,
+    "Frugt og grønt",
+    "Gulerødder",
+    1
+   ]
+  ],
+  "PISKEFLØDE 36%": [
+   [
+    5064869,
+    "Piskefløde 36%",
+    "0,50 L / FIRST PRICE",
+    14.95,
+    "Mejeri",
+    "Fløde",
+    0
+   ],
+   [
+    5064868,
+    "Piskefløde 36%",
+    "0,25 L / ARLA KAROLINES KØKKEN",
+    12.95,
+    "Mejeri",
+    "Fløde",
+    0
+   ],
+   [
+    102654,
+    "Piskefløde 38% øko.",
+    "0,50 L / NATURMÆLK",
+    34.1,
+    "Mejeri",
+    "Fløde",
+    1
+   ]
+  ],
+  "PURLØG": [
+   [
+    2301215,
+    "Purløg",
+    "7 CM PT.",
+    10.0,
+    "Frugt og grønt",
+    "Krydderurter",
+    0
+   ],
+   [
+    5012894,
+    "Purløg",
+    "20 G",
+    10.0,
+    "Frugt og grønt",
+    "Krydderurter",
+    0
+   ],
+   [
+    5016588,
+    "Purløg øko.",
+    "10,5 CM PT.",
+    17.0,
+    "Frugt og grønt",
+    "Krydderurter",
+    1
+   ],
+   [
+    5010735,
+    "Philadelphia m. purløg",
+    "200 G",
+    24.25,
+    "Mejeri",
+    "Smøre- og smelteost",
+    0
+   ]
+  ],
+  "FETTUCCINE SPINAT": [
+   [
+    5602636,
+    "Fettuccine m. spinat (frisk)",
+    "250 G / PASTELLA",
+    19.95,
+    "Køl",
+    "Frisk Pasta",
+    0
+   ],
+   [
+    5602633,
+    "Fettuccine (frisk)",
+    "250 G / PASTELLA",
+    19.95,
+    "Køl",
+    "Frisk Pasta",
+    0
+   ],
+   [
+    5067648,
+    "Fettuccine m. spinat (frisk)",
+    "500 G / FIRST PRICE",
+    20.32,
+    "Køl",
+    "Frisk Pasta",
+    0
+   ],
+   [
+    5012105,
+    "Hakket spinat øko.",
+    "400 G / PORTIONSKUGLER / FROST / GRØN BALANCE",
+    23.25,
+    "Frost",
+    "Grøntsager, frost",
+    1
+   ],
+   [
+    5602637,
+    "Fettuccine øko. (frisk)",
+    "250 G / M. SPINAT / PASTELLA",
+    21.95,
+    "Køl",
+    "Frisk Pasta",
+    1
    ]
   ]
  },
