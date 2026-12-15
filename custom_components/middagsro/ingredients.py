@@ -115,7 +115,7 @@ _CATEGORY_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     (("frost",), frozenset({FROZEN})),
     # dry goods
     (("konserves", "survarer", "dåse"), frozenset({CANNED})),
-    (("ris", "pasta", "nudler"), frozenset({PASTA})),
+    (("ris", "pasta", "nudler", "lasagneplader", "spaghetti", "penne", "fusilli"), frozenset({PASTA})),
     (("nem mad",), frozenset({SAUCE, STOCK, READY})),
     (("krydderi",), frozenset({SPICE, STOCK})),
     (("mel", "sukker", "bagning", "bage"), frozenset({BAKING})),
@@ -448,7 +448,7 @@ _ENTRIES: tuple[Entry, ...] = (
     _e("sennep", SAUCE, "dijonsennep", "grov sennep", "dijon"),
     _e("mayonnaise", SAUCE, "mayo"),
     _e("remoulade", SAUCE),
-    _e("pesto", (SAUCE, CANNED), "grøn pesto", "rød pesto", "basilikumpesto"),
+    _e("pesto", (SAUCE, CANNED), "grøn pesto", "rød pesto", "basilikumpesto", "basilikumspesto", ok_words=("basilikum",)),
     _e("karrypasta", SAUCE, "rød karrypasta", "grøn karrypasta", "gul karrypasta", "curry paste", "karry pasta"),
     _e("pastasauce", SAUCE, "pastasovs", "tomatsauce", "tomatsovs", "dolmio", "pasta sauce"),
     _e("bearnaise", SAUCE, "bearnaisesauce", "bearnaise sauce"),
@@ -857,7 +857,7 @@ def other_thing(spec: Spec, product_name: str) -> bool:
     return False
 
 
-_QUALIFIER = re.compile(r",| m/| med | i | u/| uden | på | til ", re.IGNORECASE)
+_QUALIFIER = re.compile(r",| m/| m\. | med | i | u/| uden | på | til ", re.IGNORECASE)
 
 
 def qualifier_only(product_name: str, word: str) -> bool:

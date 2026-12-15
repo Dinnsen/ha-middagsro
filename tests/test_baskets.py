@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 import json
 from pathlib import Path
+import re
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -178,28 +179,50 @@ async def test_a_shop_that_cannot_be_searched() -> None:
     assert (result["shops"][0]["error"], result["shops"][0]["failed"]) == (False, 1)
 
 
-def _corpus(searches: dict[str, list[list[Any]]]) -> dict[str, list[Product]]:
-    return {
-        query.lower(): [
-            replace(
-                _product(pid, name, price),
-                underline=underline,
-                department=department,
-                category=category,
-                is_organic=bool(organic),
-            )
-            for pid, name, underline, price, department, category, organic in rows
+def _corpus(corpus: dict[str, Any], searches: str, more: str) -> Any:
+    """A shop that answers as it really did, followed by its look-alikes: everything else
+    it has shown us that shares a word with the search."""
+
+    def product(row: list[Any]) -> Product:
+        pid, name, underline, price, department, category, organic = row
+        return replace(
+            _product(pid, name, price),
+            underline=underline,
+            department=department,
+            category=category,
+            is_organic=bool(organic),
+        )
+
+    answers = {query.lower(): rows for query, rows in corpus[searches].items()}
+    pool: dict[tuple[str, str], list[Any]] = {}
+    for query, rows in (*answers.items(), ("", corpus[more])):
+        if query != "laksefilet":  # only found by that very word
+            for row in rows:
+                pool.setdefault((row[1], row[2]), row)
+
+    async def search(query: str, limit: int = 24) -> list[Product]:
+        first = answers.get(query.lower(), [])
+        shown = {(row[1], row[2]) for row in first}
+        words = [w[:5] for w in re.findall(r"[a-zæøå]{3,}", query.lower())]
+        rest = [
+            (sum(w in row[1].lower() for w in words), row)
+            for key, row in pool.items()
+            if key not in shown
         ]
-        for query, rows in searches.items()
-    }
+        rest = sorted((r for r in rest if r[0]), key=lambda r: -r[0])
+        return [product(row) for row in [*first, *(row for _, row in rest)][:limit]]
+
+    shop = _webshop({})
+    shop.async_search_products = AsyncMock(side_effect=search)
+    return shop
 
 
 async def test_like_is_compared_with_like() -> None:
     """The shops' own answers for a real week: fillets for fillets, not the first hit."""
     corpus = json.loads((Path(__file__).parent / "corpus" / "nemlig_basket.json").read_text())
     rema = _entry("rema", "rema", MagicMock())
-    nemlig = _entry("nem", NEMLIG_ID, _webshop(_corpus(corpus["searches"])))
-    bilka = _entry("bil", BILKA_ID, _webshop(_corpus(corpus["bilka"])))
+    nemlig = _entry("nem", NEMLIG_ID, _corpus(corpus, "searches", "nemlig_more"))
+    bilka = _entry("bil", BILKA_ID, _corpus(corpus, "bilka", "bilka_more"))
     result = await baskets.async_compare(
         _hass(rema, nemlig, bilka), rema, {"id": "p", "shopping": corpus["lines"]}
     )
@@ -236,6 +259,7 @@ async def test_like_is_compared_with_like() -> None:
     assert found["Madlavningsfløde"][2] == 27.9
     assert found["Piskefløde eller mælk"][2] == 12.95
     assert found["Fettuccine spinat pasta"][0] == "Fettuccine m. æg"
+    assert found["Lasagneplader"] == ("Lasagneplader", 1, 9.95)  # dry, as here
     # No tortelloni for the fettuccine, but not the spinach one either: to be looked at.
     assert [i["name"] for i in shop["items"] if i["unsure"]] == ["Fettuccine spinat pasta"]
     assert shop["missing"] == [] and shop["missing_cost"] == 0 and not shop["error"]
@@ -243,11 +267,47 @@ async def test_like_is_compared_with_like() -> None:
     found = {item["name"]: item["product"]["name"] for item in other["items"]}
     assert found == {
         "Laks": "Laksestykke",
+        "Fettuccine spinat pasta": "Fettuccine m. spinat og 20% æg",
         "Pesto": "Basilikumspesto",
         "Hakket oksekød": "Hakket oksekød 8-12% fedt",  # not the cheaper "okse- og grisekød"
+        "Tomatpuré": "Tomatpuré",
+        "Karry": "Karry",
+        "Pølser": "Grillpølser 70% kød",
+        "Hytteost": "Hytteost naturel 4% fedt øko",  # not the cheaper 0,4 % one
+        "Hvidløg": "Hvidløg øko",
+        "Persille": "Persille",
     }
-    # The 0,4 % cottage cheese is not the 4 % one: missing, with what it costs here.
-    assert "Hytteost" in other["missing"] and other["missing_cost"] > 10.95
+    assert "Citron" in other["missing"] and other["missing_cost"] > 5
+
+
+async def test_a_dish_with_it_is_not_it() -> None:
+    """Only fish cakes with salmon, smoked salmon and a pesto pasta: both are missing."""
+    rema = _entry("rema", "rema", MagicMock())
+    corpus = json.loads((Path(__file__).parent / "corpus" / "nemlig_basket.json").read_text())
+    lines = [line for line in corpus["lines"] if line["name"] in ("Laks", "Pesto")]
+    cakes = replace(
+        _product(1, "Fiskefrikadeller m. laks", 19.95),
+        underline="2 STK. / 130 G",
+        department="Køl",
+        category="Fiskefrikadeller",
+    )
+    smoked = replace(
+        _product(2, "Koldrøget laks", 42.25),
+        underline="100 G",
+        department="Køl",
+        category="Røget fisk og fiskevarer",
+    )
+    pasta = replace(
+        _product(3, "Pasta m. grøn pesto", 26.84),
+        underline="275 G",
+        department="Køl",
+        category="Måltidssalater",
+    )
+    shop = _webshop({"laks": [cakes, smoked], "pesto": [pasta], "grøn pesto": [pasta]})
+    result = await baskets.async_compare(
+        _hass(rema, _entry("nem", NEMLIG_ID, shop)), rema, {"id": "p", "shopping": lines}
+    )
+    assert result["shops"][0]["missing"] == ["Laks", "Pesto"]
 
 
 async def test_a_doubtful_match_is_marked() -> None:

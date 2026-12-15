@@ -33,7 +33,7 @@ from .matcher import ProductMatcher
 from .matching import _percents, line_kind, name_fit
 from .nemlig import NEMLIG_ID
 from .store_client import store_name, store_of
-from .words import _tokens
+from .words import _stem, _tokens
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -201,12 +201,18 @@ def _by_weight(product: Product, kind: str) -> Product:
     )
 
 
+def _singular(name: str) -> str:
+    """ "laksefilet" for "LAKSEFILETER": a shop's search may only know the one."""
+    words = _tokens(name)
+    return _stem(words[0]) if len(words) == 1 and name.lower().endswith("eter") else ""
+
+
 def _asked(line: dict[str, Any], by: str) -> dict[str, Any] | None:
     """What a line asks another shop for, without the product it is here.
 
     ``by``: searched by the line's whole name when that says more than its search
     ("revet mozzarella" for "mozzarella"), by its search, or by what the product here
-    is called ("laksefileter" for "laks").
+    is called ("laksefileter" for "laks", also when there is only one of them).
     """
     own = line.get("product") or line.get("avis_item") or {}
     name = str(line.get("name") or "").strip()
@@ -218,6 +224,8 @@ def _asked(line: dict[str, Any], by: str) -> dict[str, Any] | None:
         search = name
     elif by == "product":
         name = search = str(own.get("name") or "")
+    elif by == "one":
+        name = search = _singular(str(own.get("name") or ""))
     if not name or not search:
         return None
     if (fat := _FAT.search(f"{own.get('name') or ''}")) and "%" not in name:
@@ -246,7 +254,7 @@ def _asked(line: dict[str, Any], by: str) -> dict[str, Any] | None:
 async def async_find(matcher: ShopMatcher, line: dict[str, Any]) -> dict[str, Any] | None:
     """A line with the other shop's product on it, or None when none surely is it.
 
-    Searched in up to three ways. What fits the whole name wins; else the surest, and
+    Searched in a few ways. What fits the whole name wins; else the surest, and
     the cheapest of two that are both sure.
     """
     best: dict[str, Any] | None = None
@@ -255,7 +263,7 @@ async def async_find(matcher: ShopMatcher, line: dict[str, Any]) -> dict[str, An
         sure = asked["confidence"] == "high"
         return _SURE.index(asked["confidence"]), float(asked["cost"] or 0) if sure else 0.0
 
-    for by in ("name", "search", "product"):
+    for by in ("name", "search", "product", "one"):
         asked = _asked(line, by)
         if asked is None:
             continue

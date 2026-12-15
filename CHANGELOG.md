@@ -2,6 +2,14 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.1b7] - 2026-12-15
+
+### Fixed
+- **Prissammenligningen:** en ret med varen i er ikke varen ("Fiskefrikadeller m. laks" for laks, som 3.1.1b6 kunne vælge). Nemlig.com og Bilka skriver "m." for "med", og det forstås nu. Laksefilet findes også, når butikken kun kender ordet i ental, og tørre lasagneplader vælges frem for friske.
+
+### Notes
+- Beta. Hele ugekurven er nu en fast test mod søgesvar fra Nemlig.com og Bilka, sammen med de varer, der ligner.
+
 ## [3.1.1b6] - 2026-12-15
 
 ### Fixed
