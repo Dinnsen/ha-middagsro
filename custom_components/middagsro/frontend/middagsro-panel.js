@@ -9413,6 +9413,10 @@ const SL_METHODS = {
           sent: line.cart ? this._slStoreName(this._slStore(line.buy_at) || {}) : line.etilbud?.on ? "eTilbudsavis" : "", g: group(null, own || name), img: line.chain_only ? null : line.product?.image });
       } else if (line.sent) {
         if (line.product?.id) byProduct[line.product.id] = line;
+        // Sent to eTilbudsavis, whose list isn't read yet (Home Assistant has just started).
+        if (line.etilbud?.on && st.etilbud?.ready && st.etilbud.read === false) {
+          push({ key: `w${line.id}`, kind: "line", line, shop: main, name: line.name, sub: p ? about(p, line.name) : need, qty: line.packages || 1, price: line.cost || null, done: false, noTick: true, sent: "eTilbudsavis", g: group(line, line.name), img: p?.image });
+        }
       } else {
         const called = line.must_have || line.added || !line.name;
         const name = called && p ? V3.clean(p.name) : line.name || "";

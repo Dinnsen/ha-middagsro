@@ -37,7 +37,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -61,6 +61,7 @@ COOKIE = "tjek-session"
 TIMEOUT = aiohttp.ClientTimeout(total=20)
 STORAGE_KEY = f"{DOMAIN}.etilbud"
 POLL_SECONDS = 300
+FIRST_SECONDS = 5
 FRESH_SECONDS = 30  # opening the page again within this doesn't read the list again
 DEBOUNCE = 2.0
 NOTE_SEP = " · "
@@ -377,9 +378,17 @@ class EtilbudList:
 
         self._entries[entry_id] = async_dispatcher_connect(self.hass, signal, changed)
         if self._stop_poll is None:
-            self._stop_poll = async_track_time_interval(
+            # Soon after a start too: what is on the list is only known once it is read.
+            first = async_call_later(self.hass, FIRST_SECONDS, self._async_poll)
+            every = async_track_time_interval(
                 self.hass, self._async_poll, timedelta(seconds=POLL_SECONDS)
             )
+
+            def stop() -> None:
+                first()
+                every()
+
+            self._stop_poll = stop
 
         @callback
         def detach() -> None:
@@ -420,6 +429,7 @@ class EtilbudList:
             ]
             if self.ready
             else [],
+            "read": self._read_at is not None,
             "error": self.error,
         }
 

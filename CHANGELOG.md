@@ -2,6 +2,15 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.1b4] - 2026-12-15
+
+### Fixed
+- **Prissammenligningen rammer flere varer rigtigt** (fundet med en rigtig ugekurv efter 3.1.1b3): revet mozzarella bliver revet, "4,0 %" og "4 %" er det samme, oksekød bliver ikke til okse- og grisekød, og en vare, der ikke er økologisk hos jer, sammenlignes med en, der heller ikke er det. Laksestykker og pesto findes hos Bilka.
+- **Efter en genstart** manglede de varer på listen, der var sendt til eTilbudsavis, indtil den blev læst igen. Nu læses den med det samme, og varerne vises imens.
+
+### Notes
+- Beta.
+
 ## [3.1.1b3] - 2026-12-15
 
 ### Added

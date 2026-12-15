@@ -160,7 +160,9 @@ _SAVINGS = re.compile(
 
 def _percents(text: str) -> set[str]:
     text = _SAVINGS.sub(" ", text)
-    return {re.sub(r"\s+", "", p).replace(",", ".") for p in _PERCENT.findall(text)}
+    # "4,0%" on one shelf is "4%" on another.
+    found = (re.sub(r"\s+", "", p).replace(",", ".") for p in _PERCENT.findall(text))
+    return {re.sub(r"\.0+(?!\d)", "", p) for p in found}
 
 
 def avis_match(name: str, underline: str | None, organic: bool, offer: Offer) -> bool:

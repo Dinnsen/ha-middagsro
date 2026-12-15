@@ -178,10 +178,8 @@ async def test_a_shop_that_cannot_be_searched() -> None:
     assert (result["shops"][0]["error"], result["shops"][0]["failed"]) == (False, 1)
 
 
-async def test_like_is_compared_with_like() -> None:
-    """Nemlig.com's own answers for a real week: fillets for fillets, not the first hit."""
-    corpus = json.loads((Path(__file__).parent / "corpus" / "nemlig_basket.json").read_text())
-    products = {
+def _corpus(searches: dict[str, list[list[Any]]]) -> dict[str, list[Product]]:
+    return {
         query.lower(): [
             replace(
                 _product(pid, name, price),
@@ -192,14 +190,20 @@ async def test_like_is_compared_with_like() -> None:
             )
             for pid, name, underline, price, department, category, organic in rows
         ]
-        for query, rows in corpus["searches"].items()
+        for query, rows in searches.items()
     }
+
+
+async def test_like_is_compared_with_like() -> None:
+    """The shops' own answers for a real week: fillets for fillets, not the first hit."""
+    corpus = json.loads((Path(__file__).parent / "corpus" / "nemlig_basket.json").read_text())
     rema = _entry("rema", "rema", MagicMock())
-    nemlig = _entry("nem", NEMLIG_ID, _webshop(products))
+    nemlig = _entry("nem", NEMLIG_ID, _webshop(_corpus(corpus["searches"])))
+    bilka = _entry("bil", BILKA_ID, _webshop(_corpus(corpus["bilka"])))
     result = await baskets.async_compare(
-        _hass(rema, nemlig), rema, {"id": "p", "shopping": corpus["lines"]}
+        _hass(rema, nemlig, bilka), rema, {"id": "p", "shopping": corpus["lines"]}
     )
-    shop = result["shops"][0]
+    shop, other = result["shops"]
     found = {
         item["name"]: (item["product"]["name"], item["packages"], item["cost"])
         for item in shop["items"]
@@ -209,17 +213,29 @@ async def test_like_is_compared_with_like() -> None:
     # Spice, not the fresh curry paste; minced beef of the same fat, not 14-18%.
     assert found["Karry"] == ("Karry (madras)", 1, 5.91)
     assert found["Hakket oksekød"] == ("Hakket oksekød 8-12%", 1, 96.19)
-    # Organic here, so organic there; one can at a time, not twelve.
+    # Organic here, so organic there - and the other way round; one can at a time, not twelve.
     assert found["Hakkede tomater"] == ("Hakkede tomater øko.", 4, 67.2)
     assert found["LETMÆLK 1,5% (1 LTR.)"] == ("Letmælk 1,5% øko.", 1, 13.95)
+    assert found["Mælk"] == ("Letmælk 1,5%", 2, 21.9)
     # Two tubes of 200 g here are three of 140 g there.
     assert found["Tomatpuré"] == ("Tomatpuré", 3, 18.3)
     # 600 g of sausages by their weight, not by the number in the pack.
     assert found["Pølser"][1] == 2
-    # No tortelloni for the fettuccine: it is missing, with what it costs here.
-    assert shop["missing"] == ["Fettuccine spinat pasta"]
-    assert shop["missing_cost"] == 10.16
-    assert not shop["error"]
+    # Grated as here, not the fresh ball; "4,0%" is "4%".
+    assert found["Revet mozzarella"] == ("Mozzarella ost 15% (revet)", 2, 28.72)
+    assert found["Hytteost"] == ("Hytteost 4% øko.", 1, 10.95)
+    # No tortelloni for the fettuccine, but not the spinach one either: to be looked at.
+    assert [i["name"] for i in shop["items"] if i["unsure"]] == ["Fettuccine spinat pasta"]
+    assert shop["missing"] == [] and shop["missing_cost"] == 0 and not shop["error"]
+
+    found = {item["name"]: item["product"]["name"] for item in other["items"]}
+    assert found == {
+        "Laks": "Laksestykke",
+        "Pesto": "Basilikumspesto",
+        "Hakket oksekød": "Hakket oksekød 8-12% fedt",  # not the cheaper "okse- og grisekød"
+    }
+    # The 0,4 % cottage cheese is not the 4 % one: missing, with what it costs here.
+    assert "Hytteost" in other["missing"] and other["missing_cost"] > 10.95
 
 
 async def test_a_doubtful_match_is_marked() -> None:
