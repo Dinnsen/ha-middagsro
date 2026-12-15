@@ -1,0 +1,797 @@
+{
+ "lines": [
+  {
+   "id": "l0",
+   "name": "Laks",
+   "amount": 600.0,
+   "unit": "g",
+   "search": "laks",
+   "category": "Fisk",
+   "key": "laks",
+   "catalog": "laks",
+   "must_have": false,
+   "packages": 3,
+   "cost": 131.85,
+   "product": {
+    "id": 1,
+    "name": "LAKSEFILETER",
+    "underline": "225 GR. / REMA 1000",
+    "price": 43.95
+   }
+  },
+  {
+   "id": "l1",
+   "name": "Fettuccine spinat pasta",
+   "amount": 1.0,
+   "unit": "pk",
+   "search": "pasta",
+   "category": "Kolonial",
+   "key": "pasta",
+   "catalog": "pasta",
+   "must_have": false,
+   "packages": 1,
+   "cost": 10.16,
+   "product": {
+    "id": 1,
+    "name": "FETTUCCINE SPINAT",
+    "underline": "250 GR. / PASTA DI MARIA",
+    "price": 10.16
+   }
+  },
+  {
+   "id": "l2",
+   "name": "Pesto",
+   "amount": 1.0,
+   "unit": "glas",
+   "search": "pesto",
+   "category": "Kolonial",
+   "key": "pesto",
+   "catalog": "pesto",
+   "must_have": false,
+   "packages": 1,
+   "cost": 7.16,
+   "product": {
+    "id": 1,
+    "name": "GRØN PESTO",
+    "underline": "130 GR. / REMA 1000",
+    "price": 7.16
+   }
+  },
+  {
+   "id": "l3",
+   "name": "Broccoli",
+   "amount": 2.0,
+   "unit": "stk",
+   "search": "broccoli",
+   "category": "Frugt & grønt",
+   "key": "broccoli",
+   "catalog": "broccoli",
+   "must_have": false,
+   "packages": 2,
+   "cost": 36,
+   "product": {
+    "id": 1,
+    "name": "ØKO. BROCCOLI",
+    "underline": "1 STK. / LAND/KL.: SE VAREN",
+    "price": 18,
+    "is_organic": true
+   }
+  },
+  {
+   "id": "l4",
+   "name": "Hakket oksekød",
+   "amount": 800.0,
+   "unit": "g",
+   "search": "hakket oksekød",
+   "category": "Kød",
+   "key": "hakket oksekød",
+   "catalog": "hakket oksekød",
+   "must_have": false,
+   "packages": 1,
+   "cost": 76.95,
+   "product": {
+    "id": 1,
+    "name": "HK. OKSEKØD 8-12%",
+    "underline": "800 GR. / REMA 1000",
+    "price": 76.95
+   }
+  },
+  {
+   "id": "l5",
+   "name": "Hakkede tomater",
+   "amount": 2.0,
+   "unit": "dåser",
+   "search": "hakkede tomater",
+   "category": "Kolonial",
+   "key": "hakkede tomater",
+   "catalog": "hakkede tomater",
+   "must_have": false,
+   "packages": 4,
+   "cost": 27.64,
+   "product": {
+    "id": 1,
+    "name": "HAKKEDE TOMATER",
+    "underline": "400 GR. / REMA 1000, ØKOLOGISKE",
+    "price": 6.91,
+    "is_organic": true
+   }
+  },
+  {
+   "id": "l6",
+   "name": "Tomatpuré",
+   "amount": 2.0,
+   "unit": "dåser",
+   "search": "tomatpuré",
+   "category": "Kolonial",
+   "key": "tomatpuré",
+   "catalog": null,
+   "must_have": false,
+   "packages": 2,
+   "cost": 25.9,
+   "product": {
+    "id": 1,
+    "name": "TOMATPURÉ",
+    "underline": "200 GR. / REMA 1000",
+    "price": 12.95
+   }
+  },
+  {
+   "id": "l7",
+   "name": "Karry",
+   "amount": 1.0,
+   "unit": "pk",
+   "search": "karry",
+   "category": "Kolonial",
+   "key": "karry",
+   "catalog": "karry",
+   "must_have": false,
+   "packages": 1,
+   "cost": 5.25,
+   "product": {
+    "id": 1,
+    "name": "MADRAS KARRY",
+    "underline": "80 GR.",
+    "price": 5.25
+   }
+  },
+  {
+   "id": "l8",
+   "name": "Danske brune kartofler",
+   "amount": 3.0,
+   "unit": "kg",
+   "search": "kartofler",
+   "category": "Frugt & grønt",
+   "key": "kartofler",
+   "catalog": "kartofler",
+   "must_have": false,
+   "packages": 3,
+   "cost": 30,
+   "product": {
+    "id": 1,
+    "name": "ØKO. KARTOFLER",
+    "underline": "1 KG. / DANMARK KL. 2 STOP MADSPILD",
+    "price": 10,
+    "is_organic": true
+   }
+  },
+  {
+   "id": "l9",
+   "name": "Pølser",
+   "amount": 1.0,
+   "unit": "pk",
+   "search": "pølser",
+   "category": "Kød",
+   "key": "pølser",
+   "catalog": "pølser",
+   "must_have": false,
+   "packages": 2,
+   "cost": 35.9,
+   "product": {
+    "id": 1,
+    "name": "KYLLINGE PØLSER",
+    "underline": "300 GR. / REMA 1000",
+    "price": 17.95
+   },
+   "packages_set": true
+  },
+  {
+   "id": "l10",
+   "name": "LETMÆLK 1,5% (1 LTR.)",
+   "amount": 1,
+   "unit": "pk",
+   "search": "LETMÆLK 1,5% (1 LTR.)",
+   "category": "Faste varer",
+   "key": null,
+   "catalog": null,
+   "must_have": true,
+   "packages": 1,
+   "cost": 13.95,
+   "product": {
+    "id": 1,
+    "name": "LETMÆLK 1,5%",
+    "underline": "1 LTR. / ARLA, ØKOLOGISK",
+    "price": 13.95,
+    "is_organic": true
+   }
+  },
+  {
+   "id": "l11",
+   "name": "Revet mozzarella",
+   "amount": 320,
+   "unit": "g",
+   "search": "MOZZARELLA",
+   "category": "Kolonial",
+   "key": "mozzarella",
+   "catalog": null,
+   "must_have": false,
+   "packages": 2,
+   "cost": 28.72,
+   "product": {
+    "id": 1,
+    "name": "MOZZARELLA",
+    "underline": "200 GR. / KAROLINES KØKKEN, REVET",
+    "price": 14.36
+   }
+  },
+  {
+   "id": "l12",
+   "name": "Hakket grisekød",
+   "amount": 800,
+   "unit": "g",
+   "search": "HK. GRISEKØD 8-12%",
+   "category": "Kød",
+   "key": "hakket svinekød",
+   "catalog": null,
+   "must_have": false,
+   "packages": 2,
+   "cost": 49.9,
+   "product": {
+    "id": 1,
+    "name": "HK. GRISEKØD 8-12%",
+    "underline": "500 GR. / REMA 1000",
+    "price": 24.95
+   }
+  }
+ ],
+ "searches": {
+  "laks": [
+   [
+    5070898,
+    "Koldrøget laks",
+    "100 G",
+    42.25,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
+    5065490,
+    "Røget laks (i skiver)",
+    "200 G",
+    62.95,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
+    5024185,
+    "Gravad laks i skiver",
+    "100 G / ROSSINI",
+    47.25,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
+    5602174,
+    "Laksefilet m. skind øko.",
+    "600 G / GLYNGØRE",
+    125.96,
+    "Kød og fisk",
+    "Fileter fisk, fersk",
+    1
+   ],
+   [
+    5033674,
+    "Røget laks øko.",
+    "100 G / HÅNDSALTET / ROSSINI",
+    73.5,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    1
+   ]
+  ],
+  "pasta": [
+   [
+    5604477,
+    "Tortelloni m. ricotta",
+    "250 G / M. SPINAT / PASTIFICIO TEMPORIN",
+    20.95,
+    "Køl",
+    "Frisk Pasta",
+    0
+   ],
+   [
+    5604478,
+    "Tortellini m. skinke",
+    "250 G / PASTIFICIO TEMPORIN",
+    20.95,
+    "Køl",
+    "Frisk Pasta",
+    0
+   ],
+   [
+    5067647,
+    "Fettuccine (frisk)",
+    "500 G / FIRST PRICE",
+    13.95,
+    "Køl",
+    "Frisk Pasta",
+    0
+   ],
+   [
+    5602637,
+    "Fettuccine øko. (frisk)",
+    "250 G / M. SPINAT / PASTELLA",
+    21.95,
+    "Køl",
+    "Frisk Pasta",
+    1
+   ],
+   [
+    5021365,
+    "Lasagneplader (frisk)",
+    "250 G / RANA",
+    20.95,
+    "Køl",
+    "Frisk Pasta",
+    0
+   ]
+  ],
+  "pesto": [
+   [
+    5602942,
+    "Basilikumspesto",
+    "150 G / MEYERS",
+    25.95,
+    "Køl",
+    "Dressing, pesto, humus, mayo, mm.",
+    0
+   ],
+   [
+    5602946,
+    "Tomatpesto",
+    "150 G / MEYERS",
+    25.95,
+    "Køl",
+    "Dressing, pesto, humus, mayo, mm.",
+    0
+   ],
+   [
+    5606458,
+    "Basilikum pesto",
+    "190 G / CASANEO",
+    10.46,
+    "Tørvarer",
+    "Pesto",
+    0
+   ],
+   [
+    5020910,
+    "Basilikum pesto",
+    "130 G / ZELECTED FOODS",
+    29.5,
+    "Tørvarer",
+    "Pesto",
+    0
+   ]
+  ],
+  "broccoli": [
+   [
+    5068435,
+    "Broccoli øko.",
+    "500 G",
+    18.0,
+    "Frugt og grønt",
+    "Grov grønt",
+    1
+   ],
+   [
+    2301185,
+    "Broccoli",
+    "500 G",
+    15.0,
+    "Frugt og grønt",
+    "Grov grønt",
+    0
+   ],
+   [
+    101634,
+    "Broccoli buketter",
+    "600 G / FROST / FRIGODAN",
+    28.5,
+    "Frost",
+    "Grøntsager, frost",
+    0
+   ],
+   [
+    5070877,
+    "Tærte m. skinke og broccoli",
+    "400 G / FROST / GESTUS",
+    41.95,
+    "Frost",
+    "Madtærter og gratin, frost",
+    0
+   ]
+  ],
+  "hakket oksekød": [
+   [
+    5027572,
+    "Hakket oksekød 8-12%",
+    "1 KG / DANISH CROWN",
+    96.19,
+    "Kød og fisk",
+    "Oksekød hakket, fersk",
+    0
+   ],
+   [
+    5063171,
+    "Hakket oksekød 14-18%",
+    "500 G / DANISH CROWN",
+    47.44,
+    "Kød og fisk",
+    "Oksekød hakket, fersk",
+    0
+   ],
+   [
+    5063170,
+    "Hakket oksekød 8-12%",
+    "500 G / DANISH CROWN",
+    49.94,
+    "Kød og fisk",
+    "Oksekød hakket, fersk",
+    0
+   ],
+   [
+    5071017,
+    "Hakket oksekød m. 50% grønt",
+    "500 G / DANISH CROWN",
+    46.95,
+    "Kød og fisk",
+    "Oksekød hakket, fersk",
+    0
+   ]
+  ],
+  "hakkede tomater": [
+   [
+    5602151,
+    "Hakkede tomater",
+    "400 G / TASTE OF NATURE",
+    6.37,
+    "Tørvarer",
+    "Tomater, hakkede og flåede",
+    0
+   ],
+   [
+    5602155,
+    "Hakkede tomater",
+    "12 X 400 G / TASTE OF NATURE",
+    73.0,
+    "Tørvarer",
+    "Tomater, hakkede og flåede",
+    0
+   ],
+   [
+    5016017,
+    "Hakkede tomater",
+    "390 G / CIRIO",
+    13.95,
+    "Tørvarer",
+    "Tomater, hakkede og flåede",
+    0
+   ],
+   [
+    5054625,
+    "Hakkede tomater øko.",
+    "400 G / RODOLFI",
+    16.8,
+    "Tørvarer",
+    "Tomater, hakkede og flåede",
+    1
+   ]
+  ],
+  "tomatpuré": [
+   [
+    5602312,
+    "Tomatpuré",
+    "140 G  / TASTE OF NATURE",
+    6.1,
+    "Tørvarer",
+    "Tomater, puré og koncentrat",
+    0
+   ],
+   [
+    5602670,
+    "Tomatpuré øko.",
+    "200 G / TUBE / POMME D'OR",
+    12.95,
+    "Tørvarer",
+    "Tomater, puré og koncentrat",
+    1
+   ],
+   [
+    5063389,
+    "Tomatpuré",
+    "200 G / TUBE / TASTE OF NATURE",
+    12.75,
+    "Tørvarer",
+    "Tomater, puré og koncentrat",
+    0
+   ],
+   [
+    5602313,
+    "Tomatpassata",
+    "500 G / TASTE OF NATURE",
+    8.69,
+    "Tørvarer",
+    "Tomater, puré og koncentrat",
+    0
+   ]
+  ],
+  "karry": [
+   [
+    5033347,
+    "Frisk rød karrypasta (stærk)",
+    "25 G",
+    10.0,
+    "Frugt og grønt",
+    "Fin grønt",
+    0
+   ],
+   [
+    5060433,
+    "Rød karrypasta",
+    "110 G / PANDA EXPRESSEN",
+    11.91,
+    "Tørvarer",
+    "Asiatisk, paste og krydderimix",
+    0
+   ],
+   [
+    5602930,
+    "Karry (madras) øko.",
+    "50 G / DAVA - KRYDDERIER",
+    17.17,
+    "Tørvarer",
+    "Krydderier, glas",
+    1
+   ],
+   [
+    5007152,
+    "Karrydressing",
+    "380 G / BÄHNCKE",
+    24.25,
+    "Tørvarer",
+    "Fastfooddressing- og sauce",
+    0
+   ],
+   [
+    5046114,
+    "Karry",
+    "34 G / SANTA MARIA",
+    28.5,
+    "Tørvarer",
+    "Krydderiblandinger, glas",
+    0
+   ],
+   [
+    5051159,
+    "Karry (madras)",
+    "90 G / KRYDDERISPECIALISTEN",
+    5.91,
+    "Tørvarer",
+    "Krydderiblandinger, brev",
+    0
+   ]
+  ],
+  "kartofler": [
+   [
+    5029063,
+    "Kartofler øko.",
+    "1 KG",
+    18.0,
+    "Frugt og grønt",
+    "Kartofler",
+    1
+   ],
+   [
+    5059016,
+    "Kartofler Vaskede",
+    "1 KG",
+    12.0,
+    "Frugt og grønt",
+    "Kartofler",
+    0
+   ],
+   [
+    5001861,
+    "Baby kartofler",
+    "1 KG",
+    25.0,
+    "Frugt og grønt",
+    "Kartofler",
+    0
+   ],
+   [
+    5014541,
+    "Kartofler øko.",
+    "1 KG",
+    15.0,
+    "Frugt og grønt",
+    "Kartofler",
+    1
+   ],
+   [
+    5006090,
+    "Kartofler",
+    "2 KG",
+    18.0,
+    "Frugt og grønt",
+    "Kartofler",
+    0
+   ],
+   [
+    5015886,
+    "Kartofler brune",
+    "1 KG",
+    18.0,
+    "Frugt og grønt",
+    "Kartofler",
+    0
+   ]
+  ],
+  "pølser": [
+   [
+    5040420,
+    "Frankfurter",
+    "6 STK. / 500 G / GØL",
+    50.5,
+    "Køl",
+    "Pølser",
+    0
+   ],
+   [
+    5005497,
+    "Kyllingewienerpølser øko.",
+    "5 STK. / 250 G / HANEGAL",
+    49.5,
+    "Køl",
+    "Pølser",
+    1
+   ],
+   [
+    5011614,
+    "Grillpølser m. ost",
+    "5 STK. / 350 G / STEFF HOULBERG",
+    25.2,
+    "Køl",
+    "Pølser",
+    0
+   ],
+   [
+    5010637,
+    "Wienerpølser",
+    "6 STK. / 330 G / LANGELÆNDER",
+    34.75,
+    "Køl",
+    "Pølser",
+    0
+   ],
+   [
+    5005489,
+    "Kyllingehaps øko.",
+    "5 STK. / 95 G / HANEGAL",
+    32.5,
+    "Køl",
+    "Toppings",
+    1
+   ]
+  ],
+  "LETMÆLK 1,5%": [
+   [
+    5019859,
+    "Letmælk 1,5%",
+    "1 L / DANMÆLK",
+    10.95,
+    "Mejeri",
+    "Letmælk",
+    0
+   ],
+   [
+    5008178,
+    "Letmælk 1,5%",
+    "0,25 L / ARLA SKOLEMÆLK",
+    5.98,
+    "Mejeri",
+    "Letmælk",
+    0
+   ],
+   [
+    701012,
+    "Letmælk 1,5% øko.",
+    "1 L / ARLA ØKO",
+    13.95,
+    "Mejeri",
+    "Letmælk",
+    1
+   ],
+   [
+    922783,
+    "Letmælk 1,5% (langtidsholdbar)",
+    "1 L / ARLA",
+    21.28,
+    "Mejeri",
+    "Mælkealternativer",
+    0
+   ]
+  ],
+  "MOZZARELLA": [
+   [
+    5071574,
+    "Mozzarella",
+    "125 G / FRESCA D'ORO",
+    6.95,
+    "Mejeri",
+    "Mozzarella",
+    0
+   ],
+   [
+    5066910,
+    "Mozzarella Fior di Latte",
+    "200 G",
+    33.95,
+    "Mejeri",
+    "Mozzarella",
+    0
+   ],
+   [
+    5070677,
+    "Mozzarella sticks",
+    "250 G / FROST / FINGIES",
+    31.75,
+    "Frost",
+    "Forårsruller, snack og fastfood, frost",
+    0
+   ]
+  ],
+  "HK. GRISEKØD 8-12%": [
+   [
+    5026540,
+    "Hakket grisekød 8-12%",
+    "1 KG / DANISH CROWN",
+    37.52,
+    "Kød og fisk",
+    "Grisekød hakket, fersk",
+    0
+   ],
+   [
+    5058405,
+    "Hakket grisekød 8-12%",
+    "400 G / DANSKE EGNSGÅRDE",
+    32.95,
+    "Kød og fisk",
+    "Grisekød hakket, fersk",
+    0
+   ],
+   [
+    5027572,
+    "Hakket oksekød 8-12%",
+    "1 KG / DANISH CROWN",
+    96.19,
+    "Kød og fisk",
+    "Oksekød hakket, fersk",
+    0
+   ]
+  ]
+ }
+}

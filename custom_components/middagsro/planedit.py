@@ -1324,8 +1324,9 @@ async def async_edit_line(
     delete: bool = False,
     packages: int | None = None,
     product_id: int | None = None,
+    bought: bool | None = None,
 ) -> dict[str, Any]:
-    """Delete a shopping line, change how many, or put another REMA product on it.
+    """Delete a shopping line, tick it off, change how many, or put another REMA product on it.
 
     A line changed by hand keeps its product: it is not matched again at 02:00.
     """
@@ -1338,6 +1339,8 @@ async def async_edit_line(
     if delete:
         plan["shopping"] = [item for item in plan["shopping"] if item is not line]
         await planner.async_unlist([line])
+    elif bought is not None:
+        line["bought"] = bought
     elif product_id is not None:
         day = line.get("buy_from")
         at = (

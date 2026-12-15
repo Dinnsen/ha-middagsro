@@ -70,10 +70,10 @@ class Website:
         self._next = 100
 
     def row(self, name: str, list_id: int = 7) -> dict[str, Any]:
-        return next(r for r in self.rows[list_id] if r["name"] == name)
+        return next(r for r in self.rows[list_id] if r["name"].split(" · ")[0] == name)
 
     def names(self, list_id: int = 7) -> list[str]:
-        return [r["name"] for r in self.rows[list_id]]
+        return [r["name"].split(" · ")[0] for r in self.rows[list_id]]
 
     def put(self, item: dict[str, Any], list_id: int = 7) -> None:
         self._next += 1
@@ -359,13 +359,16 @@ async def test_send(hass: HomeAssistant, lidl: MockConfigEntry, site: Website) -
         site.row("Persille i potte"),
         site.row("Spaghetti"),
     )
-    assert (beef["businessPublicId"], beef["count"], beef["shortDescription"]) == (LIDL, 2, "500 g")
+    assert (beef["businessPublicId"], beef["count"]) == (LIDL, 2)
+    # The amount is in the name: the list doesn't keep a note.
+    assert beef["name"] == "Hakket oksekød 8-12% · i alt 500 g"
+    assert "shortDescription" not in beef
     assert beef["offer"]["publicOfferId"] == "offer-hakket oksekød 8-12%"
     assert (beef["offer"]["price"], beef["offer"]["currencyCode"]) == (39.95, "DKK")
     assert (parsley["businessPublicId"], parsley["offer"]["price"]) == (COOP, 12)
     assert isinstance(parsley["offer"]["price"], int)
     assert (pasta["businessPublicId"], pasta.get("offer")) == (LIDL, None)
-    assert pasta["shortDescription"] == "fra 22/10"
+    assert pasta["name"] == "Spaghetti · fra 22/10"
     plan = planner.store.get_plan("p")
     assert [bool(line.get("sent")) for line in plan["shopping"]] == [True, False, True]
     assert plan["status"] == "sent"
@@ -421,13 +424,16 @@ async def test_lost_answer_and_lost_list(
 async def test_offer_not_accepted(
     hass: HomeAssistant, lidl: MockConfigEntry, site: Website
 ) -> None:
-    """The item still gets there, under its shop and with the price in the note."""
+    """The item still gets there, under its shop and with the price in its name."""
     shared = await log_in(hass)
     site.reject_offers = True
     await shared.async_send(lidl.runtime_data.planner, "p")
     beef = site.row("Hakket oksekød 8-12%")
-    assert (beef["businessPublicId"], beef["shortDescription"]) == (LIDL, "500 g · 39,95 kr.")
-    assert site.row("Persille i potte")["shortDescription"] == "1 bundt · 12 kr."
+    assert (beef["businessPublicId"], beef["name"].split(" · ", 1)[1]) == (
+        LIDL,
+        "i alt 500 g · 39,95 kr.",
+    )
+    assert site.row("Persille i potte")["name"] == "Persille i potte · 12 kr."
 
 
 async def test_not_confirmed_stays_here(
@@ -480,7 +486,14 @@ def test_line_item_names() -> None:
     milk = {"name": "Mælk", "must_have": True, "product": {"name": "LETMÆLK 1 L"}, **ref}
     assert et.line_item(milk, "nemlig", None) == {"clientId": "a", "name": "Mælk", "count": 1}
     coffee = {"name": "Formalet kaffe", "buy_at": LIDL, "chain_heading": "Merrild", **ref}
-    assert et.line_item(coffee, LIDL, None)["shortDescription"] == "Formalet kaffe"
+    assert et.line_item(coffee, LIDL, None)["name"] == "Merrild · Formalet kaffe"
+    sized = {"name": "Laks", "packages": 3, "product": {"underline": "225 GR. / REMA 1000"}, **ref}
+    assert et.line_item(sized, REMA_ID, None)["name"] == "Laks · 225 g"
+    sized["product"]["underline"] = "0.25 LTR. / KAROLINES"
+    assert et.line_item(sized, REMA_ID, None)["name"] == "Laks · 0,25 l"
+    pieces = {"name": "Broccoli", "amount": 2, "unit": "stk", "packages": 2, **ref}
+    assert et.line_item(pieces, LIDL, None)["name"] == "Broccoli"
+    assert et.line_item({**pieces, "packages": 1}, LIDL, None)["name"] == "Broccoli · 2 stk"
     old = offer(LIDL, "Kaffe", 30.0, valid_to="2026-10-01T00:00:00+0000")
     late = offer(LIDL, "Kaffe", 35.0, id="late", valid_from="2026-10-20T00:00:00+0000")
     now = offer(LIDL, "KAFFE", 35.0, id="now")

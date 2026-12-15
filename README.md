@@ -78,18 +78,20 @@ Ingredients and steps in large type. Tick them off as you go, start a **timer** 
 
 ### The cheapest shopping list – straight into the REMA app
 
-<img src="docs/images/shopping.png" alt="Shopping list with REMA products, offers, organic labels and prices" width="100%">
+<img src="docs/images/shopping.png" alt="Shopping: one list under its shops, a search field on top and what can be saved beside it" width="100%">
 
+- **One list, every shop.** Everything you need stands under the shop it is bought in – what is waiting and what has been sent.
+- **Send** each shop or everything at once, and choose where to: the REMA app, the BilkaToGo cart, eTilbudsavis or nowhere. The choice is remembered.
+- **Handl nu** (shop now) is for use in the shop: one shop at a time, large rows by department, and the amount on the receipt is booked at the end.
+- **Ryd indkøbslisten** (clear the list) removes what is bought, or everything, also where it was sent – and can be undone.
 - For each ingredient, **the cheapest REMA product that really is the ingredient** is found: an ingredient catalogue and REMA's own department and category decide what a product may be (cup noodles are never nudler, a can of pepper strips never a fresh peberfrugt), and your rules decide among those. Products from the offers, organic products and weekly fixed items are labelled.
 - **Usikre varer:** when Middagsro is not sure, the line is marked *Tjek* or *Usikker*, and a yellow box at the top of the list shows the products it could be – keep, choose another, search, or leave the line out. By default the list waits for that check before it is sent (*Indstillinger → Indkøb → Usikre varer*). A product you keep, choose or swap in yourself is remembered for that ingredient (*Jeres valg*) and used in the next plans; one you leave out is never taken for it again.
-- Price per product, number of packs and the total against the budget. With a [food budget](#food-budget-økonomi), sending a list that costs more than the week has left asks first.
-- **Send til REMA-listen** puts everything on your primary list in the REMA 1000 app. Items without a safe match are added as text. Sent items leave Middagsro's basket, so the next send only has what was added since – nothing ends up twice in the app. **Genskab seneste kurv** puts the last sent items back if something went wrong. The REMA logo next to an item puts just that item on the REMA list right away.
-- Search the basket for any REMA product – also the offers in REMA's avis, including *partivarer* that are only sold in the shops.
-- **Search and add** other REMA products to the shopping list – also to the list for later in the week – or put one **straight on the REMA list** in the app with *+ REMA-listen*, past the meal plan. Tap an item to change how many, swap it or delete it.
+- Price per product, number of packs and the total. With a [food budget](#food-budget-økonomi), the send tells you when the items take the week over it.
+- **Send** puts the items on your primary list in the REMA 1000 app. Items without a safe match are added as text. Sent items stay on the list in Middagsro with a mark, and the next send only has what was added since – nothing ends up twice in the app. **Genskab seneste sending** (under *Flere muligheder*) takes the last sent items back if something went wrong.
+- Search for any REMA product – also the offers in REMA's avis, including *partivarer* that are only sold in the shops. Tap an item to change how many, swap it, buy it in another shop or delete it.
 - **Basic items in the plan** (*Basisvarer i madplanen*) shows the basic items (salt, oil, butter …) the recipes use. Out of one? Tap **Tilføj til indkøb**, and the product is found by your settings.
-- Below the list you see what is on the REMA list right now, and it can be emptied once you have shopped.
 
-<img src="docs/images/rema-list.png" alt="What is on the REMA list right now" width="100%">
+<img src="docs/images/send.png" alt="Choosing where each shop's items are sent, and shopping mode" width="100%">
 
 ### Your favourite products on offer
 
@@ -205,17 +207,15 @@ Above the buttons you choose the first day, write **wishes for this plan** and t
 
 ### Offers from other shops
 
-<img src="docs/images/chains.png" alt="Round logos of other chains on the front page and items that are cheaper elsewhere in the shopping list" width="100%">
+<img src="docs/images/chains.png" alt="Items on the list that are cheaper in the other shops, and what the whole basket costs elsewhere" width="100%">
 
 Under **Indstillinger → Andre butikker** you can choose other chains you also shop in (Netto, Lidl, føtex, Bilka, 365discount, MENY, SuperBrugsen, Kvickly, Brugsen, SPAR, Løvbjerg, Min Købmand, ABC Lavpris).
 
-- REMA 1000's logo comes first: its page shows all the offers in REMA's avis.
-
 <img src="docs/images/search.png" alt="Searching every shop for milk: REMA's prices and the other chains' offers, the cheapest per litre marked" width="100%">
 
-- **Search every shop** under the logos: a product's price at REMA and in the other shops' offers, per kilo, litre or piece, with the cheapest marked – and put it on the meal plan's shopping list (*+ Indkøb*), **straight on the REMA list in the app** (*+ REMA-listen*) or on the cheaper shop's list.
-- Their **logos are shown in circles on the front page**; tap one to see that chain's food offers, search them and put one on that shop's list.
-- In the **shopping list**, a small logo shows when an item is cheaper in one of them this week, and how much you save. **Tap the logo** to buy it there: the item moves to a separate list for that shop under the REMA list, and is not sent to the REMA app. Each shop's list can be ticked off, amounts changed, items deleted or moved back to REMA, and **Ryd kurven** (empty the basket) removes what has been bought – the list disappears when it is empty.
+- **Search every shop** at the top of Indkøb (shopping): your own shop's products and the other shops' offers, with the cheapest per kilo, litre or piece marked. Tap the plus to put it on the list under its shop, or just write something and choose the shop.
+- **Tilbud** (offers) under Indkøb shows each shop's food offers, to search and put on the list. Your own shop's avis comes first.
+- **Spar** (save) under Indkøb shows what is cheaper in one of them this week, and how much you save. Move one item or all of them; or tap any item and choose the shop under *Køb varen i*.
 - **A plan across the shops:** turn on *Byg madplanen på tilbud fra alle de valgte butikker* under *Andre butikker*, and the AI gets every chosen chain's offers and picks the week's best across them. Items from another shop go on that shop's own list under Indkøb; the rest is bought at REMA as before.
 - In **Favoritter**, the same logo shows which of your favourite products are cheaper elsewhere that week.
 - The offers come from the chains' own weekly aviser on Tjek (eTilbudsavis), the same source as REMA's avis. An item only counts as cheaper when it is the same kind of item (same words, fat percentage and organic or not), compared per kilo, litre or piece.
@@ -224,10 +224,10 @@ Under **Indstillinger → Andre butikker** you can choose other chains you also 
 
 Under **Indstillinger → eTilbudsavis** you log in with a code sent by e-mail and pick one of your lists. Share that list in the eTilbudsavis app with the rest of the family – they don't need Home Assistant.
 
-- **Send til eTilbudsavis** under Indkøb puts every shop's items on the list at once, each under its shop, and offers with their price.
-- Ticks and amounts on the other shops' items follow **both ways**. The list is read every 5 minutes and when Indkøb is opened. It is also shown under Indkøb, where everything on it can be ticked off.
+- **Send** under Indkøb puts the items on the list, each under its shop, and offers with their price. *Alt til eTilbudsavis* sends every shop at once.
+- Ticks and amounts on the other shops' items follow **both ways**. The list is read every 5 minutes and when Indkøb is opened. What the family wrote on it themselves is on the list in Middagsro too.
 - An item deleted or moved in Middagsro leaves the list. What is bought, and what the family wrote on it themselves, is left alone.
-- **Fjern** on the list takes it out of Middagsro again. The list in eTilbudsavis is left as it is.
+- **Fjern listen** under Indstillinger → eTilbudsavis takes it out of Middagsro again. The list in eTilbudsavis is left as it is.
 - eTilbudsavis has no official access to the lists, so the connection may stop working.
 
 ### Health (*Sundhed*)
@@ -362,7 +362,7 @@ Choose **Bilka**. If you log in with your Salling Group account (the one from th
 
 - **The store in the app:** Middagsro makes the chosen store the active pickup store in the BilkaToGo app when Home Assistant starts and before it changes the cart. If you chose another store in the app, it is switched back. A cart set to **home delivery** is never moved to pickup: then prices follow your home address. To shop elsewhere, change the store under **⋮ → Reconfigure**.
 - **Login:** after the first login Middagsro keeps BilkaToGo's login token instead of your password (Nemlig.com: its login cookie). If the shop ends the session, Home Assistant asks for the password again.
-- **What the basket costs elsewhere** (*Indkøb*): with a login, delivery, packing fees and the minimum order come from your own cart, and for Nemlig.com the cheapest free delivery time.
+- **What the basket costs elsewhere** (*Indkøb → Spar*): the same kinds and amounts as on your list, found by the same rules as the plan's items – salmon fillets against salmon fillets, organic against organic. What a shop doesn't have is listed apart with its price at your own shop. With a login, delivery, packing fees and the minimum order come from your own cart, and for Nemlig.com the cheapest free delivery time.
 - Matched products go to the cart; ingredients without a sure match stay in Middagsro and are listed apart, so you can choose a product and send the rest later. The cart can't be ticked off like a shopping list.
 - Transfers keep receipts and are checked in the cart, so repeated taps and retries after a timeout don't add the same item twice. **Genskab seneste kurv** (restore the latest cart) is a deliberate new attempt and may add the products again.
 - A Bilka setup without a login can get one under **⋮ → Reconfigure → Bilka**; meal plans and recipes are kept. The connection is unofficial and may need updating if Bilka changes its webshop.

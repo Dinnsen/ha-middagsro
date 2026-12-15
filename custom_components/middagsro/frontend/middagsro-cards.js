@@ -190,7 +190,7 @@ function weekOf(state) {
 function shoppingOf(state) {
   const plan = state?.latest_plan;
   const lines = plan?.shopping || [];
-  const open = lines.filter((l) => !l.sent && !l.buy_at);
+  const open = lines.filter((l) => !l.sent && !l.buy_at && !l.bought && !l.cleared);
   const main = open.filter((l) => !l.buy_from);
   const late = open.filter((l) => l.buy_from);
   const sum = (list) => list.reduce((total, l) => total + (Number(l.cost) || 0), 0);

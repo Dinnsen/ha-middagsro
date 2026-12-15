@@ -453,7 +453,7 @@ async def async_compare(planner: MealPlanner, plan_id: str) -> dict[str, Any]:
         else {}
     )
     for line in plan["shopping"]:
-        if line.get("bought"):
+        if line.get("bought") or line.get("skipped"):
             continue
         day = max(date.fromisoformat(line["buy_from"]), first) if line.get("buy_from") else first
         extra = bilka.get(str(line.get("search") or line.get("name") or ""), [])
@@ -686,6 +686,18 @@ def _line(plan: dict[str, Any], line_id: str) -> dict[str, Any]:
     return line
 
 
+# What only says something about a line while it is on another shop's list.
+_AT_CHAIN = (
+    "buy_at",
+    "chain_price",
+    "chain_heading",
+    "chain_product_id",
+    "chain_planned",
+    "bought",
+    "cart",
+)
+
+
 async def async_move_line(
     planner: MealPlanner,
     plan_id: str,
@@ -693,9 +705,10 @@ async def async_move_line(
     dealer_id: str | None,
     price: float | None = None,
     heading: str | None = None,
+    offer_id: str | None = None,
 ) -> dict[str, Any]:
     """Buy an item in another shop (its price there), or back at REMA."""
-    from .planedit import update_total  # noqa: PLC0415
+    from .planedit import ADDED_CATEGORY, update_total  # noqa: PLC0415
 
     plan = planner.store.get_plan(plan_id)
     if plan is None:
@@ -706,16 +719,26 @@ async def async_move_line(
     packages = int(line.get("packages") or 1)
     line.pop("etilbud", None)  # another shop: the item there is no longer right (etilbud.py)
     if dealer_id:
+        for key in _AT_CHAIN:
+            line.pop(key, None)
         line["buy_at"] = dealer_id
         line["chain_price"] = price
-        line["chain_heading"] = heading
+        line["chain_heading"] = heading or (line["name"] if line.get("chain_only") else None)
+        line["chain_product_id"] = _product_id(offer_id)
         line["bought"] = False
         if price is not None:
             line["cost"] = round(price * packages, 2)
     elif line.get("chain_only"):
-        plan["shopping"].remove(line)
+        # Never an item here: what it is called is found in the family's own shop.
+        for key in (*_AT_CHAIN, "chain_only"):
+            line.pop(key, None)
+        line.update(category=ADDED_CATEGORY, amount=packages, prefer="relevance")
+        await planner._async_match(line)
+        line["packages"] = packages
+        price = (line.get("product") or {}).get("price")
+        line.update(cost=round(price * packages, 2) if price else None, confidence="high")
     else:
-        for key in ("buy_at", "chain_price", "chain_heading", "bought", "chain_planned"):
+        for key in _AT_CHAIN:
             line.pop(key, None)
         product = line.get("product") or {}
         line["cost"] = round((product.get("price") or 0) * packages, 2)
@@ -723,6 +746,12 @@ async def async_move_line(
     await planner.store.async_save()
     planner._notify()
     return plan
+
+
+def _product_id(offer_id: Any) -> int | None:
+    """Bilka ToGo's product number, when an entry is one of its products (bilka_entry)."""
+    number = str(offer_id or "").removeprefix("bilka-")
+    return int(number) if number != str(offer_id or "") and number.isdigit() else None
 
 
 async def async_add_offer(
@@ -760,6 +789,7 @@ async def async_add_offer(
             "buy_at": dealer_id,
             "chain_price": price,
             "chain_heading": heading,
+            "chain_product_id": _product_id(offer.get("id")),
             "bought": False,
             "note": str(offer.get("description") or "")[:200] or None,
         }

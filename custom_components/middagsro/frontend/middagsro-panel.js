@@ -401,9 +401,7 @@ class Rema1000Panel extends HTMLElement {
     this._rr = { key: "popular", query: "", page: 0, last: 1, total: 0, recipes: [], tags: [], loading: false, error: null };
     this._remaPick = null;
     this._chains = null; // the chains that can be chosen, with logos
-    this._chain = null; // the chain whose offers page is open
     this._chainOffers = {}; // dealer id -> {offers, loading, error}
-    this._chainQuery = "";
     this._compare = null; // {key, lines, chains, loading}: plan items cheaper elsewhere
     this._favCompare = {}; // week -> {product id: cheaper offer}
     this._everywhere = { query: "", loading: false, data: null, error: null }; // one search, every shop
@@ -419,7 +417,6 @@ class Rema1000Panel extends HTMLElement {
     this._editRule = null; // {index, text}
     this._dictating = null; // the field being dictated into
     this._health = null; // {planId, data, loading, error}
-    this._shopSearch = { main: { query: "", results: [], loading: false }, late: { query: "", results: [], loading: false } };
     this._moreOpen = false; // the "Mere" sheet on a phone
     this._checked = {}; // ingredient/step ticks per plan+day
     this._timers = {};
@@ -707,7 +704,9 @@ class Rema1000Panel extends HTMLElement {
     if (!s) return "";
     return JSON.stringify([
       s.status, s.latest_plan?.id, s.latest_plan?.total, s.plans?.length, s.note, s.freezer_plans,
-      s.timeline?.length, s.recipes?.length, s.favorites?.length, s.rema_list?.items?.length,
+      s.timeline?.length, s.recipes?.length, s.favorites?.length, s.rema_list?.items?.map((i) => [i.id, i.amount, i.bought]),
+      s.etilbud?.items?.map((i) => [i.client_id, i.count, i.ticked]), s.etilbud?.ready, s.etilbud?.error,
+      s.latest_plan?.shopping?.map((l) => [l.id, l.packages, l.sent, l.bought, l.done, l.cleared, l.skipped, l.buy_at, l.cart, l.etilbud?.on]),
       s.watch?.length, s.own_favorites?.length,
     ]);
   }
@@ -858,7 +857,6 @@ class Rema1000Panel extends HTMLElement {
   _goTab(key, direction = 0) {
     if (!key || key === this._tab) return;
     this._moreOpen = false;
-    this._chain = null; // a chain's offers belong to the plan tab
     this._everywhere = { query: "", loading: false, data: null, error: null };
     this._tab = key;
     if (key !== "recipes") this._releaseWake();
@@ -926,7 +924,6 @@ class Rema1000Panel extends HTMLElement {
       "store-switch-ask": () => this._run(() => this._ws("middagsro/store/ask"), "Du bliver spurgt ved næste butiksskift."),
       tab: () => {
         this._moreOpen = false;
-        this._chain = null;
         if (arg === "settings") this._settingsSection = null;
         if (arg === this._tab) {
           this._everywhere = { query: "", loading: false, data: null, error: null };
@@ -1018,9 +1015,7 @@ class Rema1000Panel extends HTMLElement {
         const [bind, part] = String(arg).split("|");
         const m = this._modal;
         if (bind === "linesearch" && m) Object.assign(m, { query: "", results: [], error: null });
-        if (bind === "chainquery") this._chainQuery = "";
         if (bind === "rc") this._rc.query = "";
-        if (bind === "shopsearch") this._shopSearch[part] = { query: "", results: [], offers: [], loading: false };
         if (bind === "favfilter") this._favFilter = "";
         if (bind === "itemfilter") this._itemFilter = "";
         if (bind === "search") this._search = { query: "", results: [], loading: false };
@@ -1075,13 +1070,6 @@ class Rema1000Panel extends HTMLElement {
           () => this._ws("middagsro/list/add", { product_id: Number(arg), amount: 1 }),
           `Tilføjet til ${this._listName()}.`
         ),
-      "clear-list": () => {
-        const bought = (this._state?.rema_list?.items || []).filter((i) => i.bought).length;
-        const name = this._listName();
-        if (!bought) return this._say(`Der er ingen afkrydsede varer på ${name}.`);
-        if (!confirm(`Fjern de ${bought} købte varer fra ${name}? Resten bliver stående.`)) return;
-        this._run(() => this._ws("middagsro/list/clear", { bought_only: true }), `${bought} købte ${bought === 1 ? "vare er" : "varer er"} fjernet fra ${name}.`);
-      },
       generate: () => this._run(() => this._generate(), GENERATING_MESSAGE),
       "freezer-generate": () => this._run(
         () => this._ws("middagsro/freezer/generate", {
@@ -1221,14 +1209,6 @@ class Rema1000Panel extends HTMLElement {
         this._run(() => this._ws("middagsro/etilbud/logout"), "I er logget ud af eTilbudsavis.");
       },
       "et-refresh": () => this._run(() => this._ws("middagsro/etilbud/refresh", { force: true }), "Listen er opdateret."),
-      "et-send": () => this._editPlan(
-        () => this._ws("middagsro/etilbud/send", { plan_id: this._plan?.id }),
-        `Varerne er lagt på ${this._state.etilbud?.list_name || "listen"} i eTilbudsavis.`
-      ),
-      "et-tick": () => {
-        const item = (this._state.etilbud?.items || []).find((i) => i.client_id === arg);
-        if (item) this._run(() => this._ws("middagsro/etilbud/tick", { client_id: arg, ticked: !item.ticked }));
-      },
       "rl-add": () =>
         this._run(async () => {
           await this._ws("middagsro/receipt_login/add", {
@@ -1639,43 +1619,6 @@ class Rema1000Panel extends HTMLElement {
         this._planHelp = !this._planHelp;
         this._render();
       },
-      "chain-open": () => {
-        this._chain = arg;
-        this._chainQuery = "";
-        this._render();
-        this._toTop();
-        if (!this._chainOffers[arg]?.offers) this._loadChainOffers(arg);
-      },
-      "chain-close": () => {
-        this._chain = null;
-        this._render();
-      },
-      "chain-refresh": () => this._loadChainOffers(this._chain, true),
-      "chain-add": () => {
-        const offer = (this._chainOffers[this._chain]?.offers || []).find((o) => o.id === arg);
-        const plan = this._state?.latest_plan;
-        if (offer && offer.dealer_id === this._storeId()) {
-          return this._editPlan(async () => {
-            const res = await this._ws("middagsro/chains/rema_add", { offer, plan_id: plan?.id || null });
-            this._toast = res.added_to === "plan" ? `${res.name} er sat på indkøbslisten.` : `${res.name} er sat på ${this._listName()}.`;
-          });
-        }
-        if (!offer || !plan) return this._say("Lav en madplan først – så kan tilbuddet komme på indkøbslisten.");
-        this._editPlan(
-          () => this._ws("middagsro/chains/add", { plan_id: plan.id, offer }),
-          `${offer.heading} er sat på ${this._chainName(offer.dealer_id)}-listen under Indkøb.`
-        );
-      },
-      "chain-move": () => {
-        const [lineId, dealer] = String(arg).split("|");
-        const found = this._compare?.lines?.[lineId];
-        this._compare = null;
-        this._editPlan(
-          () => this._ws("middagsro/chains/move", { plan_id: this._plan.id, line_id: lineId, dealer_id: dealer || null,
-            price: dealer && found ? found.per_package : null, heading: dealer && found ? found.heading : null }),
-          dealer ? `Flyttet til ${this._chainName(dealer)}-listen.` : `Flyttet tilbage til ${this._listName()}.`
-        );
-      },
       "chain-move-all": () => {
         const unsent = new Set((this._plan?.shopping || []).filter((l) => !l.sent).map((l) => l.id));
         const lines = Object.entries(this._compare?.lines || {}).filter(([id, f]) => f.dealer_id === arg && unsent.has(id));
@@ -1685,25 +1628,6 @@ class Rema1000Panel extends HTMLElement {
             await this._ws("middagsro/chains/move", { plan_id: this._plan.id, line_id: lineId, dealer_id: arg, price: f.per_package, heading: f.heading });
           }
         }, `${lines.length} varer er flyttet til ${this._chainName(arg)}-listen.`);
-      },
-      "chain-tick": () => {
-        const line = this._plan?.shopping.find((l) => l.id === arg);
-        if (!line) return;
-        this._editPlan(() => this._ws("middagsro/chains/line", { plan_id: this._plan.id, line_id: arg, bought: !line.bought }));
-      },
-      "chain-count": () => {
-        const [lineId, delta] = String(arg).split("|");
-        const line = this._plan?.shopping.find((l) => l.id === lineId);
-        if (!line) return;
-        const packages = Math.max(1, Math.min(99, (line.packages || 1) + Number(delta)));
-        this._editPlan(() => this._ws("middagsro/chains/line", { plan_id: this._plan.id, line_id: lineId, packages }));
-      },
-      "chain-delete": () =>
-        this._editPlan(() => this._ws("middagsro/chains/line", { plan_id: this._plan.id, line_id: arg, delete: true }), "Varen er slettet."),
-      "chain-clear": () => {
-        const bought = this._plan.shopping.filter((l) => l.buy_at === arg && l.bought).length;
-        if (!bought) return this._say("Sæt flueben ved det, I har købt – så ryddes det fra listen.");
-        this._editPlan(() => this._ws("middagsro/chains/clear", { plan_id: this._plan.id, dealer_id: arg }), `Kurven er ryddet – ${bought} varer er købt.`);
       },
       prof: () => {
         const menu = this.shadowRoot.querySelector(".prof-menu");
@@ -2116,65 +2040,11 @@ class Rema1000Panel extends HTMLElement {
           this._isRema() ? "Tilbudsvarerne er fundet igen med REMA's varer og priser lige nu." : "Tilbudsvarerne er opdateret."
         ),
       "pantry-add": () => this._pantryAdd(arg),
-      "shop-search": () => this._shopSearchRun(arg),
-      "shop-offer-add": () => {
-        const offer = this._shopSearch.main?.offers?.[Number(arg)];
-        if (!offer) return;
-        if (!this._plan) return actions["shop-offer-add-list"]();
-        this._shopSearch.main = { query: "", results: [], offers: [], loading: false };
-        this._editPlan(
-          () => this._ws("middagsro/chains/rema_add", { offer, plan_id: this._plan.id }),
-          this._planAdded(offer.heading)
-        );
-      },
-      "shop-offer-add-list": () => {
-        const offer = this._shopSearch.main?.offers?.[Number(arg)];
-        if (!offer) return;
-        this._shopSearch.main = { query: "", results: [], offers: [], loading: false };
-        const todo = this._quickTodo();
-        if (todo) return this._addToTodo(todo, offer.heading);
-        this._run(() => this._ws("middagsro/chains/rema_add", { offer, plan_id: null }), `${offer.heading} er sat på ${this._listName()}.`);
-      },
-      "shop-add-list": () => {
-        const [part, idx] = String(arg).split("|");
-        const product = this._shopSearch[part]?.results[Number(idx)];
-        if (!product) return;
-        this._shopSearch[part] = { query: "", results: [], loading: false };
-        this._addToRemaList(product.id, product.name);
-      },
       "send-restore": () =>
         this._editPlan(
           () => this._ws("middagsro/send/restore", { plan_id: this._plan?.id }),
           "Den seneste kurv er lagt tilbage – send den igen, når du er klar."
         ),
-      "shop-add-text": () => {
-        const search = this._shopSearch[arg];
-        const name = search?.query.trim();
-        if (!name) return;
-        this._shopSearch[arg] = { query: "", results: [], offers: [], loading: false };
-        if (!this._plan) return this._addTextToList(name);
-        this._editPlan(
-          () => this._ws("middagsro/plan/add", { plan_id: this._plan.id, name, part: arg }),
-          this._planAdded(name)
-        );
-      },
-      "shop-text-list": () => {
-        const name = this._shopSearch[arg]?.query.trim();
-        if (!name) return;
-        this._shopSearch[arg] = { query: "", results: [], offers: [], loading: false };
-        this._addTextToList(name);
-      },
-      "shop-add": () => {
-        const [part, idx] = String(arg).split("|");
-        const product = this._shopSearch[part]?.results[Number(idx)];
-        if (!product) return;
-        this._shopSearch[part] = { query: "", results: [], loading: false };
-        if (!this._plan) return this._addToRemaList(product.id, product.name);
-        this._editPlan(
-          () => this._ws("middagsro/plan/add", { plan_id: this._plan.id, product_id: product.id, part }),
-          `${product.name} er tilføjet til indkøbslisten.`
-        );
-      },
       "line-remove": () =>
         this._editPlan(() => this._ws("middagsro/plan/remove", { plan_id: this._plan.id, line_id: arg }), "Varen er fjernet."),
     };
@@ -2338,14 +2208,6 @@ class Rema1000Panel extends HTMLElement {
       if (ev.type === "change") this._everywhereRun();
       return;
     }
-    if (ds.bind === "chainquery") {
-      this._chainQuery = el.value;
-      this._soon("chainquery", () => {
-        const list = this.shadowRoot.querySelector("#chain-offers");
-        if (list) list.innerHTML = this._chainOfferRows();
-      });
-      return;
-    }
     if (ds.bind === "rc") {
       this._rc[ds.field] = el.value;
       if (ds.field === "link") return;
@@ -2391,11 +2253,6 @@ class Rema1000Panel extends HTMLElement {
     if (ds.bind === "linesearch") {
       if (this._modal) this._modal.query = el.value;
       if (ev.type === "change") this._lineSearch();
-      return;
-    }
-    if (ds.bind === "shopsearch") {
-      this._shopSearch[ds.part].query = el.value;
-      if (ev.type === "change") this._shopSearchRun(ds.part);
       return;
     }
     if (ds.bind === "search") {
@@ -2625,29 +2482,6 @@ class Rema1000Panel extends HTMLElement {
     return (this._chainOffers[this._storeId()].offers || [])
       .filter((o) => words.every((w) => `${o.heading} ${o.description || ""}`.toLowerCase().includes(w)))
       .slice(0, 5);
-  }
-
-  async _shopSearchRun(part) {
-    const search = this._shopSearch[part];
-    const query = search?.query.trim();
-    if (!query) return;
-    search.loading = true;
-    search.searched = true;
-    search.offers = [];
-    this._render();
-    // REMA's avis too: partivarer are only sold in the shops, so the product search misses them.
-    const avis = part === "main" ? this._remaAvisMatches(query) : Promise.resolve([]);
-    try {
-      // Another shop has no products online: the avis, and the text as it is typed.
-      search.results = this._hasPrices() ? await this._ws("middagsro/search", { query }) : [];
-    } catch (err) {
-      search.results = [];
-      this._say(`Søgningen fejlede: ${err?.message || err}`);
-    }
-    search.offers = await avis;
-    if (this._hasPrices() && !search.results.length && !search.offers.length) this._say(`Ingen varer fundet for "${query}".`);
-    search.loading = false;
-    this._render();
   }
 
   // Take a skipped day back into the plan; then open its menu at a section (or close).
@@ -3102,8 +2936,10 @@ class Rema1000Panel extends HTMLElement {
           ${clearBtn("linesearch")}
         </div>
         <div class="results">${results}</div>` : ""}
+        ${!line.skipped && !line.sent && this._slOrder([]).length > 2 ? `<div class="sl">${this._slMoveHtml(line)}</div>` : ""}
         <div class="row wrap dialog-actions">
           <button class="btn danger" data-action="line-delete" ${busy ? "disabled" : ""}>Slet varen</button>
+          ${this._isRema() && !line.skipped && !line.sent ? `<button class="btn" data-action="sl-do" data-arg="send-line|${esc(line.id)}" ${busy ? "disabled" : ""}>Læg i REMA-appen nu</button>` : ""}
           <span class="spacer"></span>
           <button class="btn" data-action="modal-close" ${busy ? "disabled" : ""}>Luk</button>
         </div>
@@ -3350,73 +3186,6 @@ class Rema1000Panel extends HTMLElement {
     this._render();
   }
 
-  _chainOfferRows() {
-    const data = this._chainOffers[this._chain] || {};
-    const words = normName(this._chainQuery).split(" ").filter(Boolean);
-    const offers = (data.offers || []).filter((o) => {
-      const text = normName(`${o.heading} ${o.description || ""}`);
-      return words.every((w) => text.includes(w));
-    });
-    if (!offers.length) return `<p class="muted">${data.offers?.length ? "Ingen tilbud passer til søgningen." : "Ingen madtilbud lige nu."}</p>`;
-    const plan = this._state?.latest_plan;
-    return offers
-      .slice(0, 300)
-      .map(
-        (o) => `<div class="prod">
-          ${o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : '<span class="noimg">?</span>'}
-          <div class="prod-body">
-            <b>${esc(o.heading)}</b>
-            ${o.description ? `<span class="muted small clamp">${esc(o.description)}</span>` : ""}
-            <span class="prod-price"><b class="sale">${o.price != null ? kr(o.price) : ""}</b>${o.pre_price ? ` <s class="muted">${kr(o.pre_price)}</s>` : ""}</span>
-            <span class="muted small">${o.quantity ? `${esc(o.quantity)} · ` : ""}${o.valid_to ? `til ${esc(shortDate(localDay(o.valid_to)))}` : ""}</span>
-          </div>
-          ${plan ? `<button class="btn small" data-action="chain-add" data-arg="${esc(o.id)}" ${this._busy ? "disabled" : ""}>+ Indkøb</button>` : ""}
-        </div>`
-      )
-      .join("");
-  }
-
-  _chainView() {
-    const id = this._chain;
-    const c = this._chainInfo(id);
-    const data = this._chainOffers[id] || {};
-    const count = data.offers?.length;
-    return `
-      <div class="settings-head">
-        <button class="btn back" data-action="chain-close">‹ Tilbage</button>
-        ${this._chainLogo(id, "big")}
-        <h1>Tilbud i ${esc(c.name)}</h1>
-      </div>
-      <div class="card">
-        <div class="row wrap">
-          <input class="grow" type="search" data-bind="chainquery" value="${esc(this._chainQuery)}" placeholder="Søg i tilbuddene, fx kaffe">
-          ${clearBtn("chainquery")}
-          <button class="btn small" data-action="chain-refresh" ${data.loading ? "disabled" : ""}>${data.loading ? '<span class="spinner small"></span>' : "Opdatér"}</button>
-        </div>
-        <p class="muted small">${count != null ? `${count} madtilbud fra ${esc(c.name)}${c.name.endsWith("s") ? "'" : "s"} aviser. ` : ""}${id === this._storeId() ? `Med "+ Indkøb" kommer tilbuddet på indkøbslisten${this._isRema() ? " og sendes til REMA-appen med resten" : ""}.` : `Med "+ Indkøb" kommer et tilbud på ${esc(c.name)}-listen under Indkøb – ${this._listName()} er uændret.`}</p>
-        ${data.error ? `<div class="banner error">${esc(data.error)}</div>` : ""}
-        ${data.loading && !data.offers ? '<p class="muted"><span class="spinner small"></span> Henter tilbud …</p>' : `<div class="prod-grid" id="chain-offers">${this._chainOfferRows()}</div>`}
-      </div>`;
-  }
-
-  // The chosen chains on the front page.
-  _chainsCard() {
-    const ids = [this._storeId(), ...(this._state.settings.chains || []).filter((id) => id !== this._storeId())];
-    const e = this._everywhere;
-    return `<div class="card chains-card">
-      <h2 class="flush">Tilbud og priser</h2>
-      <div class="chain-row">${ids
-        .map((id) => `<button class="chain-btn" data-action="chain-open" data-arg="${esc(id)}">${this._chainLogo(id)}<span>${esc(this._chainName(id))}</span></button>`)
-        .join("")}</div>
-      <div class="row wrap everywhere">
-        <input class="grow" type="search" data-bind="everywhere" value="${esc(e.query)}" placeholder="Søg på en vare – fx kaffe, smør eller laks" enterkeyhint="search">
-        <button class="btn" data-action="everywhere" ${e.loading ? "disabled" : ""}>${e.loading ? '<span class="spinner small"></span>' : "Søg"}</button>
-        <button class="btn" data-action="everywhere-clear">Ryd</button>
-      </div>
-      <div class="ev-out">${e.error ? `<div class="banner error">${esc(e.error)}</div>` : ""}${e.data ? this._everywhereHtml(e.data) : ""}</div>
-    </div>`;
-  }
-
   async _everywhereRun(query) {
     const q = String(query ?? this._everywhere.query).trim();
     if (!q) return this._say("Skriv en vare først.");
@@ -3517,47 +3286,6 @@ class Rema1000Panel extends HTMLElement {
       })
       .finally(() => this._tab === "shopping" && this._render());
     return this._compare;
-  }
-
-  _chainListsHtml(plan) {
-    const byChain = {};
-    plan.shopping.filter((l) => l.buy_at).forEach((l) => (byChain[l.buy_at] ||= []).push(l));
-    return Object.entries(byChain)
-      .map(([id, lines]) => {
-        const total = lines.filter((l) => !l.bought).reduce((sum, l) => sum + (l.cost || 0), 0);
-        const bought = lines.filter((l) => l.bought).length;
-        const rows = lines
-          .map(
-            (l) => `<li class="cline ${l.bought ? "bought" : ""}">
-              <button class="box" data-action="chain-tick" data-arg="${esc(l.id)}" aria-label="Købt" aria-pressed="${!!l.bought}">${l.bought ? "✓" : ""}</button>
-              <div class="what"><b>${esc(l.chain_heading || l.product?.name || l.name)}</b>${l.etilbud?.on ? ' <span class="badge">På eTilbudsavis</span>' : ""}
-                <span class="muted small">${l.chain_only ? esc(l.note || "") : l.chain_planned ? `Tilbud i madplanen${l.product?.name && l.product.name !== l.chain_heading ? ` · hos ${this._isRema() ? "REMA" : esc(this._shopName())}: ${esc(l.product.name)}` : ""}` : `I stedet for ${esc(l.product?.name || l.name)} hos ${this._isRema() ? "REMA" : esc(this._shopName())}`}</span></div>
-              <span class="cost"><b>${kr(l.cost)}</b></span>
-              <span class="ctrl">
-                <span class="stepper">
-                  <button class="icon-btn" data-action="chain-count" data-arg="${esc(l.id)}|-1" aria-label="Færre">−</button>
-                  <b>${l.packages || 1}</b>
-                  <button class="icon-btn" data-action="chain-count" data-arg="${esc(l.id)}|1" aria-label="Flere">+</button>
-                </span>
-                ${l.chain_only ? "" : `<button class="icon-btn" data-action="chain-move" data-arg="${esc(l.id)}|" title="Tilbage på ${this._listName()}" aria-label="Tilbage på REMA-listen">↩</button>`}
-                <button class="icon-btn" data-action="chain-delete" data-arg="${esc(l.id)}" aria-label="Slet">${CLOSE_ICON}</button>
-              </span>
-            </li>`
-          )
-          .join("");
-        return `<div class="card chain-list" style="--c:${esc(this._chainInfo(id).color || "#888")}">
-          <div class="row between wrap">
-            <div class="row">${this._chainLogo(id)}<h1 class="flush">Indkøb i ${esc(this._chainName(id))}</h1></div>
-            <div class="price"><span class="big">${kr(total)}</span><span class="muted">${lines.length - bought} mangler</span></div>
-          </div>
-          <ul class="clines">${rows}</ul>
-          <div class="row wrap actions">
-            <button class="btn" data-action="chain-clear" data-arg="${esc(id)}" ${this._busy ? "disabled" : ""}>Ryd kurven${bought ? ` (${bought} købt)` : ""}</button>
-            <button class="btn" data-action="chain-open" data-arg="${esc(id)}" ${this._busy ? "disabled" : ""}>Se tilbud i ${esc(this._chainName(id))}</button>
-          </div>
-        </div>`;
-      })
-      .join("");
   }
 
   // ------------------------------------------------------------------ recipe collection
@@ -4130,7 +3858,6 @@ class Rema1000Panel extends HTMLElement {
           history: () => this._historyView(),
           settings: () => this._settingsView(),
         }[this._tab]();
-        if ((this._tab === "plan" || this._tab === "shopping") && this._chain) body = this._chainView();
         if (this._tab === "plan") body += CREDIT;
       } catch (err) {
         // One odd field must not blank the whole panel.
@@ -4243,6 +3970,8 @@ class Rema1000Panel extends HTMLElement {
     const node = this.shadowRoot.querySelector("#modal");
     if (!node) return;
     queueMicrotask(() => this._v3FabRender());
+    if (this._modal?.kind?.startsWith("sl-")) { this._slRenderModal(node, this._modal); return; }
+    delete node.dataset.sl;
     if (this._modal?.kind === "navigation") { node.innerHTML = this._navigationModal(); return; }
     if (this._modal?.kind === "inventory-consume") {
       const m = this._modal;
@@ -4587,48 +4316,6 @@ class Rema1000Panel extends HTMLElement {
       </div>`;
   }
 
-  // Search REMA and add a product to the main list or the later one.
-  _shopSearchHtml(part) {
-    const search = this._shopSearch[part];
-    const results = search.loading
-      ? '<p class="muted"><span class="spinner small"></span> Søger …</p>'
-      : search.results
-          .map(
-            (p, i) => `<div class="result-pair"><button class="result" data-action="shop-add" data-arg="${part}|${i}" ${this._busy ? "disabled" : ""}>
-              ${p.image ? `<img src="${esc(p.image)}" alt="">` : ""}
-              <span><b>${esc(p.name)}</b><span class="muted">${esc(p.underline || "")} · ${kr(p.price)}</span></span>
-              ${p.is_organic ? '<span class="badge eco">Øko</span>' : ""}<span class="add">+ Tilføj</span></button>
-              <button class="btn small to-rema" data-action="shop-add-list" data-arg="${part}|${i}" ${this._busy ? "disabled" : ""} title="Direkte til ${this._listName()}">+ ${this._listName()}</button></div>`
-          )
-          .join("");
-    const text = search.query.trim();
-    const typed = !this._hasPrices() && text && !search.loading && search.searched
-      ? `<div class="result-pair"><button class="result" data-action="shop-add-text" data-arg="${part}" ${this._busy ? "disabled" : ""}>
-          <span><b>${esc(text)}</b><span class="muted">Som fritekst</span></span><span class="add">+ Tilføj</span></button>
-          ${this._plan ? `<button class="btn small to-rema" data-action="shop-text-list" data-arg="${part}" ${this._busy ? "disabled" : ""} title="Direkte på indkøbslisten, ikke på madplanens">+ Indkøbslisten</button>` : ""}</div>`
-      : "";
-    const offers = !search.loading && search.offers?.length
-      ? `<p class="muted small avis-head">I ${esc(this._shopGen())} avis</p>${search.offers
-          .map(
-            (o, i) => `<div class="result-pair"><button class="result" data-action="shop-offer-add" data-arg="${i}" ${this._busy ? "disabled" : ""}>
-              ${o.image ? `<img src="${esc(o.image)}" alt="">` : ""}
-              <span><b>${esc(o.heading)}</b><span class="muted">${esc([o.description, o.price != null ? kr(o.price) : ""].filter(Boolean).join(" · "))}</span></span>
-              <span class="badge offer">Avis</span><span class="add">+ Tilføj</span></button>
-              ${this._isRema() || (this._plan && this._takesText()) ? `<button class="btn small to-rema" data-action="shop-offer-add-list" data-arg="${i}" ${this._busy ? "disabled" : ""} title="Direkte på ${esc(this._quickTodo()?.name || (this._isRema() ? "REMA-listen i appen" : "indkøbslisten"))}, ikke på madplanens liste">${this._isRema() ? esc(this._quickLabel()) : "+ Indkøbslisten"}</button>` : ""}</div>`
-          )
-          .join("")}`
-      : "";
-    return `<div class="shop-search">
-        <div class="row wrap">
-          <input class="grow" type="search" data-bind="shopsearch" data-part="${part}" value="${esc(search.query)}"
-            placeholder="${this._hasPrices() ? `Tilføj en vare – søg i ${esc(this._shopName())}, fx kaffe` : "Tilføj en vare, fx kaffe"}">
-          <button class="btn small" data-action="shop-search" data-arg="${part}">Søg</button>
-          ${clearBtn(`shopsearch|${part}`)}
-        </div>
-        <div class="results">${typed}${results}${offers}</div>
-      </div>`;
-  }
-
   _keepVisible(container, item) {
     // Scroll a horizontal strip just enough to show the active item.
     if (!container || !item) return;
@@ -4940,7 +4627,7 @@ class Rema1000Panel extends HTMLElement {
         ${checklist || plan.deviations ? `<details class="plan-checks"><summary>Krav-tjekliste</summary><ul class="checklist">${checklist}</ul>${plan.deviations ? `<p class="muted">${esc(plan.deviations)}</p>` : ""}</details>` : ""}
         <div class="plan-actions">
           ${(() => {
-            const left = plan.shopping.filter((line) => !line.buy_from && !line.buy_at && !line.sent).length;
+            const left = plan.shopping.filter((line) => !line.buy_from && !line.buy_at && !line.sent && !line.bought && !line.cleared).length;
             return `<button class="btn primary send-main" data-action="send" ${this._busy || !left ? "disabled" : ""}>
               ${left ? (plan.status === "sent" ? `Send ${left} nye varer til ${this._listName()}` : `Send til ${this._listName()}`) : "Sendt ✓"}</button>`;
           })()}
@@ -5423,159 +5110,6 @@ class Rema1000Panel extends HTMLElement {
     );
   }
 
-  _shoppingView() {
-    const plan = this._plan;
-    const rema = this._state.rema_list;
-    let planHtml = `<div class="card"><p>Der er ingen madplan endnu. I kan stadig sætte varer på ${esc(this._listName())}.</p>${this._shopSearchHtml("main")}</div>`;
-    if (plan) {
-      const groups = {};
-      const compare = this._ensureCompare();
-      // Sent lines are in the REMA app: the basket here only has what isn't sent yet.
-      const lateLines = plan.shopping.filter((line) => line.buy_from && !line.buy_at && !line.sent);
-      const mainLines = plan.shopping.filter((line) => !line.buy_from && !line.buy_at && !line.sent);
-      mainLines.forEach((line) => (groups[line.category || "Andet"] ||= []).push(line));
-      const basketTotal = mainLines.reduce((sum, line) => sum + (line.skipped ? 0 : line.cost || 0), 0);
-      const sentCount = plan.shopping.filter((line) => line.sent).length;
-      const missingProducts = (plan.missing_products || []).filter((item) =>
-        plan.shopping.some((line) => line.id === item.id && !line.sent && !line.product && !line.buy_at));
-      // Cheaper elsewhere: only for what is still in the basket.
-      const basketSavings = {};
-      for (const line of mainLines) {
-        const found = compare?.lines?.[line.id];
-        if (!found) continue;
-        const t = (basketSavings[found.dealer_id] ||= { count: 0, saving: 0 });
-        t.count += 1;
-        t.saving = Math.round((t.saving + (found.saving || 0)) * 100) / 100;
-      }
-      const row = (line) => {
-              // An offer only sold in the shops (partivare) has the avis's name and price.
-              const p = line.product || line.avis_item;
-              const badges = [
-                p?.is_advertised || p?.is_campaign ? '<span class="badge offer">Tilbud</span>' : "",
-                p?.is_organic ? '<span class="badge eco">Øko</span>' : "",
-                line.skipped ? `<span class="badge skipped">${line.have ? "Har det" : "Udeladt"}</span>` : this._needsReview(line) ? `<span class="badge doubt">${line.confidence === "low" ? "Tjek" : "Usikker"}</span>` : "",
-                line.remembered ? '<span class="badge remembered" title="Den vare I valgte til ingrediensen sidst">Jeres valg</span>' : "",
-                line.must_have ? `<span class="badge">${line.use_mode === "lunch" ? "Madpakker" : "Fast vare"}</span>` : "",
-                line.buy_from ? `<span class="badge from">Købes ${esc(dayShort(line.buy_from))}</span>` : "",
-                line.price_source === "avis" ? '<span class="badge">Avispris</span>' : "",
-              ].join("");
-              const need = line.amount && line.unit && line.unit !== "pk" ? `${line.amount} ${line.unit}` : "";
-              return `<li class="line tappable ${this._isRema() && line.id ? "has-send" : ""} ${line.skipped ? "is-skipped" : ""}" data-action="line-menu" data-arg="${esc(line.id || "")}">
-                <span class="limg">${V3.pic(p?.image, V3.groupOf(line.name))}</span>
-                <div class="what">
-                  <span class="title"><b>${esc(line.must_have || line.added || !line.name ? (p ? V3.clean(p.name) : line.name) : line.name)}</b> ${badges}</span>
-                  <span class="muted">${need ? `${esc(need)} · ` : ""}${esc(p ? `${V3.clean(p.name)}${p.underline ? ` · ${p.underline.toLowerCase()}` : ""}` : this._state?.shop?.bilka_cart ? "Vælg en vare" : "Tilføjes som fritekst")}</span>
-                  ${line.offer_name ? `<span class="muted">Avisvare: ${esc(line.offer_name)}${line.swapped_from ? ` – i stedet for ${esc(line.swapped_from)}` : ""}</span>` : ""}
-                  ${line.note ? `<span class="note">${esc(line.note)}</span>` : ""}
-                  ${line.use_note ? `<span class="muted">${esc(line.use_note)}${!line.use_mode ? "" : line.left ? ` – har ${esc(String(line.left).replace(".", ","))} ${esc(line.unit)} tilbage` : line.sent ? "" : " – tryk for at skrive, hvad I har tilbage"}</span>` : ""}
-                  ${compare?.lines?.[line.id]
-                    ? `<button class="cheaper" data-action="chain-move" data-arg="${esc(line.id)}|${esc(compare.lines[line.id].dealer_id)}"
-                        title="Flyt til ${esc(this._chainName(compare.lines[line.id].dealer_id))}-listen">${this._chainLogo(compare.lines[line.id].dealer_id, "tiny")}
-                        <span>${esc(compare.lines[line.id].heading)}: spar ${kr(compare.lines[line.id].saving)}</span></button>`
-                    : ""}
-                </div>
-                <div class="cost">${p && p.price != null ? `${line.packages > 1 ? `${line.packages} × ${kr(p.price)}` : ""}<b>${kr(line.cost)}</b>` : line.packages > 1 ? `${line.packages} stk.` : "–"}</div>
-                ${this._isRema() && line.id
-                  ? `<button class="icon-btn to-rema-line" data-action="send-line" data-arg="${esc(line.id)}" ${this._busy ? "disabled" : ""}
-                      title="Læg varen på REMA-listen i appen nu" aria-label="Læg ${esc(p ? p.name : line.name)} på REMA-listen nu">${this._chainLogo(REMA_ID, "tiny")}<span class="plus">+</span></button>`
-                  : ""}
-              </li>`;
-      };
-      const sections = Object.entries(groups)
-        .map(([category, lines]) => `<h2>${esc(category)}</h2><ul class="lines">${lines.map(row).join("")}</ul>`)
-        .join("");
-      const lateDay = lateLines[0]?.buy_from;
-      const lateTotal = lateLines.reduce((sum, line) => sum + (line.cost || 0), 0);
-      const lateHtml = lateLines.length
-        ? `<div class="card">
-            <div class="row between wrap">
-              <div><h1>Indkøb ${esc(lateDay ? dayShort(lateDay) : "senere")}</h1>
-              <p class="muted">Tilbud, der først gælder fra ${esc(lateDay ? dayShort(lateDay) : "senere på ugen")}. Send dem til ${this._listName()}, når I skal handle.</p></div>
-              <div class="price"><span class="big">${kr(lateTotal)}</span></div>
-            </div>
-            <ul class="lines">${lateLines.map(row).join("")}</ul>
-            ${this._shopSearchHtml("late")}
-            <div class="row wrap actions">
-              <button class="btn primary" data-action="send" data-arg="late" ${this._busy ? "disabled" : ""}>
-                Send ${esc(lateDay ? dayName(lateDay) : "")}svarer til ${this._listName()}</button>
-            </div>
-          </div>`
-        : "";
-      const onList = plan.shopping.filter((l) => l.sent && l.on_list).length;
-      // The shared list in eTilbudsavis takes every shop's items. It comes first when the
-      // shop's own list is only kept in Home Assistant.
-      const etLines = this._state.etilbud?.ready ? plan.shopping.filter((l) => !l.sent && !l.skipped && !l.bought && !l.etilbud?.on) : [];
-      const etFirst = !this._isRema() && !this._state?.shop?.bilka_cart;
-      const sentTo = plan.shopping.some((l) => l.sent && l.etilbud) ? "eTilbudsavis" : this._isRema() ? "REMA-appen" : this._state?.shop?.bilka_cart ? this._listName() : "indkøbslisten";
-      planHtml = `<div class="card shop-card">
-        <div class="row between wrap">
-          <div><div class="kicker">${lateLines.length ? "Indkøb på indkøbsdagen" : "Indkøbsliste"} · ${esc(plan.title)}</div><h1>${mainLines.length} ${mainLines.length === 1 ? "vare" : "varer"}</h1>${lateLines.length ? `<p class="muted">plus ${lateLines.length} varer ${esc(dayShort(lateDay))}</p>` : ""}</div>
-          <div class="row shop-head">
-            ${this._hasPrices()
-              ? `<div class="price ${plan.budget && plan.total > plan.budget ? "over" : ""}"><span class="big">${kr(sentCount ? basketTotal : plan.total)}</span>
-            <span class="muted">${sentCount ? `hele planen ${kr(plan.total)}` : plan.budget ? `budget ${kr(plan.budget)}` : ""}</span></div>`
-              : `<div class="price"><span class="big">${kr(sentCount ? basketTotal : plan.total)}</span>
-            <span class="muted" title="${esc(this._shopName())} har kun priser på tilbudsvarerne">tilbudsvarerne</span></div>`}
-            <span class="store-badge" title="Butik: ${esc(this._chainName(this._storeId()))}">${this._chainLogo(this._storeId(), "big")}</span>
-          </div>
-        </div>
-        ${sentCount
-          ? `<div class="banner info sent-banner"><span>✓ ${sentCount} ${sentCount === 1 ? "vare er sendt" : "varer er sendt"} til ${sentTo}${plan.last_sent?.at ? ` ${esc(sentWhen(plan.last_sent.at))}` : ""} – kurven her har kun det, der ikke er sendt endnu.${onList ? ` ${onList} ${onList === 1 ? "fast vare stod" : "faste varer stod"} der allerede og blev ikke sendt igen.` : ""}</span>
-              ${plan.last_sent ? `<button class="btn small" data-action="send-restore" ${this._busy ? "disabled" : ""}>Genskab seneste kurv</button>` : ""}</div>`
-          : ""}
-        ${missingProducts.length ? `<div class="banner warn"><div><b>${missingProducts.length} ${missingProducts.length === 1 ? "vare mangler" : "varer mangler"} et match</b>
-          <ul>${missingProducts.map((item) => `<li>${esc(item.name)}${item.amount && item.unit ? ` (${esc(item.amount)} ${esc(item.unit)})` : ""}</li>`).join("")}</ul>
-          <p>Disse varer er ikke sendt. Vælg selv et produkt til dem, der mangler, eller prøv søgningen igen.</p><button class="btn small" data-action="rematch-missing" ${this._busy ? "disabled" : ""}>Søg manglende varer igen</button></div></div>` : ""}
-        ${this._reviewHtml(plan, mainLines)}
-        ${mainLines.length ? '<p class="muted small">Tryk på en vare for at rette antal, skifte den ud eller slette den.</p>' : '<p class="muted">Kurven er tom. Søg en vare frem nedenfor for at tilføje den.</p>'}
-        ${Object.entries(basketSavings)
-          .map(
-            ([id, t]) => `<div class="banner info chain-save">${this._chainLogo(id)}
-              <span><b>${t.count} ${t.count === 1 ? "vare er" : "varer er"} billigere i ${esc(this._chainName(id))}</b> – spar ${kr(t.saving)} Tryk på logoet ved en vare for at købe den der.</span>
-              <button class="btn small" data-action="chain-move-all" data-arg="${esc(id)}" ${this._busy ? "disabled" : ""}>Lav ${esc(this._chainName(id))}-liste</button></div>`
-          )
-          .join("")}
-        ${compare?.loading ? '<p class="muted small"><span class="spinner small"></span> Sammenligner med de andre butikkers tilbud …</p>' : ""}
-        ${sections}
-        ${this._shopSearchHtml("main")}
-        <div class="row wrap actions">
-          ${etLines.length ? `<button class="btn ${etFirst ? "primary" : ""}" data-action="et-send" ${this._busy ? "disabled" : ""}
-            title="Alle butikkers varer på én gang, hver under sin butik">Send ${etLines.length} ${etLines.length === 1 ? "vare" : "varer"} til eTilbudsavis</button>` : ""}
-          <button class="btn ${etFirst && etLines.length ? "" : "primary"}" data-action="send" ${this._busy || !mainLines.length ? "disabled" : ""}>
-            ${mainLines.length ? `Send ${mainLines.length} ${mainLines.length === 1 ? "vare" : "varer"} til ${this._listName()}` : "Alt er sendt ✓"}</button>
-        </div>
-        <details class="shopping-tools"><summary>Flere muligheder</summary><div class="row wrap">
-          <button class="btn small" data-action="pantry-open">Basisvarer i madplanen</button>
-          ${this._hasPrices() ? `<button class="btn small" data-action="plan-rematch" ${this._busy ? "disabled" : ""}
-            title="Alle varer, der ikke er sendt, findes igen med de nyeste regler. Retterne og jeres egne valg bliver.">Find varer igen</button>
-          <button class="btn small" data-action="plan-record" ${this._busy ? "disabled" : ""}
-            title="Gemmer de varer, I har beholdt eller valgt, som en testsag, så varesøgningen kan testes mod dem. Kun ingredienser og varenumre.">Gem som testsag</button>
-          <button class="btn small" data-action="links-share" ${this._busy ? "disabled" : ""}
-            title="Åbner GitHub med jeres valgte varer (kun ingrediens og varenummer), så alle kan få gavn af dem i den fælles tabel.">Del jeres valg</button>` : ""}
-          <button class="btn small" data-action="plan-refresh" ${this._busy ? "disabled" : ""}>Opdatér tilbudspriser</button>
-          <button class="btn small" data-action="surplus-stock" ${this._busy || plan.pantry_stocked ? "disabled" : ""}
-            title="Det, pakkerne indeholder ud over retternes behov (fx 520 g ris af en 1 kg pose), lægges i spisekammeret efter indkøbet.">${plan.pantry_stocked ? "Overskud er lagt i spisekammeret ✓" : "Læg overskud i spisekammeret"}</button>
-          ${!missingProducts.length && this._hasPrices() && plan.shopping.some(line => !line.product && !line.sent && !line.product_id && !line.added && !line.buy_at) ? `<button class="btn small" data-action="rematch-missing" ${this._busy ? "disabled" : ""}>Søg manglende varer igen</button>` : ""}
-        </div></details>
-      </div>${lateHtml}${this._chainListsHtml(plan)}`;
-    }
-    const remaItems = rema?.items?.length
-      ? rema.items
-          .map((i) => `<li class="${i.bought ? "bought" : ""}"><span class="limg">${V3.art(V3.groupOf(i.name), "")}</span><span class="lname"><b>${esc(V3.clean(i.name))}</b><small>${i.amount} stk.${i.bought ? " · købt" : ""}</small></span></li>`)
-          .join("")
-      : "<li class='muted'>Listen er tom.</li>";
-    return `${this._chainsCard()}<div class="shopv">${this._olderBanner()}${this._inventoryUsage(plan, null, true)}${planHtml}${this._etListHtml()}</div><div class="v3">${this._v3Compare()}</div><div class="shopv">
-      <div class="card">
-        <div class="row between wrap">
-          <div><div class="kicker">${this._isRema() ? "REMA-appens liste" : "Indkøbslisten"}${rema && this._isRema() ? ` · ${esc(rema.name)}` : ""}</div><h2>${(rema?.items || []).filter((i) => !i.bought).length} på ${this._listName()} lige nu</h2></div>
-          <button class="btn small" data-action="clear-list" ${this._busy || !rema?.items?.some((i) => i.bought) ? "disabled" : ""}>Fjern købte varer</button>
-        </div>
-        <ul class="rema">${remaItems}</ul>
-        ${rema && this._isRema() ? `<p class="muted">Anslået pris for det, der mangler: ${kr(rema.total)}</p>` : ""}
-        ${!this._isRema() && this._state.settings.ha_todo_entity ? `<p class="muted small">Det, der sendes, kommer også på ${esc(this._hass?.states?.[this._state.settings.ha_todo_entity]?.attributes?.friendly_name || this._state.settings.ha_todo_entity)}.</p>` : ""}
-      </div></div>`;
-  }
-
   _productCard(p) {
     const sale = onOffer(p);
     const until = validTo(p.price_valid_to);
@@ -5901,41 +5435,6 @@ class Rema1000Panel extends HTMLElement {
             <button class="btn primary" data-action="et-code" ${busy}>Send kode</button>
           </div>`}
       ${note}`);
-  }
-
-  // What is on the list in eTilbudsavis now, under its shops, to tick off here too.
-  _etListHtml() {
-    const et = this._state.etilbud;
-    if (!et?.ready && !(et?.expired && et.list_id)) return "";
-    if (et.expired) {
-      return `<div class="card"><div class="row between wrap"><div><div class="kicker">eTilbudsavis</div><h2>Log ind igen</h2></div>
-        <div class="row"><button class="btn small" data-action="settings-open" data-arg="etilbud">Log ind</button>
-        <button class="btn small" data-action="et-remove" ${this._busy ? "disabled" : ""}>Fjern</button></div></div></div>`;
-    }
-    const shops = new Map();
-    for (const item of et.items) {
-      const key = item.shop || "";
-      if (!shops.has(key)) shops.set(key, []);
-      shops.get(key).push(item);
-    }
-    // Items in no shop last.
-    const groups = [...shops].sort(([a], [b]) => (a === "") - (b === ""));
-    const row = (i) => `<li class="cline ${i.ticked ? "bought" : ""}">
-        <button class="box" data-action="et-tick" data-arg="${esc(i.client_id)}" ${this._busy || !i.client_id ? "disabled" : ""} aria-label="${esc(i.name)} købt" aria-pressed="${i.ticked}">${i.ticked ? "✓" : ""}</button>
-        <div class="what"><b>${i.count > 1 ? `${i.count} × ` : ""}${esc(i.name)}</b>${i.note ? `<span class="muted small">${esc(i.note)}</span>` : ""}</div>
-        <span class="cost">${i.price != null ? `<b>${kr(i.price)}</b>` : ""}</span></li>`;
-    const left = et.items.filter((i) => !i.ticked).length;
-    return `<div class="card et-card">
-      <div class="row between wrap">
-        <div><div class="kicker">eTilbudsavis · ${esc(et.list_name)}</div><h2>${left} ${left === 1 ? "vare" : "varer"} mangler</h2></div>
-        <div class="row"><button class="btn small" data-action="et-refresh" ${this._busy ? "disabled" : ""}>Opdatér</button>
-        <button class="btn small" data-action="et-remove" ${this._busy ? "disabled" : ""} title="Vis ikke listen i Middagsro">Fjern</button></div>
-      </div>
-      ${et.error ? `<div class="banner warn">${esc(et.error)}</div>` : ""}
-      ${groups.length
-        ? groups.map(([id, items]) => `<h3 class="et-shop">${id ? `${this._chainLogo(id, "tiny")} ${esc(items[0].shop_name || this._chainName(id))}` : "Uden butik"}</h3><ul class="clines">${items.map(row).join("")}</ul>`).join("")
-        : '<p class="muted">Listen er tom.</p>'}
-    </div>`;
   }
 
   _receiptLoginsSettings() {
@@ -8016,7 +7515,7 @@ const V3_METHODS = {
     const sub = {
       plan: () => (plan ? `Uge ${plan.week || V3.weekNo(V3.sundayOf(plan.start_date))} · ${V3.span(V3.sundayOf(plan.start_date))}` : "Ingen madplan endnu"),
       recipes: () => (this._recipesSub === "collection" ? `${(st.recipes || []).length} retter i samlingen` : "Ugens opskrifter"),
-      shopping: () => (plan ? `Til uge ${plan.week || ""} · ${plan.shopping.filter((l) => !l.skipped).length} varer${st.rema_list ? ` + ${st.rema_list.items.filter((i) => !i.bought).length} på ${esc(this._listName())}` : ""}` : esc(this._listName())),
+      shopping: () => { const open = this._slOpen(this._slItems()), sum = this._slSum(open); return open.length ? `${slVarer(open.length)} mangler${sum ? ` · ${kr0(sum)}` : ""}` : "Ingen varer mangler"; },
       favorites: () => (this._isRema() ? `${this._favCache?.current?.products?.length ?? ""} varer fra REMA 1000 · overvågning af tilbud`.trim() : "Overvågning af tilbud"),
       budget: () => (b ? `Uge ${b.week.week} · ${kr0(Math.abs(b.week.remaining))} ${b.week.remaining < 0 ? "over" : "tilbage"}` : "Madbudget og forbrug"),
       health: () => "Det, I køber, og det, I spiser",
@@ -8141,7 +7640,7 @@ const V3_METHODS = {
     const dinners = (w?.entries || []).filter((e) => e.day && e.day.dish && !["rester", "egen", "tom"].includes(e.day.type)).length;
     const rest = (w?.entries || []).filter((e) => e.day && (e.day.type === "rester" || e.day.uses_leftovers_from)).length;
     const owner = (shown[0] || w?.entries?.[0] || { plan }).plan;
-    const left = owner.shopping.filter((l) => !l.buy_from && !l.buy_at && !l.sent).length;
+    const left = owner.shopping.filter((l) => !l.buy_from && !l.buy_at && !l.sent && !l.bought && !l.cleared).length;
     return `<div class="card plan-home">
       <div class="row between wrap"><div><div class="kicker">${esc(w ? `Madplan uge ${w.week}` : plan.title || "Madplan")}</div><h2>${idx === 0 ? "Denne uges aftensmad" : "Næste uges aftensmad"}</h2>
         <p class="sub">${owner.summary ? `${esc(owner.summary)} ` : ""}Tryk på en dag for at se opskriften eller skifte retten.</p></div>
@@ -8843,26 +8342,27 @@ Object.assign(V3_METHODS, {
     if (!shops.length) return info;
     const opts = [
       { key: "own", name: own.name, sub: "Madplanens butik", goods: own.total, fee: 0, feeText: "Ingen gebyrer", color: "var(--g-mejeri)", count: own.priced, of: own.count },
-      ...shops.map((x, i) => { const f = this._v3Fees(x, x.total); return { key: x.entry_id, shop: x, name: x.name, sub: f.sub, goods: x.total, fee: x.items.length ? f.fee : 0, feeText: f.text, warn: f.warn, real: f.real, color: ["var(--g-kolonial)", "var(--g-drikke)"][i % 2], count: x.items.length, of: own.count, error: x.error }; }),
+      ...shops.map((x, i) => { const f = this._v3Fees(x, x.total); return { key: x.entry_id, shop: x, name: x.name, sub: f.sub, goods: x.total, fee: x.items.length ? f.fee : 0, feeText: f.text, warn: f.warn, real: f.real, color: ["var(--g-kolonial)", "var(--g-drikke)"][i % 2], count: x.items.length, of: own.count, error: x.error, lack: x.items.length < own.count ? x.missing_cost || 0 : 0, unsure: x.items.filter((i) => i.unsure).length }; }),
     ];
     const open = opts.filter((o) => !o.error);
     const max = Math.max(...opts.map((o) => o.goods + o.fee), 1);
-    const full = opts.filter((o) => (o.key === "own" || o.count === o.of) && o.goods > 0);
-    const best = (full.length ? full : open).reduce((a, o) => (o.goods + o.fee < a.goods + a.fee ? o : a));
+    // What a shop doesn't have is bought here: the whole basket, like for like.
+    const whole = (o) => o.goods + o.fee + (o.lack || 0);
+    const best = open.filter((o) => o.key === "own" || o.count).reduce((a, o) => (whole(o) < whole(a) ? o : a));
     const f = s.fees;
     const anim = this._v3Anim("cmp", `${key}|${f.bilka}|${f.nemlig}|${f.zones}`);
     return `<div class="card compare${anim}">
       <div class="row between wrap"><div><div class="kicker">Hvad koster kurven andre steder?</div><h2>${esc(opts.map((o) => o.name).join(", ").replace(/, ([^,]*)$/, " og $1"))}</h2>
-        <p class="sub">De samme ${own.count} varer, søgt med jeres egne priser – med levering og gebyrer. Middagsro lægger kun varerne i kurven; I vælger selv tid og bestiller.</p></div>
+        <p class="sub">De samme ${own.count} varer, samme slags og mængde, med jeres egne priser, levering og gebyrer. Middagsro lægger kun varerne i kurven; I vælger selv tid og bestiller.</p></div>
         <span class="pill good">Billigst: ${esc(best.name)}</span></div>
       <div class="race">${opts.map((o, i) => { if (o.error) return `<div class="lane" style="animation-delay:${i * 0.1}s">
         <div class="ln-head"><span class="mono big" style="background:${o.color}">${esc(o.name[0])}</span><div><b>${esc(o.name)}</b><small>Kunne ikke søges lige nu</small></div></div>
         <div class="ln-foot"><span>Prisen kendes ikke, fordi ${esc(o.name)} ikke svarede på søgningen.</span></div>
-        <button class="btn xfer" data-action="v3-cmp-retry">Prøv igen</button></div>`; const tot = o.goods + o.fee, diff = tot - opts[0].goods; return `<div class="lane" style="animation-delay:${i * 0.1}s">
+        <button class="btn xfer" data-action="v3-cmp-retry">Prøv igen</button></div>`; const tot = o.goods + o.fee, diff = whole(o) - opts[0].goods; return `<div class="lane" style="animation-delay:${i * 0.1}s">
         <div class="ln-head"><span class="mono big" style="background:${o.color}">${esc(o.name[0])}</span><div><b>${esc(o.name)}</b><small>${esc(o.sub)}</small></div><span class="ln-tot num">${V3.krd(tot, 2)}</span></div>
         <div class="ln-bar"><i class="goods" style="width:${((o.goods / max) * 100).toFixed(1)}%;background:${o.color}"></i><i class="fee" style="width:${((o.fee / max) * 100).toFixed(1)}%"></i></div>
-        <div class="ln-foot"><span>Varer ${V3.krd(o.goods, 2)}${o.count < o.of ? ` · ${o.count} af ${o.of} fundet` : ""}${o.shop?.failed ? ` · ${o.shop.failed} kunne ikke søges` : ""}</span><span>${esc(o.feeText)}</span>${o.warn ? `<span class="up">${esc(o.warn)}</span>` : ""}${o.key === "own" ? "" : `<span class="${diff > 0 ? "up" : "down"}">${diff > 0 ? "+" : "−"}${V3.krd(Math.abs(diff), 2)} mod ${esc(opts[0].name)}</span>`}</div>
-        ${o.key === "own" ? "" : o.shop.basket ? `<button class="btn ${o === best ? "primary" : ""} xfer" data-action="v3-xfer" data-arg="${esc(o.key)}" ${o.count ? "" : "disabled"}>${V3.ic("truck", 16)} Læg i kurven hos ${esc(o.name)}</button>` : `<span class="sub">Log ind på ${esc(o.name)} i Middagsro for at lægge varerne i kurven.</span>`}</div>`; }).join("")}</div>
+        <div class="ln-foot"><span>Varer ${V3.krd(o.goods, 2)}${o.count < o.of ? ` · ${o.count} af ${o.of} fundet${o.lack ? ` (resten koster ${V3.krd(o.lack, 2)} hos ${esc(opts[0].name)})` : ""}` : ""}${o.unsure ? ` · ${o.unsure} bør tjekkes` : ""}${o.shop?.failed ? ` · ${o.shop.failed} kunne ikke søges` : ""}</span><span>${esc(o.feeText)}</span>${o.warn ? `<span class="up">${esc(o.warn)}</span>` : ""}${o.key === "own" ? "" : `<span class="${diff > 0 ? "up" : "down"}">${diff > 0 ? "+" : "−"}${V3.krd(Math.abs(diff), 2)} mod ${esc(opts[0].name)}</span>`}</div>
+        ${o.key === "own" ? "" : o.shop.basket ? `<button class="btn ${o === best ? "primary" : ""} xfer" data-action="v3-xfer" data-arg="${esc(o.key)}" ${o.count ? "" : "disabled"}>${V3.ic("truck", 16)} Se varerne og læg i kurven hos ${esc(o.name)}</button>` : `<span class="sub">Log ind på ${esc(o.name)} i Middagsro for at lægge varerne i kurven.</span>`}</div>`; }).join("")}</div>
       <details class="fees"${s.feesOpen ? " open" : ""} data-fold="v3fees"><summary>Gebyrer og levering</summary>
         <div class="fee-grid">
           ${shops.some((x) => x.store !== "nemlig" && !x.terms) ? `<label>Bilka ToGo <select data-bind="v3fee" data-field="bilka"><option value="pickup" ${f.bilka === "pickup" ? "selected" : ""}>Pickup i pakkeboks (19 + 39 kr.)</option><option value="store" ${f.bilka === "store" ? "selected" : ""}>Afhent i Bilka (gebyr i kurven)</option></select></label>` : ""}
@@ -8894,7 +8394,7 @@ Object.assign(V3_METHODS, {
       <div class="kicker">Læg i kurven</div><h2>Hos ${esc(x.name)}</h2>
       <p class="sub">Middagsro lægger de fundne varer i jeres kurv hos ${esc(x.name)} – mindst så mange, som listen skal bruge. Ingen ordre bliver gennemført; det gør I selv hos butikken.</p>
       <div class="xprog"><i style="width:${done ? 100 : m.busy ? 65 : 0}%"></i></div>
-      <div class="xlist">${x.items.map((it, i) => `<div class="xl" style="animation-delay:${(0.05 + i * 0.04).toFixed(2)}s"><span class="xdot ${done && failed.has(it.product.id) ? "miss" : "ok"}">${done && failed.has(it.product.id) ? "!" : "✓"}</span><span>${esc(it.name)}<small> · ${esc(it.product.name)}${it.packages > 1 ? ` · ${it.packages} stk.` : ""}</small></span><small>${V3.fmt(it.cost, 2)}</small></div>`).join("")}
+      <div class="xlist">${x.items.map((it, i) => `<div class="xl" style="animation-delay:${(0.05 + i * 0.04).toFixed(2)}s"><span class="xdot ${(done && failed.has(it.product.id)) || it.unsure ? "miss" : "ok"}">${done && failed.has(it.product.id) ? "!" : it.unsure ? "?" : "✓"}</span><span>${esc(it.name)}<small> · ${esc(it.product.name)}${it.product.underline ? `, ${esc(it.product.underline.split(" / ")[0].trim().toLowerCase())}` : ""}${it.packages > 1 ? ` · ${it.packages} stk.` : ""}${it.unsure ? " · tjek varen" : ""}</small></span><small>${V3.fmt(it.cost, 2)}</small></div>`).join("")}
         ${x.missing.map((n) => `<div class="xl"><span class="xdot miss">?</span><span>${esc(n)}</span><small>Ikke fundet – vælg selv</small></div>`).join("")}</div>
       ${m.error ? `<div class="banner error">${esc(m.error)}</div>` : ""}
       ${done
@@ -9020,6 +8520,7 @@ Object.assign(V3_METHODS, {
     this._v3BindDial();
     this._v3BindDrag();
     this._v3FabRender();
+    this._slAfter();
     if (!this._v3QkKeys) { this._v3QkKeys = (ev) => this._v3QkHotkey(ev); window.addEventListener("keydown", this._v3QkKeys); }
     root.querySelectorAll("#content [data-count]").forEach((el) => {
       if (el.closest(".still")) return;
@@ -9075,6 +8576,7 @@ Object.assign(V3_METHODS, {
 
   /* ------------------------------------------------------------------ events */
   _v3Click(action, arg, el) {
+    if (action.startsWith("sl-") && this._slClick(action, arg)) return true;
     const s = this._v3s();
     const handlers = {
       "v3-move": () => {
@@ -9131,6 +8633,7 @@ Object.assign(V3_METHODS, {
   _v3Input(el, ev) {
     const ds = el.dataset;
     const s = this._v3s();
+    if (ds.bind?.startsWith("sl-") && this._slInput(el, ev)) return true;
     if (ds.bind === "v3qk") { if (ev.type === "input") this._v3QkInput(el); return true; }
     if (ds.bind === "v3amt") { s.amt = el.value; return true; }
     if (ds.bind === "v3q") {
@@ -9257,7 +8760,7 @@ Object.assign(V3_METHODS, {
     const past = upcoming.length && earlier.length
       ? `<details class="pr-past" data-fold="pastdays"${this._folds?.has("pastdays") ? " open" : ""}><summary>Tidligere i ugen · ${earlier.length} ${earlier.length === 1 ? "dag" : "dage"}</summary><div class="prows">${earlier.map((e, i) => this._v3Prow(e, i)).join("")}</div></details>`
       : "";
-    const left = owner.shopping.filter((l) => !l.buy_from && !l.buy_at && !l.sent).length;
+    const left = owner.shopping.filter((l) => !l.buy_from && !l.buy_at && !l.sent && !l.bought && !l.cleared).length;
     const lines = owner.shopping.filter((l) => !l.skipped).length;
     const pill = owner.status === "generating" ? ["acc", "Laves …"] : owner.status === "sent" ? (left ? ["acc", `Sendt · ${left} nye varer`] : ["good", "Sendt til listen"]) : ["acc", "Kladde – ikke sendt endnu"];
     const title = timeline ? `Madplan uge ${w.week}` : owner.title;
@@ -9419,24 +8922,6 @@ Object.assign(V3_METHODS, {
 
 /* Tilbud og priser at the top of Indkøb, and moving a dinner from its menu. */
 Object.assign(V3_METHODS, {
-  _chainsCard() {
-    const ids = [this._storeId(), ...(this._state.settings.chains || []).filter((id) => id !== this._storeId())];
-    const e = this._everywhere;
-    const cat = this._state.catalogs || {};
-    const compare = this._plan ? this._ensureCompare() : null;
-    const lines = Object.entries(compare?.lines || {}).map(([id, c]) => ({ line: this._plan.shopping.find((l) => l.id === id), ...c })).filter((x) => x.line && !x.line.sent && !x.line.buy_at);
-    return `<div class="v3"><div class="card offers-top">
-      <div class="row between wrap"><div><div class="kicker">Tilbud og priser</div><h2>Ugens tilbud i jeres butikker</h2></div>
-        ${cat.current ? `<span class="pill">Avis ${esc((cat.current.label || "").toLowerCase())}${cat.upcoming ? ` · ${esc((cat.upcoming.label || "").toLowerCase())} fra ${esc(V3.DAYS_LONG[new Date(localDay(cat.upcoming.valid_from) + "T12:00:00").getDay()])}` : ""}</span>` : ""}</div>
-      <div class="chainrow">${ids.map((id, i) => `<button class="vchain${i === 0 ? " on" : ""}" data-action="chain-open" data-arg="${esc(id)}">${this._chainLogo(id, "tiny")}<span>${esc(this._chainName(id))}</span></button>`).join("")}</div>
-      <div class="qbar small">${V3.ic("search", 20)}<input type="search" data-bind="everywhere" value="${esc(e.query)}" placeholder="Søg på en vare i alle butikker – fx kaffe, smør eller laks" enterkeyhint="search" aria-label="Søg på en vare">
-        ${e.query || e.data ? '<button class="qx" data-action="everywhere-clear" aria-label="Ryd">×</button>' : ""}
-        <button class="qgo" data-action="everywhere" ${e.loading ? "disabled" : ""} aria-label="Søg">${e.loading ? '<span class="spinner small"></span>' : V3.ic("search", 18)}</button></div>
-      <div class="ev-out">${e.error ? `<div class="banner error">${esc(e.error)}</div>` : ""}${e.data ? this._everywhereHtml(e.data) : ""}</div>
-      ${lines.length ? `<div class="vcheaper"><span class="kicker">Billigere andre steder · fra jeres liste</span><div class="ch-row">${lines.map((x) => `<button class="ch-card" data-action="chain-move" data-arg="${esc(x.line.id)}|${esc(x.dealer_id)}" title="Køb den i ${esc(this._chainName(x.dealer_id))} i stedet">${this._chainLogo(x.dealer_id, "tiny")}<span><b>${esc(x.heading || x.line.name)}</b><small>${esc(this._chainName(x.dealer_id))}${x.price != null ? ` · ${V3.fmt(x.price, 2)} kr.` : ""}${x.quantity ? ` ${esc(x.quantity)}` : ""}</small></span><span class="save">−${V3.fmt(x.saving || 0, 2)}</span></button>`).join("")}</div></div>` : compare?.loading ? '<p class="sub"><span class="spinner small"></span> Sammenligner listen med de andre butikkers tilbud …</p>' : ""}
-    </div></div>`;
-  },
-
   // Move the dinner a day up or down, from the day's menu.
   _v3MoveRow(m) {
     if (m.skipped || !m.dish) return "";
@@ -9593,7 +9078,8 @@ Object.assign(V3_METHODS, {
     const el = this.shadowRoot.querySelector("#v3-fab");
     if (!el) return;
     const k = this._v3Qk();
-    const hide = !this._state || this.hasAttribute("embed") || (!!this._modal && !k.open);
+    // Indkøb has its own field for adding, and its own buttons at the bottom.
+    const hide = !this._state || (this._tab === "shopping" && !k.open) || this.hasAttribute("embed") || (!!this._modal && !k.open);
     el.hidden = hide;
     if (hide || k.open) return;
     if (el.dataset.built === "fab") return;
@@ -9858,6 +9344,718 @@ V3_METHODS._v3QkHotkey = function (ev) {
   this._v3QkOpen();
 };
 
+/* ------------------------------------------------------------------ Indkøb: one list, every shop
+   The plan's items, the shop's own list (REMA's app, a webshop's basket or the list in Home
+   Assistant) and the list in eTilbudsavis are shown as one list under its shops. What a row
+   is ("line", "chain", "app" or "et") only decides which command changes it. */
+const SL_DEST = "middagsro.send.v1";
+const SL_DEP = [["frugt", "Frugt og grønt"], ["brod", "Brød og morgenmad"], ["kod", "Kød og fisk"], ["mejeri", "Mejeri og æg"],
+  ["kolonial", "Kolonial"], ["drikke", "Drikke og kaffe"], ["snacks", "Snacks"], ["hjem", "Hjem og andet"]];
+const SL_CATEGORY = { "Fisk": "kod", "Kød": "kod", "Frugt & grønt": "frugt", "Mejeri": "mejeri", "Brød": "brod", "Kolonial": "kolonial", "Drikkevarer": "drikke" };
+const slVarer = (n) => `${n} ${n === 1 ? "vare" : "varer"}`;
+const slSize = (u) => String(u || "").replace(/^\s*stk\b/i, "1 stk").split("/")[0].trim().toLowerCase().replace(/\bgr\.?$/, "g").replace(/\bltr\.?$/, "l").replace(/\.$/, "").replace(/(\d)\.(\d)/g, "$1,$2");
+const slAnd = (list) => list.join(", ").replace(/, ([^,]*)$/, " og $1");
+
+const SL_METHODS = {
+  _sls() {
+    if (!this._sl) {
+      let dest = {};
+      try { dest = JSON.parse(localStorage.getItem(SL_DEST) || "null") || {}; } catch { /* a browser without storage */ }
+      this._sl = { tab: "list", shop: "all", fold: new Set(), show: new Set(), q: "", found: null, loading: false, only: "all", added: new Set(), off: null, offq: "", offn: 60, dest, opt: new Map() };
+      matchMedia("(min-width: 901px)").addEventListener("change", () => this._tab === "shopping" && this._state && this._render());
+    }
+    return this._sl;
+  },
+
+  _slWide() { return matchMedia("(min-width: 901px)").matches; },
+
+  _slLogo(shop) {
+    return shop ? this._chainLogo(shop, "tiny") : '<span class="chain-logo tiny" style="--c:#7a869c"><span>?</span></span>';
+  },
+
+  _slShop(shop) { return shop ? this._chainName(shop) : "Uden butik"; },
+
+  // Where the family's own shop's items go when they are sent.
+  _slAppName() {
+    const shop = this._state?.shop;
+    return this._isRema() ? "REMA-appen" : shop?.bilka_cart ? `${shop.cart_name || "BilkaToGo"}-kurven` : "Indkøbslisten";
+  },
+
+  // Another shop that is set up in Middagsro too, and takes products.
+  _slStore(shop) {
+    return (this._state?.stores || []).find((x) => x.dealer_id === shop && x.takes_items && x.entry_id !== this._state.entry_id);
+  },
+
+  _slStoreName(store) { return store.cart_name ? `${store.cart_name}-kurven` : "REMA-appen"; },
+
+  _slItems() {
+    const st = this._state, s = this._sls(), main = this._storeId(), plan = this._plan;
+    const et = st.etilbud?.ready ? st.etilbud.items || [] : [];
+    const out = [];
+    const group = (line, name) => SL_CATEGORY[line?.category] || V3.groupOf(name);
+    // "Laksefileter, 225 g" under "Laks"; only the size when it is called the same.
+    const about = (p, name) => [V3.clean(p.name).toLowerCase() === String(name).toLowerCase() ? "" : V3.clean(p.name), slSize(p.underline)].filter(Boolean).join(", ");
+    const push = (row) => {
+      if (s.opt.has(row.key)) row.done = s.opt.get(row.key);
+      out.push(row);
+    };
+    const bySent = {}, byProduct = {};
+    for (const line of plan?.shopping || []) {
+      if (line.etilbud?.id) bySent[line.etilbud.id] = line;
+      if (line.done || line.cleared) continue;
+      const p = line.product || line.avis_item;
+      const need = line.amount && line.unit && line.unit !== "pk" ? `${String(line.amount).replace(".", ",")} ${line.unit}` : "";
+      if (line.buy_at) {
+        const own = line.name && !line.chain_only && line.chain_heading !== line.name ? line.name : "";
+        const name = line.chain_heading || V3.clean(line.product?.name || line.name);
+        push({ key: `c${line.id}`, kind: "chain", line, shop: line.buy_at, name, sub: [own ? `til ${own}` : "", line.chain_only ? line.note : need].filter(Boolean).join(" · "),
+          qty: line.packages || 1, price: line.cost || null, about: line.chain_price == null && !line.chain_only, done: !!line.bought, skipped: !!line.skipped,
+          sent: line.cart ? this._slStoreName(this._slStore(line.buy_at) || {}) : line.etilbud?.on ? "eTilbudsavis" : "", g: group(null, own || name), img: line.chain_only ? null : line.product?.image });
+      } else if (line.sent) {
+        if (line.product?.id) byProduct[line.product.id] = line;
+      } else {
+        const called = line.must_have || line.added || !line.name;
+        const name = called && p ? V3.clean(p.name) : line.name || "";
+        push({ key: `l${line.id}`, kind: "line", line, shop: main, late: line.buy_from || "", name,
+          sub: p ? about(p, name) : need, qty: line.packages || 1, price: line.cost || null,
+          done: !!line.bought, skipped: !!line.skipped, sent: "", g: group(line, name), img: p?.image });
+      }
+    }
+    const cart = !!st.shop?.bilka_cart;
+    for (const i of st.rema_list?.items || []) {
+      const line = byProduct[i.product_id];
+      const name = line && !line.must_have && !line.added ? line.name : V3.clean(i.name);
+      push({ key: `a${i.id}`, kind: "app", item: i, shop: main, name, sub: about(i, name),
+        qty: i.amount || 1, price: i.price ?? null, done: !!i.bought, noTick: cart, sent: this._slAppName(), g: group(line, name), img: line?.product?.image });
+    }
+    for (const i of et) {
+      const line = bySent[i.client_id];
+      if (line?.buy_at && !line.done && !line.cleared) continue; // shown as the plan's own row
+      const [first, ...rest] = i.name.split(" · ");
+      const p = line?.product || line?.avis_item;
+      push({ key: `e${i.client_id}`, kind: "et", item: i, shop: i.shop || "", name: line ? line.name : V3.clean(first),
+        sub: p ? about(p, line.name) : [...rest, i.note].filter(Boolean).join(" · "),
+        qty: i.count || 1, price: p?.price != null ? p.price * (i.count || 1) : i.price != null ? i.price * (i.count || 1) : null,
+        done: !!i.ticked, noTick: !i.client_id, sent: "eTilbudsavis", g: group(line, line ? line.name : first), img: p?.image || i.image });
+    }
+    const order = (g) => { const n = SL_DEP.findIndex(([k]) => k === g); return n < 0 ? 99 : n; };
+    return out.map((row, n) => ({ ...row, n })).sort((a, b) => a.skipped - b.skipped || order(a.g) - order(b.g) || a.n - b.n);
+  },
+
+  _slOrder(items) {
+    const main = this._storeId();
+    const known = [main, ...(this._state.settings.chains || []).filter((id) => id !== main)];
+    return [...known, ...new Set(items.map((i) => i.shop).filter((x) => x && !known.includes(x))), ""].filter((x, i, all) => all.indexOf(x) === i);
+  },
+
+  _slOpen(items) { return items.filter((i) => !i.done && !i.skipped); },
+
+  _slSum(items) { return items.reduce((t, i) => t + (i.price || 0), 0); },
+
+  // The places a shop's items can be sent to.
+  _slDests(shop) {
+    const et = this._state.etilbud?.ready ? [["et", "eTilbudsavis", `Listen “${this._state.etilbud.list_name}”, som hele familien kan se.`]] : [];
+    if (shop === this._storeId()) {
+      const text = this._isRema() ? "Varerne lægges på jeres liste i REMA 1000-appen."
+        : this._state.shop?.bilka_cart ? "Varerne lægges i kurven. I vælger selv tid og bestiller." : "Listen i Home Assistant.";
+      const app = [["app", this._slAppName(), text]];
+      return this._isRema() || this._state.shop?.bilka_cart ? [...app, ...et] : [...et, ...app];
+    }
+    const store = this._slStore(shop);
+    return [...(store ? [["shop", this._slStoreName(store), store.cart_name ? `Varerne lægges i kurven${store.pickup ? ` hos ${store.pickup}` : ""}. I bestiller selv.` : "Varerne lægges på jeres liste i REMA 1000-appen."]] : []), ...et];
+  },
+
+  _slDest(key, shop) {
+    const all = this._slDests(shop).map(([id]) => id);
+    const kept = this._sls().dest[key];
+    return kept === "no" || all.includes(kept) ? kept : all[0] || "no";
+  },
+
+  _slCan(shop) { return this._slDests(shop).length > 0; },
+
+  _slUnsent(items) { return this._slOpen(items).filter((i) => !i.sent && (i.kind === "line" || i.kind === "chain") && this._slCan(i.shop)); },
+
+  /* ---------------------------------------------------------------- the page */
+  _shoppingView() {
+    if (!this._chains && !this._chainsLoading) queueMicrotask(() => this._loadChains());
+    const s = this._sls(), items = this._slItems(), wide = this._slWide();
+    const compare = this._ensureCompare();
+    const tab = wide && s.tab === "list" ? "spar" : s.tab;
+    const save = this._slCheaper().reduce((t, x) => t + (x.saving || 0), 0);
+    const seg = `<div class="sl-seg" role="tablist">${[["list", "Listen", ""], ["spar", "Spar", save >= 1 ? `<em>${kr0(save)}</em>` : ""], ["off", "Tilbud", ""]].filter(([k]) => !wide || k !== "list")
+      .map(([k, n, e]) => `<button role="tab" data-action="sl-tab" data-arg="${k}" aria-selected="${tab === k}">${n}${e}</button>`).join("")}</div>`;
+    const side = tab === "off" ? this._slOffers() : tab === "spar" ? this._slSave(compare) : "";
+    const open = this._slOpen(items), unsent = this._slUnsent(items).filter((i) => !i.late);
+    const go = open.some((i) => !i.noTick);
+    const act = (wide || tab === "list") && (go || unsent.length)
+      ? `<div class="sl-act"><div>${go ? `<button class="sl-btn${unsent.length ? "" : " p"}" data-action="sl-go">${V3.ic("bag", 20)}Handl nu</button>` : ""}${unsent.length ? `<button class="sl-btn p" data-action="sl-send" data-arg="all" ${this._busy ? "disabled" : ""}>${V3.ic("send", 19)}Send ${slVarer(unsent.length)}</button>` : ""}</div></div>` : "";
+    const list = `<div class="sl-main">${this._slAdd()}${this._slList(items)}</div>`;
+    return `<div class="sl">${this._olderBanner()}${wide ? `<div class="sl-cols">${list}<div class="sl-side">${seg}${side}</div></div>` : `${seg}${tab === "list" ? list : side}`}${act}</div>`;
+  },
+
+  _slAdd() {
+    const s = this._sls();
+    return `<div class="sl-card sl-add"><div class="sl-field"><span class="sl-mut">${V3.ic("search", 21)}</span>
+      <input type="search" data-bind="sl-q" value="${esc(s.q)}" autocomplete="off" enterkeyhint="search" placeholder="Tilføj vare – søg i alle butikker" aria-label="Tilføj vare">
+      <button class="sl-x" data-action="sl-clearq" aria-label="Ryd søgning" ${s.q ? "" : "hidden"}>×</button></div><div id="sl-res">${this._slResults()}</div></div>`;
+  },
+
+  _slDrawSearch() {
+    const root = this.shadowRoot, res = root.querySelector("#sl-res");
+    if (!res) return;
+    const left = res.querySelector(".sl-chips")?.scrollLeft || 0, top = res.querySelector(".sl-res")?.scrollTop || 0;
+    res.innerHTML = this._slResults();
+    if (res.querySelector(".sl-chips")) res.querySelector(".sl-chips").scrollLeft = left;
+    if (res.querySelector(".sl-res")) res.querySelector(".sl-res").scrollTop = top;
+    root.querySelector(".sl-x").hidden = !this._sls().q;
+  },
+
+  _slResults() {
+    const s = this._sls(), q = s.q.trim();
+    if (!q) return "";
+    const all = s.found || [], main = this._storeId(), busy = this._busy ? "disabled" : "";
+    const order = this._slOrder([]).filter(Boolean);
+    const count = {};
+    all.forEach((r) => (count[r.shop] = (count[r.shop] || 0) + 1));
+    const shown = s.only === "all" ? all : all.filter((r) => r.shop === s.only);
+    const chip = (id, text, n) => `<button class="sl-chip${id === "all" ? " t" : ""}" data-action="sl-only" data-arg="${esc(id)}" aria-pressed="${s.only === id}">${id === "all" ? "" : this._slLogo(id)}${esc(text)} <i>${n}</i></button>`;
+    const free = [...order.filter((id) => (id === main ? !this._state.shop?.bilka_cart : this._plan || this._state.etilbud?.ready)), ...(this._state.etilbud?.ready ? [""] : [])];
+    return `${all.length ? `<div class="sl-chips">${chip("all", "Alle", all.length)}${order.filter((id) => count[id]).map((id) => chip(id, this._slShop(id), count[id])).join("")}</div>` : ""}
+      <div class="sl-res">${shown.map((r) => {
+        const on = s.added.has(r.key);
+        return `<button class="sl-rr" data-action="sl-add" data-arg="${esc(r.key)}" ${busy}>${this._slLogo(r.shop)}<span class="sl-im">${V3.pic(r.img, V3.groupOf(r.name))}</span><span><b class="sl-two">${esc(r.name)}</b><span class="sl-sm sl-one">${esc([this._slShop(r.shop), r.sub].filter(Boolean).join(" · "))}</span></span>
+          <span class="sl-price"><b class="sl-num">${r.price != null ? kr(r.price) : ""}</b>${r.best ? '<span class="sl-tag">Billigst</span>' : r.offer ? '<span class="sl-tag">Tilbud</span>' : ""}</span><span class="sl-plus${on ? " y" : ""}">${V3.ic(on ? "check" : "plus", 20)}</span></button>`;
+      }).join("")}
+      ${s.loading ? '<p class="sl-sm"><span class="spinner small"></span> Søger i jeres butikker …</p>' : s.found && !shown.length ? '<p class="sl-sm">Ingen varer fundet. Skriv den på listen i stedet:</p>' : ""}
+      ${free.length && !(s.loading && !s.found) ? `<div class="sl-free"><span class="sl-sm">Skriv “${esc(q)}” på listen hos</span>${free.map((id) => `<button class="sl-chip" data-action="sl-free" data-arg="${esc(id)}" ${busy}>${this._slLogo(id)}${esc(this._slShop(id))}</button>`).join("")}</div>` : ""}</div>`;
+  },
+
+  async _slSearch() {
+    const s = this._sls(), q = s.q.trim();
+    if (q.length < 2) return;
+    s.loading = true;
+    this._slDrawSearch();
+    const main = this._storeId();
+    const avis = this._remaAvisMatches(q);
+    let data = { products: [], offers: [], best: null }, error = "";
+    try { data = await this._ws("middagsro/search/everywhere", { query: q }); } catch (err) { error = err?.message || String(err); }
+    const own = await avis;
+    if (s.q.trim() !== q) return; // typed on since
+    const best = (source, id) => data.best?.source === source && String(data.best.id) === String(id);
+    const products = data.products.map((p) => ({ key: `p${p.id}`, shop: main, name: V3.clean(p.name), sub: slSize(p.underline), price: p.price, img: p.image, offer: onOffer(p), best: best("rema", p.id), product: p }));
+    const names = new Set(products.map((p) => p.name.toLowerCase()));
+    s.found = [
+      ...products,
+      ...own.filter((o) => !names.has(String(o.heading).toLowerCase())).map((o) => ({ key: `o${o.id}`, shop: main, name: o.heading, sub: o.description, price: o.price, img: o.image, offer: true, own: o })),
+      ...data.offers.map((o) => ({ key: `o${o.id}`, shop: o.dealer_id, name: o.heading, sub: o.description, price: o.price, img: o.image, offer: !o.full_price, best: best("chain", o.id), chain: o })),
+    ].sort((a, b) => !!b.best - !!a.best);
+    s.loading = false;
+    if (error) this._say(`Søgningen fejlede: ${error}`);
+    this._slDrawSearch();
+  },
+
+  // A search result or an offer on its shop's list. The same thing again: one more of it.
+  _slPut(r) {
+    const plan = this._plan, s = this._sls(), shop = this._slShop(r.shop), main = r.shop === this._storeId();
+    const name = r.name;
+    if (!plan && !main && !this._state.etilbud?.ready) return this._say("Lav en madplan først, eller forbind eTilbudsavis under Indstillinger.");
+    const same = (plan?.shopping || []).find((l) => !l.sent && !l.bought && !l.skipped && !l.etilbud?.on && !l.cart
+      && (r.product ? !l.buy_at && l.product?.id === r.product.id : r.chain && l.buy_at === r.shop && l.chain_only && l.chain_heading === r.name));
+    let undo = null;
+    s.added.add(r.key);
+    this._editPlan(async () => {
+      try {
+        if (same) return await this._ws(r.product ? "middagsro/plan/line" : "middagsro/chains/line", { plan_id: plan.id, line_id: same.id, packages: Math.min(99, (same.packages || 1) + 1) });
+        if (r.product) {
+          if (!plan) return await this._ws("middagsro/list/add", { product_id: Number(r.product.id), name: r.product.name, amount: 1 });
+          undo = `line|${(await this._ws("middagsro/plan/add", { plan_id: plan.id, product_id: r.product.id, part: "main" }))?.id || ""}`;
+        } else if (r.own) await this._ws("middagsro/chains/rema_add", { offer: r.own, plan_id: plan?.id || null });
+        else if (plan) undo = `chain|${(await this._ws("middagsro/chains/add", { plan_id: plan.id, offer: r.chain }))?.shopping?.at(-1)?.id || ""}`;
+        else await this._ws("middagsro/etilbud/add", { name, dealer_id: r.shop, offer: r.chain });
+      } catch (err) { s.added.delete(r.key); throw err; }
+    }, () => {
+      if (undo && !undo.endsWith("|")) this._toastAction = { label: "Fortryd", action: "sl-unadd", arg: undo };
+      return same ? `${name}: nu ${(same.packages || 1) + 1} stk.` : `${name} er på listen under ${shop}.`;
+    });
+  },
+
+  _slFree(shop) {
+    const s = this._sls(), plan = this._plan, text = s.q.trim();
+    if (!text) return;
+    const name = text.charAt(0).toUpperCase() + text.slice(1), main = shop === this._storeId();
+    let undo = null;
+    this._slClearSearch();
+    this._editPlan(async () => {
+      if (!shop || (!main && !plan)) await this._ws("middagsro/etilbud/add", { name, dealer_id: shop || null });
+      else if (main && !plan) await this._ws("middagsro/list/add", { name, amount: 1 });
+      else if (main) undo = `line|${(await this._ws("middagsro/plan/add", { plan_id: plan.id, name, part: "main" }))?.id || ""}`;
+      else undo = `chain|${(await this._ws("middagsro/chains/add", { plan_id: plan.id, offer: { dealer_id: shop, heading: name } }))?.shopping?.at(-1)?.id || ""}`;
+    }, () => {
+      if (undo && !undo.endsWith("|")) this._toastAction = { label: "Fortryd", action: "sl-unadd", arg: undo };
+      return `${name} er på listen under ${this._slShop(shop)}.`;
+    });
+  },
+
+  _slClearSearch() {
+    const s = this._sls(), input = this.shadowRoot.querySelector('[data-bind="sl-q"]');
+    Object.assign(s, { q: "", found: null, loading: false, only: "all" });
+    s.added.clear();
+    if (input) input.value = "";
+    this._slDrawSearch();
+  },
+
+  _slList(items) {
+    const s = this._sls(), plan = this._plan, st = this._state;
+    const order = this._slOrder(items).filter((id) => items.some((i) => i.shop === id));
+    if (s.shop !== "all" && !order.includes(s.shop)) s.shop = "all";
+    const et = st.etilbud, cleared = (plan?.shopping || []).some((l) => l.cleared === "list");
+    const expired = et?.expired && et.list_id ? `<div class="banner warn">Login til eTilbudsavis er udløbet. <button class="link" data-action="settings-open" data-arg="etilbud">Log ind igen</button></div>`
+      : et?.ready && et.error ? `<div class="banner warn">${esc(et.error)}</div>` : "";
+    const notes = `${expired}${this._inventoryUsage(plan, null, true)}`;
+    if (!items.length) {
+      return `${notes}<div class="sl-card sl-empty"><span class="sl-art">${V3.art("frugt", "")}</span><h2>Listen er tom</h2>
+        <p class="sl-mut">${cleared ? "Søg efter en vare ovenfor, eller hent varerne fra madplanen igen." : plan ? "Alt er købt. Søg efter en vare ovenfor for at tilføje den." : "Søg efter en vare ovenfor, eller lav en madplan, så kommer dens varer her."}</p>
+        ${cleared ? `<button class="sl-btn p" data-action="sl-refill" ${this._busy ? "disabled" : ""}>Hent madplanens varer</button>` : plan ? "" : `<button class="sl-btn p" data-action="tab" data-arg="plan">Til madplanen</button>`}</div>${plan ? '<div class="sl-end"><button class="sl-btn" data-action="sl-more">Flere muligheder</button></div>' : ""}`;
+    }
+    const chip = (id, text, n) => `<button class="sl-chip${id === "all" ? " t" : ""}" data-action="sl-shop" data-arg="${esc(id)}" aria-pressed="${s.shop === id}">${id === "all" ? "" : this._slLogo(id)}${esc(text)} <i>${n}</i></button>`;
+    const open = this._slOpen(items);
+    const tools = `<div class="sl-tools"><div class="sl-chips">${chip("all", "Alle", open.length)}${order.map((id) => chip(id, this._slShop(id), open.filter((i) => i.shop === id).length)).join("")}</div>
+      <button class="sl-btn s" data-action="sl-clear" aria-label="Ryd indkøbslisten">Ryd</button></div>`;
+    const shown = order.filter((id) => s.shop === "all" || s.shop === id);
+    const sections = shown.map((id) => {
+      const mine = items.filter((i) => i.shop === id), late = mine.filter((i) => i.late);
+      return this._slSection(id, id, mine.filter((i) => !i.late)) + (late.length ? this._slSection("late", id, late) : "");
+    }).join("");
+    return `${notes}${tools}${sections}<div class="sl-end"><button class="sl-btn" data-action="sl-clear">Ryd indkøbslisten</button><button class="sl-btn" data-action="sl-more">Flere muligheder</button></div>`;
+  },
+
+  _slSection(key, shop, rows) {
+    if (!rows.length) return "";
+    const s = this._sls(), plan = this._plan;
+    const open = this._slOpen(rows), done = rows.filter((i) => i.done), out = rows.filter((i) => i.skipped && !i.done);
+    const unsent = this._slUnsent(rows), fold = s.fold.has(key), day = rows[0].late;
+    const sum = this._slSum(open);
+    const lines = rows.filter((i) => i.kind === "line").map((i) => i.line);
+    const missing = shop === this._storeId() && !day ? (plan?.missing_products || []).filter((m) => lines.some((l) => l.id === m.id && !l.product)) : [];
+    const check = !fold && lines.length ? `${missing.length ? `<div class="banner warn"><div><b>${slVarer(missing.length)} mangler et match</b> og er ikke sendt: ${esc(slAnd(missing.map((m) => m.name)))}. Tryk på varen for at vælge en, eller <button class="link" data-action="rematch-missing">søg igen</button>.</div></div>` : ""}${this._reviewHtml(plan, lines)}` : "";
+    const state = unsent.length ? `<button class="sl-btn s t" data-action="sl-send" data-arg="${esc(key)}" ${this._busy ? "disabled" : ""}>${V3.ic("send", 17)}Send ${unsent.length}</button>`
+      : open.length && open.every((i) => i.sent) ? `<span class="sl-sent">${V3.ic("check", 17)}Sendt</span>` : "";
+    return `<section class="sl-card sl-sec"><div class="sl-sh"><button class="sl-tg" data-action="sl-fold" data-arg="${esc(key)}" aria-expanded="${!fold}">${this._slLogo(shop)}<span><h2>${esc(this._slShop(shop))}${day ? ` · fra ${esc(dayShort(day))}` : ""}</h2>
+      <span class="sl-sm sl-num">${open.length ? slVarer(open.length) : done.length ? "Alt er købt" : "Ingen varer"}${sum ? ` · ${kr0(sum)}` : ""}${day ? " · tilbud, der først gælder der" : ""}</span></span></button>${state}</div>
+      ${fold ? "" : `${check ? `<div class="sl-check">${check}</div>` : ""}${open.map((i) => this._slRow(i)).join("")}${out.map((i) => this._slRow(i)).join("")}
+      ${done.length ? `<button class="sl-more" data-action="sl-show" data-arg="${esc(key)}">${s.show.has(key) ? "Skjul" : "Vis"} ${done.length} købt</button>${s.show.has(key) ? done.map((i) => this._slRow(i)).join("") : ""}` : ""}`}</section>`;
+  },
+
+  _slRow(i) {
+    const cheap = i.kind === "line" && !i.skipped && !i.done ? this._compare?.lines?.[i.line.id] : null;
+    const doubt = i.kind === "line" && this._needsReview(i.line);
+    const tags = [
+      i.skipped ? `<span class="sl-tag g">${i.line.have ? "Har det" : "Udeladt"}</span>` : "",
+      doubt ? '<span class="sl-tag w">Tjek</span>' : "",
+      i.kind === "line" && (i.line.product?.is_advertised || i.line.product?.is_campaign || i.line.avis_item) ? '<span class="sl-tag">Tilbud</span>' : "",
+    ].join("");
+    const tick = i.noTick || i.skipped ? '<span class="sl-bx off"></span>'
+      : `<button class="sl-bx" data-action="sl-tick" data-arg="${esc(i.key)}" aria-pressed="${i.done}" aria-label="${esc(i.name)} er købt"><i>${V3.ic("check", 18)}</i></button>`;
+    return `<div class="sl-li${i.done ? " on" : ""}${i.skipped ? " out" : ""}">${tick}<span class="sl-im">${V3.pic(i.img, i.g)}</span>
+      <button class="sl-mid" data-action="${i.kind === "line" ? "line-menu" : "sl-item"}" data-arg="${esc(i.kind === "line" ? i.line.id : i.key)}"><span><b>${i.qty > 1 ? `${i.qty} × ` : ""}${esc(i.name)} ${tags}</b>
+        <small>${i.sub ? `<span class="sl-one">${esc(i.sub)}</span>` : ""}${i.sent ? `<span class="s">${V3.ic("check", 14)}${esc(i.sent)}</span>` : ""}${cheap ? `<span class="s">Spar ${kr(cheap.saving)} i ${esc(this._chainName(cheap.dealer_id))}</span>` : ""}</small></span>
+        <span class="sl-pr sl-num">${i.price ? `${i.about ? "ca. " : ""}${kr(i.price)}` : ""}</span></button></div>`;
+  },
+
+  /* ---------------------------------------------------------------- Spar and Tilbud */
+  _slCheaper() {
+    const lines = this._compare?.lines || {};
+    return (this._plan?.shopping || []).filter((l) => lines[l.id] && !l.sent && !l.buy_at && !l.bought && !l.skipped).map((line) => ({ line, ...lines[line.id] }));
+  },
+
+  _slSave(compare) {
+    const found = this._slCheaper(), busy = this._busy ? "disabled" : "";
+    const shops = [...new Set(found.map((x) => x.dealer_id))];
+    const total = found.reduce((t, x) => t + (x.saving || 0), 0);
+    const none = !this._plan ? "Lav en madplan, så sammenlignes dens varer med jeres andre butikkers tilbud."
+      : !(this._state.settings.chains || []).length ? 'Vælg de andre butikker, I kommer i, under <button class="link" data-action="settings-open" data-arg="chains">Indstillinger</button>.'
+        : "Her står der, når en vare på listen er billigere i en af jeres andre butikker.";
+    const card = compare?.loading ? '<div class="sl-card"><p class="sl-sm"><span class="spinner small"></span> Sammenligner listen med de andre butikkers tilbud …</p></div>'
+      : `<div class="sl-card"><h2>${found.length ? `Spar ${kr0(total)} i ${esc(slAnd(shops.map((id) => this._chainName(id))))}` : "Ingen varer er billigere andre steder"}</h2><p class="sl-sm">${found.length ? `${slVarer(found.length)} på listen koster mindre dér i denne uge.` : none}</p>
+        ${shops.map((id) => { const mine = found.filter((x) => x.dealer_id === id); return `${mine.map((x) => `<div class="sl-sv">${this._slLogo(id)}<span><b>${esc(x.heading)}</b><span class="sl-sm">${esc([x.quantity, x.price != null ? kr(x.price) : ""].filter(Boolean).join(" · "))} i stedet for ${esc(x.line.name)} til ${kr(x.line.cost)}</span> <span class="sl-tag">−${kr(x.saving)}</span></span><button class="sl-btn s" data-action="sl-move" data-arg="${esc(x.line.id)}|${esc(id)}" ${busy}>Flyt</button></div>`).join("")}
+          ${mine.length > 1 ? `<button class="sl-btn p w" data-action="chain-move-all" data-arg="${esc(id)}" ${busy}>Flyt alle ${mine.length} til ${esc(this._chainName(id))}</button>` : ""}`; }).join("")}</div>`;
+    return `${card}<div class="v3">${this._v3Compare()}</div>`;
+  },
+
+  _slOffers() {
+    const s = this._sls(), shops = this._slOrder([]).filter(Boolean);
+    if (!shops.includes(s.off)) s.off = shops[0];
+    const data = this._chainOffers[s.off];
+    if (!data?.offers && !data?.loading && !data?.error) queueMicrotask(() => this._loadChainOffers(s.off));
+    const chip = (id) => `<button class="sl-chip" data-action="sl-off" data-arg="${esc(id)}" aria-pressed="${s.off === id}">${this._slLogo(id)}${esc(this._chainName(id))}</button>`;
+    return `<div class="sl-card"><h2>Ugens tilbud</h2><p class="sl-sm">Tryk på plus, så kommer varen på listen under butikken.</p><div class="sl-chips">${shops.map(chip).join("")}</div>
+      <div class="sl-field"><span class="sl-mut">${V3.ic("search", 19)}</span><input type="search" data-bind="sl-offq" value="${esc(s.offq)}" placeholder="Søg i tilbuddene" aria-label="Søg i tilbuddene"></div>
+      <div id="sl-offs">${this._slOfferRows()}</div></div>`;
+  },
+
+  _slOfferRows() {
+    const s = this._sls(), data = this._chainOffers[s.off] || {};
+    if (data.error) return `<div class="banner error">${esc(data.error)}</div><button class="sl-btn" data-action="sl-off" data-arg="${esc(s.off)}">Prøv igen</button>`;
+    if (!data.offers) return '<p class="sl-sm"><span class="spinner small"></span> Henter tilbud …</p>';
+    const words = normName(s.offq).split(" ").filter(Boolean);
+    const offers = data.offers.filter((o) => { const text = normName(`${o.heading} ${o.description || ""}`); return words.every((w) => text.includes(w)); });
+    const when = (o) => o.valid_from && localDay(o.valid_from) > localToday() ? `Fra ${shortDate(localDay(o.valid_from))}` : o.valid_to ? `Til ${shortDate(localDay(o.valid_to))}` : "";
+    const on = new Set((this._plan?.shopping || []).filter((l) => !l.done && !l.cleared && (l.buy_at || this._storeId()) === s.off).map((l) => l.chain_heading || l.avis_item?.name || l.name));
+    return `${offers.slice(0, s.offn).map((o) => { const y = on.has(o.heading) || s.added.has(`o${o.id}`); return `<div class="sl-of"><span class="sl-im">${V3.pic(o.image, V3.groupOf(o.heading))}</span><span><b class="sl-two">${esc(o.heading)}</b><span class="sl-sm sl-one">${esc([when(o), o.description].filter(Boolean).join(" · "))}</span></span><b class="sl-num">${o.price != null ? kr(o.price) : ""}</b>
+      <button class="sl-plus${y ? " y" : ""}" data-action="sl-offadd" data-arg="${esc(o.id)}" aria-label="Tilføj ${esc(o.heading)}" ${this._busy ? "disabled" : ""}>${V3.ic(y ? "check" : "plus", 20)}</button></div>`; }).join("")
+      || `<p class="sl-sm">${data.offers.length ? "Ingen tilbud passer til søgningen." : "Ingen madtilbud lige nu."}</p>`}${offers.length > s.offn ? `<button class="sl-btn w" data-action="sl-offmore">Vis flere (${offers.length - s.offn})</button>` : ""}`;
+  },
+
+  /* ---------------------------------------------------------------- the sheets */
+  _slSheet(title, body) {
+    return `<div class="scrim" data-action="sl-close"></div><div class="v3-sheet"><div class="sl sl-sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sl-hd"><h2>${esc(title)}</h2><button class="sl-cl" data-action="sl-close" aria-label="Luk">×</button></div>${body}</div></div>`;
+  },
+
+  // What a send holds: a group per shop, and one for the offers that start later.
+  _slGroups(which) {
+    const unsent = this._slUnsent(this._slItems());
+    const all = this._slOrder(unsent).flatMap((shop) => [
+      { key: shop, shop, rows: unsent.filter((i) => i.shop === shop && !i.late) }, { key: "late", shop, rows: unsent.filter((i) => i.shop === shop && i.late) }]);
+    return all.filter((g) => g.rows.length && (which === "all" ? g.key !== "late" : g.key === which));
+  },
+
+  _slModal(m) {
+    if (m.kind === "sl-send") return this._slSendSheet(m);
+    if (m.kind === "sl-go") return this._slGoView(m);
+    if (m.kind === "sl-item") return this._slItemSheet(m);
+    const items = this._slItems(), plan = this._plan;
+    if (m.kind === "sl-clear") {
+      const done = items.filter((i) => i.done).length, et = this._state.etilbud?.ready;
+      const where = [this._slAppName() === "Indkøbslisten" ? "" : this._slAppName(), et ? "eTilbudsavis" : ""].filter(Boolean);
+      const other = [...new Set(items.filter((i) => i.line?.cart).map((i) => i.sent))];
+      return this._slSheet("Ryd indkøbslisten", `${where.length ? `<p class="sl-mut">Varerne fjernes også i ${esc(slAnd(where))}.${other.length ? ` ${esc(slAnd(other))} bliver, som den er.` : ""}</p>` : ""}
+        <button class="sl-mi" data-action="sl-empty" data-arg="bought" ${done ? "" : "disabled"}>${V3.ic("check", 22)}<span><b>Fjern de købte</b><span class="sl-sm">${done ? `${slVarer(done)} med flueben` : "Ingen varer har flueben endnu"}</span></span></button>
+        <button class="sl-mi d" data-action="sl-empty" data-arg="all">${V3.ic("bag", 22)}<span><b>Tøm hele listen</b><span class="sl-sm">Alle ${slVarer(items.length)} i alle butikker</span></span></button>`);
+    }
+    const prices = this._hasPrices();
+    const rows = [
+      plan?.last_sent && ["send-restore", "", "Genskab seneste sending", "Tag de sidst sendte varer tilbage på listen her", "send"],
+      plan && ["pantry-open", "", "Basisvarer i madplanen", "Salt, olie, mel og andet, I plejer at have", "pen"],
+      plan && ["plan-refresh", "", "Opdatér tilbudspriser", "Find ugens tilbudsvarer og priser igen", "search"],
+      plan && prices && ["plan-rematch", "", "Find varer igen", "Varer, der ikke er sendt, findes på ny. Jeres egne valg bliver", "search"],
+      plan && !plan.pantry_stocked && ["surplus-stock", "", "Læg overskud i spisekammeret", "Det, pakkerne har ud over retterne", "home"],
+      this._state.etilbud?.ready ? ["et-refresh", "", "Hent eTilbudsavis igen", `Læs listen “${this._state.etilbud.list_name}” nu`, "phone"]
+        : ["settings-open", "etilbud", "Del listen med eTilbudsavis", "Så kan alle butikkers varer sendes, og alle i familien kan se dem", "phone"],
+      plan && prices && ["plan-record", "", "Gem som testsag", "Jeres valg som en fil, varesøgningen kan testes med", "receipt"],
+      plan && prices && ["links-share", "", "Del jeres valg", "Kun ingredienser og varenumre, til den fælles tabel", "receipt"],
+    ].filter(Boolean);
+    return this._slSheet("Flere muligheder", rows.map(([action, arg, name, text, icon]) => `<button class="sl-mi" data-action="sl-do" data-arg="${action}|${arg}" ${this._busy ? "disabled" : ""}>${V3.ic(icon, 22)}<span><b>${name}</b><span class="sl-sm">${esc(text)}</span></span></button>`).join(""));
+  },
+
+  _slSendSheet(m) {
+    const groups = this._slGroups(m.arg), n = groups.filter((g) => this._slDest(g.key, g.shop) !== "no").reduce((t, g) => t + g.rows.length, 0);
+    const et = this._state.etilbud?.ready, allEt = groups.length > 0 && groups.every((g) => this._slDest(g.key, g.shop) === "et");
+    const week = this._state.budget?.week, main = groups.filter((g) => g.shop === this._storeId()).reduce((t, g) => t + this._slSum(g.rows), 0);
+    const over = week && this._hasPrices() ? Math.round(main - week.remaining) : 0;
+    const name = (g) => `${this._slShop(g.shop)}${g.key === "late" ? ` · fra ${dayShort(g.rows[0].late)}` : ""}`;
+    return this._slSheet(m.arg === "all" ? "Hvor skal varerne hen?" : groups[0] ? `Send ${name(groups[0])}` : "Send", `<p class="sl-mut">Vi husker jeres valg til næste gang.</p>
+      ${et && groups.length > 1 ? `<button class="sl-mi" data-action="sl-allet">${V3.ic("phone", 22)}<span><b>${allEt ? "Hver butik til sit eget" : "Alt til eTilbudsavis"}</b><span class="sl-sm">${allEt ? "Skift tilbage til butikkernes egne lister" : "Én delt liste med alle butikker"}</span></span></button>` : ""}
+      ${groups.map((g) => { const now = this._slDest(g.key, g.shop); return `<div class="sl-ds"><div class="sl-dh">${this._slLogo(g.shop)}<span>${esc(name(g))}</span><span class="sl-sm">${slVarer(g.rows.length)}</span></div>
+        <div role="radiogroup" aria-label="${esc(name(g))}">${[...this._slDests(g.shop), ["no", "Send ikke", "Varerne bliver på listen her i Middagsro."]].map(([id, label, text]) => `<button class="sl-op" role="radio" data-action="sl-dest" data-arg="${esc(g.key)}|${id}" aria-checked="${now === id}" ${m.busy ? "disabled" : ""}><i></i><span><b>${esc(label)}</b>${now === id ? `<span class="sl-sm">${esc(text)}</span>` : ""}</span></button>`).join("")}</div></div>`; }).join("")}
+      ${over > 0 ? `<p class="sl-sm">Varerne fra ${esc(this._shopName())} bringer ugen ca. ${kr0(over)} over madbudgettet.</p>` : ""}
+      <button class="sl-btn p w" data-action="sl-dosend" ${m.busy || !n ? "disabled" : ""}>${m.busy ? '<span class="spinner small"></span> Sender …' : n ? `Send ${slVarer(n)}` : "Intet at sende"}</button>`);
+  },
+
+  _slDoSend(m) {
+    const plan = this._plan, groups = this._slGroups(m.arg).map((g) => ({ ...g, to: this._slDest(g.key, g.shop), ids: g.rows.map((r) => r.line.id) })).filter((g) => g.to !== "no");
+    if (!plan || !groups.length || m.busy) return;
+    m.busy = true;
+    this._renderModal();
+    const sent = new Map(), missing = [], label = (g) => this._slDests(g.shop).find(([id]) => id === g.to)?.[1] || "";
+    const told = (to, n) => sent.set(to, (sent.get(to) || 0) + n);
+    this._editPlan(async () => {
+      try {
+        for (const g of groups.filter((x) => x.to === "app")) {
+          await this._ws("middagsro/send", { plan_id: plan.id, part: g.key === "late" ? "late" : "main" });
+          told(label(g), g.ids.length);
+        }
+        for (const g of groups.filter((x) => x.to === "shop")) {
+          const res = await this._ws("middagsro/chains/send", { plan_id: plan.id, dealer_id: g.shop, line_ids: g.ids });
+          if (res.sent) told(label(g), res.sent);
+          missing.push(...res.missing.map((x) => `${x} (${this._slShop(g.shop)})`));
+        }
+        const et = groups.filter((x) => x.to === "et").flatMap((g) => g.ids);
+        if (et.length) {
+          await this._ws("middagsro/etilbud/send", { plan_id: plan.id, line_ids: et });
+          told("eTilbudsavis", et.length);
+        }
+      } finally {
+        m.busy = false;
+        if (this._modal === m) this._modal = null;
+        this._renderModal();
+      }
+    }, () => {
+      const n = [...sent.values()].reduce((a, b) => a + b, 0);
+      return `${n ? `${slVarer(n)} sendt til ${slAnd([...sent.keys()])}.` : ""}${missing.length ? ` Ikke fundet: ${slAnd(missing)} – ${missing.length === 1 ? "den" : "de"} står stadig her.` : ""}`.trim();
+    });
+  },
+
+  _slItemSheet(m) {
+    const i = this._slItems().find((x) => x.key === m.arg);
+    if (!i) return "";
+    const qty = m.qty ?? i.qty, busy = this._busy ? "disabled" : "";
+    const each = i.price ? i.price / i.qty : null;
+    const about = i.line?.cart ? `Ligger i ${i.sent}. Ret også antallet dér.` : i.sent ? `Står i ${i.sent}. Ændringer følger med.` : "";
+    return this._slSheet(i.name, `<div class="sl-big"><span class="sl-im">${V3.pic(i.img, i.g)}</span><div>${i.sub ? `<p>${esc(i.sub)}</p>` : ""}<p class="sl-sum sl-num">${each ? `${i.about ? "ca. " : ""}${kr(each * qty)}` : "Pris kendes ikke"}</p>${about ? `<p class="sl-sm">${esc(about)}</p>` : ""}</div></div>
+      ${i.kind === "et" && i.noTick ? "" : `<div class="sl-step"><button data-action="sl-qty" data-arg="-1" aria-label="Færre" ${qty <= 1 ? "disabled" : ""}>−</button><b class="sl-num">${qty}</b><button data-action="sl-qty" data-arg="1" aria-label="Flere" ${qty >= 99 ? "disabled" : ""}>+</button></div>`}
+      ${i.kind === "chain" ? this._slMoveHtml(i.line) : ""}
+      ${i.kind === "et" && i.noTick ? "" : `<button class="sl-btn d w" data-action="sl-del" data-arg="${esc(i.key)}" ${busy}>Slet varen</button>`}`);
+  },
+
+  // "Køb varen i": the family's shops, for a line of the plan (also in its own popup).
+  _slMoveHtml(line) {
+    const now = line.buy_at || this._storeId();
+    return `<p class="sl-lbl">Køb varen i</p><div class="sl-chips wrap">${this._slOrder([]).filter(Boolean).map((id) => `<button class="sl-chip" data-action="sl-move" data-arg="${esc(line.id)}|${esc(id)}" aria-pressed="${id === now}" ${this._busy ? "disabled" : ""}>${this._slLogo(id)}${esc(this._chainName(id))}</button>`).join("")}</div>`;
+  },
+
+  // Change how many, once the family has stopped pressing.
+  _slSaveQty(m) {
+    const i = this._slItems().find((x) => x.key === m.arg);
+    if (!i || m.qty == null || m.qty === i.qty) return;
+    const qty = m.qty;
+    this._editPlan(() => i.kind === "chain" ? this._ws("middagsro/chains/line", { plan_id: this._plan.id, line_id: i.line.id, packages: qty })
+      : i.kind === "app" ? this._ws("middagsro/list/item", { item_id: i.item.id, amount: qty })
+        : this._ws("middagsro/etilbud/item", { client_id: i.item.client_id, count: qty }));
+  },
+
+  _slClose() {
+    const m = this._modal;
+    if (m?.busy) return;
+    if (m?.kind === "sl-item") { clearTimeout(this._soonTimers?.slqty); this._slSaveQty(m); }
+    this._modal = null;
+    this._renderModal();
+  },
+
+  _slTick(key) {
+    const s = this._sls(), i = this._slItems().find((x) => x.key === key);
+    if (!i || i.noTick) return;
+    const done = !i.done;
+    s.opt.set(key, done);
+    if (this._modal?.kind === "sl-go") this._renderModal(); else this._render();
+    this._editPlan(async () => {
+      try {
+        if (i.kind === "line") await this._ws("middagsro/plan/line", { plan_id: this._plan.id, line_id: i.line.id, bought: done });
+        else if (i.kind === "chain") await this._ws("middagsro/chains/line", { plan_id: this._plan.id, line_id: i.line.id, bought: done });
+        else if (i.kind === "app") await this._ws("middagsro/list/item", { item_id: i.item.id, bought: done });
+        else await this._ws("middagsro/etilbud/tick", { client_id: i.item.client_id, ticked: done });
+      } finally { if (s.opt.get(key) === done) s.opt.delete(key); }
+    });
+  },
+
+  /* ---------------------------------------------------------------- Handl nu */
+  _slGoItems() {
+    const today = localToday();
+    return this._slItems().filter((i) => !i.noTick && (!i.skipped || i.done) && !(i.late && i.late > today));
+  },
+
+  // REMA's receipts are booked by themselves, when the family has asked for it.
+  _slSelfBooked(shop) {
+    return shop === this._storeId() && this._isRema() && !!this._state.receipts && !!this._state.settings.book_receipts;
+  },
+
+  _slGoView(m) {
+    const all = this._slGoItems(), shops = this._slOrder(all).filter((id) => all.some((i) => i.shop === id));
+    if (!shops.includes(m.arg)) m.arg = shops.find((id) => all.some((i) => i.shop === id && !i.done)) ?? shops[0] ?? null;
+    if (m.arg == null) return "";
+    const rows = all.filter((i) => i.shop === m.arg), done = rows.filter((i) => i.done), open = rows.filter((i) => !i.done);
+    const self = this._slSelfBooked(m.arg), book = !!this._state.budget && !self;
+    const row = (i) => `<button class="sl-bl${i.done ? " on" : ""}" data-action="sl-tick" data-arg="${esc(i.key)}" aria-pressed="${i.done}"><span class="sl-bx"><i>${V3.ic("check", 22)}</i></span><span class="sl-im">${V3.pic(i.img, i.g)}</span><span><b>${i.qty > 1 ? `${i.qty} × ` : ""}${esc(i.name)}</b><small>${esc(i.sub || "")}</small></span></button>`;
+    const fin = done.length && (!open.length || m.fin) ? `<div class="sl-card sl-fin"><h2>${open.length ? `${done.length} af ${rows.length} er i kurven` : "Alt er i kurven"}</h2>
+      ${book ? `<p class="sl-mut">Kontér købet, så madbudgettet passer.</p><label>Beløb på bonen<span class="sl-field"><input data-bind="sl-amt" inputmode="decimal" autocomplete="off" value="${esc(m.amount ?? (this._slSum(done) ? this._slSum(done).toFixed(2).replace(".", ",") : ""))}"><span>kr.</span></span></label>`
+        : self ? '<p class="sl-mut">Kvitteringen fra REMA 1000 konteres af sig selv.</p>' : ""}
+      <button class="sl-btn p w" data-action="sl-finish" ${this._busy ? "disabled" : ""}>${book ? "Kontér og ryd" : "Ryd"} ${slVarer(done.length)}</button><button class="sl-btn w" data-action="sl-close">Vent med det</button></div>` : "";
+    const known = SL_DEP.map(([g]) => g);
+    return `<div class="sl sl-go" role="dialog" aria-modal="true" aria-label="Handl nu"><div class="sl-bar"><div class="sl-in"><div class="sl-t">${this._slLogo(m.arg)}<h2>${esc(this._slShop(m.arg))}</h2><b class="sl-num">${done.length} af ${rows.length}</b><button class="sl-cl" data-action="sl-close" aria-label="Luk">×</button></div>
+      <div class="sl-pg"><i style="width:${rows.length ? (done.length / rows.length) * 100 : 0}%"></i></div>${shops.length > 1 ? `<div class="sl-chips">${shops.map((id) => `<button class="sl-chip" data-action="sl-goshop" data-arg="${esc(id)}" aria-pressed="${id === m.arg}">${this._slLogo(id)}${esc(this._slShop(id))} <i>${all.filter((i) => i.shop === id && !i.done).length}</i></button>`).join("")}</div>` : ""}</div></div>
+      <div class="sl-in">${fin}${[...SL_DEP, ["", "Andet"]].map(([g, name]) => { const mine = open.filter((i) => (g ? i.g === g : !known.includes(i.g))); return mine.length ? `<h3>${name}</h3>${mine.map(row).join("")}` : ""; }).join("")}${done.length ? `<h3>I kurven</h3>${done.map(row).join("")}` : ""}
+      ${done.length && open.length && !m.fin ? `<div class="sl-end"><button class="sl-btn" data-action="sl-fin">Færdig i ${esc(this._slShop(m.arg))}</button></div>` : ""}</div></div>`;
+  },
+
+  _slFinish(m) {
+    const shop = m.arg, plan = this._plan;
+    const rows = this._slGoItems().filter((i) => i.shop === shop && i.done);
+    const field = this.shadowRoot.querySelector('[data-bind="sl-amt"]');
+    const amount = field ? this._v3Amount(field.value) : 0;
+    if (!rows.length) return;
+    let booked = "";
+    this._editPlan(async () => {
+      if (amount) booked = (await this._ws("middagsro/purchases/add", { amount, store: shop || "other", date: localToday() }))?.booked || "";
+      await this._ws("middagsro/list/empty", { plan_id: plan?.id || null, bought_only: true, dealer_id: shop });
+    }, () => {
+      const next = this._slGoItems().find((i) => !i.done);
+      if (this._modal === m) { this._modal = next ? { kind: "sl-go", arg: next.shop } : null; this._renderModal(); }
+      this._toastAction = { label: "Fortryd", action: "sl-undo", arg: booked };
+      const left = this._state.budget?.week?.remaining;
+      return amount ? `${V3.krd(amount, amount % 1 ? 2 : 0)} er konteret.${left != null ? ` ${kr0(Math.abs(left))} ${left < 0 ? "over ugens budget" : "tilbage af ugens budget"}.` : ""}` : `${slVarer(rows.length)} er ryddet.`;
+    });
+  },
+
+  // A sheet that is open follows the list when it is read again.
+  _slAfter() {
+    const kind = this._modal?.kind || "";
+    if (!kind.startsWith("sl-")) return;
+    if (kind === "sl-go" && !this._slGoItems().length && !this._busy) this._modal = null;
+    this._renderModal();
+  },
+
+  _slRenderModal(node, m) {
+    const root = this.shadowRoot, box = ".sl-sheet, .sl-go", top = node.querySelector(box)?.scrollTop || 0, same = node.dataset.sl === `${m.kind}${m.arg}`;
+    const at = root.activeElement, typing = at && node.contains(at) && at.matches("input") ? [at.value, at.selectionStart] : null;
+    const chips = node.querySelector(".sl-go .sl-chips")?.scrollLeft || 0;
+    const html = this._slModal(m);
+    if (!html) { this._modal = null; node.innerHTML = ""; delete node.dataset.sl; return; }
+    node.innerHTML = html;
+    const el = node.querySelector(box);
+    if (same) { el.classList.add("still"); el.scrollTop = top; } else el.querySelector(".sl-cl")?.focus({ preventScroll: true });
+    node.dataset.sl = `${m.kind}${m.arg}`;
+    const strip = node.querySelector(".sl-go .sl-chips");
+    if (strip) strip.scrollLeft = chips;
+    const input = typing && node.querySelector("input");
+    if (input) { input.value = typing[0]; input.focus({ preventScroll: true }); input.setSelectionRange(typing[1], typing[1]); }
+    this._v3Pics(node);
+  },
+
+  /* ---------------------------------------------------------------- events */
+  _slClick(action, arg) {
+    const s = this._sls(), m = this._modal, redraw = () => this._render();
+    const open = (kind, value) => { this._toast = null; this._renderToast(); this._modal = { kind, arg: value }; this._renderModal(); };
+    const toggle = (set, key) => { if (!set.delete(key)) set.add(key); redraw(); };
+    const handlers = {
+      "sl-tab": () => { s.tab = arg; redraw(); if (!this._slWide()) this._toTop(); },
+      "sl-shop": () => { s.shop = arg; redraw(); },
+      "sl-fold": () => toggle(s.fold, arg),
+      "sl-show": () => toggle(s.show, arg),
+      "sl-clearq": () => { this._slClearSearch(); this.shadowRoot.querySelector('[data-bind="sl-q"]')?.focus(); },
+      "sl-only": () => { s.only = arg; this._slDrawSearch(); },
+      "sl-add": () => { const r = (s.found || []).find((x) => x.key === arg); if (r) this._slPut(r); },
+      "sl-free": () => this._slFree(arg),
+      "sl-unadd": () => {
+        const [kind, id] = arg.split("|");
+        s.added.clear();
+        this._editPlan(() => this._ws(kind === "line" ? "middagsro/plan/line" : "middagsro/chains/line", { plan_id: this._plan.id, line_id: id, delete: true }), "Varen er taget af listen igen.");
+      },
+      "sl-off": () => { s.off = arg; s.offq = ""; s.offn = 60; if (this._chainOffers[arg]?.error) delete this._chainOffers[arg]; redraw(); },
+      "sl-offmore": () => { s.offn += 120; redraw(); },
+      "sl-offadd": () => {
+        const o = (this._chainOffers[s.off]?.offers || []).find((x) => x.id === arg);
+        if (o) this._slPut({ key: `o${o.id}`, shop: o.dealer_id, name: o.heading, ...(o.dealer_id === this._storeId() ? { own: o } : { chain: o }) });
+      },
+      "sl-tick": () => this._slTick(arg),
+      "sl-item": () => open("sl-item", arg),
+      "sl-send": () => open("sl-send", arg),
+      "sl-clear": () => open("sl-clear", ""),
+      "sl-more": () => open("sl-more", ""),
+      "sl-close": () => this._slClose(),
+      "sl-go": () => {
+        const all = this._slGoItems().filter((i) => !i.done);
+        open("sl-go", s.shop !== "all" && all.some((i) => i.shop === s.shop) ? s.shop : this._slOrder(all).find((id) => all.some((i) => i.shop === id)));
+      },
+      "sl-goshop": () => open("sl-go", arg),
+      "sl-fin": () => { m.fin = true; this._renderModal(); this.shadowRoot.querySelector(".sl-go")?.scrollTo(0, 0); },
+      "sl-finish": () => this._slFinish(m),
+      "sl-dest": () => {
+        const [key, to] = arg.split("|");
+        s.dest[key] = to;
+        this._slKeepDest();
+      },
+      "sl-allet": () => {
+        const groups = this._slGroups(m.arg), all = groups.every((g) => this._slDest(g.key, g.shop) === "et");
+        for (const g of groups) s.dest[g.key] = all ? this._slDests(g.shop).find(([id]) => id !== "et")?.[0] || "et" : "et";
+        this._slKeepDest();
+      },
+      "sl-dosend": () => this._slDoSend(m),
+      "sl-empty": () => {
+        const bought = arg === "bought";
+        this._modal = null;
+        this._renderModal();
+        let res = null;
+        this._editPlan(async () => { res = await this._ws("middagsro/list/empty", { plan_id: this._plan?.id || null, bought_only: bought }); }, () => {
+          if (res.removed) this._toastAction = { label: "Fortryd", action: "sl-undo", arg: "" };
+          return `${bought ? "De købte varer er fjernet." : "Listen er tømt."}${res.errors.length ? ` Men ikke overalt: ${res.errors[0]}` : ""}`;
+        });
+      },
+      "sl-undo": () => {
+        this._toastAction = null;
+        this._editPlan(async () => {
+          if (arg) await this._ws("middagsro/purchases/delete", { purchase_id: arg });
+          await this._ws("middagsro/list/undo");
+        }, "Listen er, som den var.");
+      },
+      "sl-refill": () => this._editPlan(() => this._ws("middagsro/list/refill", { plan_id: this._plan.id }), "Madplanens varer er på listen igen."),
+      "sl-qty": () => {
+        const i = this._slItems().find((x) => x.key === m.arg);
+        m.qty = Math.max(1, Math.min(99, (m.qty ?? i?.qty ?? 1) + Number(arg)));
+        this._renderModal();
+        this._soon("slqty", () => this._slSaveQty(m), 700);
+      },
+      "sl-del": () => {
+        const i = this._slItems().find((x) => x.key === arg);
+        if (!i) return;
+        clearTimeout(this._soonTimers?.slqty);
+        this._modal = null;
+        this._renderModal();
+        this._editPlan(() => i.kind === "chain" ? this._ws("middagsro/chains/line", { plan_id: this._plan.id, line_id: i.line.id, delete: true })
+          : i.kind === "app" ? this._ws("middagsro/list/item", { item_id: i.item.id, delete: true })
+            : this._ws("middagsro/etilbud/item", { client_id: i.item.client_id, delete: true }), `${i.name} er slettet.`);
+      },
+      "sl-move": () => {
+        const [id, shop] = arg.split("|"), main = shop === this._storeId();
+        const line = this._plan?.shopping.find((l) => l.id === id);
+        if (!line || (line.buy_at || this._storeId()) === shop) return;
+        const found = this._compare?.lines?.[id], hit = found?.dealer_id === shop ? found : null;
+        this._modal = null;
+        this._renderModal();
+        this._compare = null;
+        this._editPlan(() => this._ws("middagsro/chains/move", { plan_id: this._plan.id, line_id: id, dealer_id: main ? null : shop, price: hit?.per_package ?? null, heading: hit?.heading ?? null, offer_id: hit?.offer_id ?? null }),
+          `${line.name} købes nu i ${this._slShop(shop)}.${hit ? ` I sparer ${kr(hit.saving)}` : ""}`);
+      },
+      // One of the panel's other actions, from the sheet.
+      "sl-do": () => {
+        const [next, value] = arg.split("|");
+        this._modal = null;
+        this._renderModal();
+        const el = { dataset: { action: next, arg: value } };
+        this._onClick({ target: { closest: (sel) => (sel === "[data-action]" ? el : null) } });
+      },
+    };
+    const fn = handlers[action];
+    if (!fn) return false;
+    fn();
+    return true;
+  },
+
+  _slKeepDest() {
+    try { localStorage.setItem(SL_DEST, JSON.stringify(this._sls().dest)); } catch { /* not kept */ }
+    this._renderModal();
+  },
+
+  _slInput(el, ev) {
+    const s = this._sls(), bind = el.dataset.bind;
+    if (bind === "sl-amt") { if (this._modal) this._modal.amount = el.value; return true; }
+    if (bind === "sl-offq") {
+      s.offq = el.value;
+      s.offn = 60;
+      const box = this.shadowRoot.querySelector("#sl-offs");
+      if (box && ev.type === "input") { box.innerHTML = this._slOfferRows(); this._v3Pics(box); }
+      return true;
+    }
+    if (bind !== "sl-q") return false;
+    if (ev.type !== "input") return true;
+    s.q = el.value;
+    if (s.q.trim().length < 2) { s.found = null; s.only = "all"; s.loading = false; }
+    s.added.clear();
+    this._slDrawSearch();
+    this._soon("slq", () => this._slSearch(), 380);
+    return true;
+  },
+};
+
+Object.assign(V3_METHODS, SL_METHODS);
 Object.assign(Rema1000Panel.prototype, V3_METHODS);
 for (const key of Object.keys(V3_ICONS)) TAB_ICONS[key] = V3_TAB_ICON(key);
 
@@ -10763,32 +10961,6 @@ const V3_STYLE = `
   .v3 .ch-card:hover { border-color: var(--rema-accent); }
   .v3 .ch-card .chain-logo { width: 34px; height: 34px; }
   .v3 .offers-top .ev-out:not(:empty) { margin-top: 12px; }
-  .shopv .card { border-radius: var(--ha-card-border-radius, 20px); padding: 18px; }
-  .shopv .kicker { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--secondary-text-color); }
-  .shopv .shop-card h1, .shopv .card > .row > h2, .shopv .card > .row h2 { margin: 2px 0 0; font-family: var(--display); font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
-  .shopv .shop-card > h2 { margin: 16px 0 4px; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--secondary-text-color); }
-  .shopv .lines .line { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; padding: 7px 6px; border: 0; border-radius: 12px; }
-  .shopv .lines .line.has-send { grid-template-columns: 44px minmax(0, 1fr) auto 32px; }
-  .shopv .limg { width: 44px; height: 44px; border-radius: 10px; background: #fff; border: 1px solid var(--divider-color); display: grid; place-items: center; overflow: hidden; flex: none; }
-  .shopv .limg img, .shopv .limg svg { width: 84%; height: 84%; object-fit: contain; border: 0; background: none; border-radius: 0; }
-  .shopv .line .what b { font-size: 14px; }
-  .shopv .line .what .muted { font-size: 12px; }
-  .shopv .line .cost { font-size: 11.5px; }
-  .shopv .line .cost b { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .shopv ul.rema { display: grid; gap: 2px; }
-  .shopv ul.rema li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: center; padding: 6px 4px; border-radius: 12px; }
-  .shopv ul.rema li.bought { opacity: .45; }
-  .shopv ul.rema li.bought .lname b { text-decoration: line-through; }
-  .shopv .lname b { display: block; font-size: 14px; } .shopv .lname small { color: var(--secondary-text-color); font-size: 12px; }
-  @media (max-width: 700px) {
-    .shopv .lines .line { grid-template-columns: 40px minmax(0, 1fr) auto; }
-    .shopv .lines .line .cost { grid-column: auto; text-align: right; flex-direction: column; gap: 0; }
-    .shopv .lines .line.has-send { grid-template-columns: 40px minmax(0, 1fr) auto 30px; }
-    .shopv .lines .line.has-send .to-rema-line { grid-column: 4; grid-row: auto; }
-    .shopv .limg { width: 40px; height: 40px; }
-  }
-  /* Favoritter */
-  .v3.favv .watch-card { background: radial-gradient(100% 80% at 100% 0%, color-mix(in srgb, var(--g-brod) 14%, transparent), transparent 60%), var(--rema-card); }
   .v3.favv .watch-title { font-size: 22px; }
   .v3.favv .pgrid { margin-top: 14px; }
   .v3 .pcard .vbell { position: absolute; right: 8px; top: 8px; }
@@ -10873,6 +11045,109 @@ const V3_STYLE = `
   .v3 .lookcard b { font-size: 15px; }
   /* The profile menu sits outside the header, so nothing clips it. */
   .prof-host { position: static; }
+  /* ---- Indkøb: one list, every shop */
+  .sl { --ok: color-mix(in srgb, var(--success-color, #2f9e55) 78%, var(--primary-text-color)); --okbg: color-mix(in srgb, var(--success-color, #2f9e55) 16%, transparent); font-size: 15px; line-height: 1.4; color: var(--primary-text-color); }
+  .sl *, .sl *::before { box-sizing: border-box; }
+  .sl button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; min-width: 0; touch-action: manipulation; }
+  .sl button:disabled { opacity: .55; cursor: default; }
+  .sl button:focus-visible, .sl input:focus-visible { outline: 3px solid var(--rema-accent); outline-offset: 2px; }
+  .sl h2, .sl h3, .sl p { margin: 0; }
+  .sl h2 { font-family: var(--display); font-size: 20px; font-weight: 750; letter-spacing: -.02em; line-height: 1.2; }
+  .sl svg.i { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .sl .sl-num { font-variant-numeric: tabular-nums; }
+  .sl-mut { color: var(--secondary-text-color); } .sl-sm { color: var(--secondary-text-color); font-size: 13.5px; }
+  .sl-one, .sl-two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; } .sl-two { -webkit-line-clamp: 2; }
+  .sl .banner { margin: 0 0 12px; }
+  .sl-btn.sl-btn { min-height: 44px; padding: 0 18px; border-radius: 999px; background: var(--rema-solid-card); border: 1px solid var(--divider-color); font-weight: 650; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }
+  .sl-btn.p { background: var(--rema-accent); border-color: transparent; color: var(--rema-on-accent); }
+  .sl-btn.s { min-height: 40px; padding: 0 14px; font-size: 14.5px; flex: none; } .sl-btn.t { background: var(--rema-tint); border-color: transparent; color: var(--rema-accent); }
+  .sl-btn.w { width: 100%; margin-top: 10px; } .sl-btn.d { color: var(--error-color); }
+  .sl-cols { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 0 18px; align-items: start; }
+  .sl-seg { display: flex; gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 999px; background: var(--rema-card); border: 1px solid var(--divider-color); }
+  .sl-seg button { flex: 1; min-height: 44px; border-radius: 999px; font-weight: 650; color: var(--secondary-text-color); display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .sl-seg button[aria-selected="true"] { background: var(--rema-tint); color: var(--rema-accent); }
+  .sl-seg em { font-style: normal; font-size: 13px; padding: 2px 8px; border-radius: 99px; background: var(--okbg); color: var(--ok); }
+  .sl-card { background: var(--rema-card); border: 1px solid var(--divider-color); border-radius: max(16px, var(--ha-card-border-radius, 20px)); box-shadow: var(--ha-card-box-shadow, none); padding: 14px; margin-bottom: 12px; }
+  .sl-card > h2 + .sl-sm { margin: 3px 0 10px; }
+  .sl-add { position: relative; z-index: 2; }
+  .sl-field { display: flex; align-items: center; gap: 8px; border: 2px solid var(--divider-color); border-radius: 16px; padding: 0 6px 0 14px; background: var(--rema-solid-card); }
+  .sl-field:focus-within { border-color: var(--rema-accent); }
+  .sl .sl-field input { flex: 1; min-width: 0; border: 0; background: none; outline: 0; min-height: 48px; margin: 0; padding: 0; font: inherit; font-size: 16.5px; color: inherit; box-shadow: none; -webkit-appearance: none; appearance: none; }
+  .sl-field input::-webkit-search-cancel-button { display: none; }
+  .sl .sl-x { width: 40px; height: 40px; border-radius: 12px; background: var(--secondary-background-color); font-size: 22px; line-height: 1; flex: none; }
+  .sl .sl-x[hidden] { display: none; }
+  .sl-chips { display: flex; gap: 8px; overflow-x: auto; padding: 10px 3px 3px; margin: 0 -3px; scrollbar-width: none; } .sl-chips::-webkit-scrollbar { display: none; }
+  .sl-chips.wrap { flex-wrap: wrap; padding-top: 3px; }
+  .sl .sl-chip { flex: none; min-height: 40px; padding: 0 14px 0 7px; border-radius: 99px; border: 1px solid var(--divider-color); background: var(--rema-solid-card); font-weight: 650; font-size: 14.5px; display: flex; align-items: center; gap: 8px; }
+  .sl .sl-chip.t { padding-left: 14px; } .sl-chip i { font-style: normal; font-weight: 550; opacity: .7; }
+  .sl .sl-chip[aria-pressed="true"] { background: var(--primary-text-color); border-color: transparent; color: var(--primary-background-color); }
+  .sl .chain-logo.tiny { width: 26px; height: 26px; font-size: 11px; box-shadow: 0 0 0 1px var(--divider-color); }
+  .sl-sh .chain-logo.tiny, .sl-t .chain-logo.tiny { width: 40px; height: 40px; font-size: 14px; }
+  .sl-im { width: 38px; height: 38px; display: grid; place-items: center; } .sl-im img, .sl-im svg { width: 100%; height: 100%; object-fit: contain; border-radius: 9px; }
+  .sl-im img { background: #fff; padding: 2px; }
+  .sl-res { max-height: min(62vh, 540px); overflow: auto; margin: 8px -6px -6px; padding: 0 6px 6px; overscroll-behavior: contain; }
+  .sl .sl-rr { display: grid; grid-template-columns: 26px 38px minmax(0, 1fr) auto 40px; gap: 9px; align-items: center; min-height: 58px; width: 100%; padding: 5px 0; text-align: left; border-top: 1px solid var(--divider-color); }
+  .sl-rr b, .sl-of b, .sl-sv b { font-weight: 650; font-size: 15px; line-height: 1.25; } .sl-sv b, .sl-price b { display: block; } .sl-price { text-align: right; }
+  .sl .sl-plus { width: 40px; height: 40px; border-radius: 12px; background: var(--rema-tint); color: var(--rema-accent); display: grid; place-items: center; } .sl .sl-plus.y { background: var(--okbg); color: var(--ok); }
+  .sl-tag { display: inline-block; font-size: 12.5px; font-weight: 650; padding: 1px 8px; border-radius: 99px; background: var(--okbg); color: var(--ok); white-space: nowrap; text-decoration: none; }
+  .sl-tag.g { background: var(--secondary-background-color); color: var(--secondary-text-color); } .sl-tag.w { background: color-mix(in srgb, var(--warning-color, #e08a00) 18%, transparent); color: color-mix(in srgb, var(--warning-color, #e08a00) 65%, var(--primary-text-color)); }
+  .sl-free { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 0 4px; border-top: 1px solid var(--divider-color); } .sl-free > span:first-child { flex-basis: 100%; }
+  .sl-tools { display: flex; align-items: center; gap: 8px; padding: 0 2px 10px; } .sl-tools .sl-chips { flex: 1; min-width: 0; padding: 3px; }
+  .sl-end { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 2px 0 12px; }
+  .sl-sec { padding: 0; overflow: hidden; } .sl-sh { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+  .sl .sl-tg { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 44px; text-align: left; } .sl-sh h2 { font-size: 18px; }
+  .sl-sent { display: flex; align-items: center; gap: 4px; color: var(--ok); font-weight: 650; font-size: 14px; white-space: nowrap; }
+  .sl-check { padding: 0 14px 2px; } .sl-check:empty { display: none; }
+  .sl-li { display: grid; grid-template-columns: 44px 38px minmax(0, 1fr); gap: 8px; align-items: center; padding: 0 14px 0 4px; border-top: 1px solid var(--divider-color); }
+  .sl .sl-bx { width: 44px; min-height: 52px; display: grid; place-items: center; }
+  .sl-bx i { width: 26px; height: 26px; border-radius: 9px; border: 2px solid var(--secondary-text-color); display: grid; place-items: center; color: transparent; }
+  .on > .sl-bx i { background: var(--rema-accent); border-color: var(--rema-accent); color: var(--rema-on-accent); }
+  .sl .sl-mid { min-height: 54px; padding: 7px 0; text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+  .sl-mid b { display: block; font-weight: 650; font-size: 15.5px; line-height: 1.3; overflow-wrap: anywhere; } .sl-mid small { display: flex; flex-wrap: wrap; gap: 1px 10px; font-size: 13.5px; color: var(--secondary-text-color); }
+  .sl-mid small .s { display: inline-flex; align-items: center; gap: 3px; color: var(--ok); } .sl-pr { font-weight: 650; white-space: nowrap; }
+  .sl-li.on b { text-decoration: line-through; font-weight: 550; } .sl-li.on .sl-mid, .sl-li.on .sl-im, .sl-li.out .sl-mid, .sl-li.out .sl-im { opacity: .55; }
+  .sl .sl-more { width: 100%; min-height: 46px; border-top: 1px solid var(--divider-color); font-weight: 650; font-size: 14.5px; color: var(--secondary-text-color); }
+  .sl-empty { text-align: center; padding: 28px 18px; } .sl-empty .sl-art svg { width: 72px; height: 72px; } .sl-empty p { margin: 6px auto 14px; max-width: 42ch; }
+  .sl-sv { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 11px; align-items: center; border-top: 1px solid var(--divider-color); padding: 9px 0; }
+  .sl-of { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto 40px; gap: 10px; align-items: center; min-height: 60px; padding: 4px 0; border-top: 1px solid var(--divider-color); } #sl-offs { margin-top: 10px; }
+  .sl-act { position: fixed; left: 0; right: 0; bottom: calc(18px + var(--rema-safe-bottom, env(safe-area-inset-bottom, 0px))); z-index: 4; padding: 0 12px; pointer-events: none; }
+  .sl-act > div { pointer-events: auto; max-width: 480px; margin: 0 auto; display: flex; gap: 8px; padding: 7px; border-radius: 999px; background: var(--rema-solid-card); border: 1px solid var(--divider-color); box-shadow: 0 14px 34px -12px rgba(8,20,48,.5); }
+  .sl-act .sl-btn { flex: 1 1 auto; min-height: 48px; padding: 0 14px; font-size: 16px; }
+  .sl-sheet { width: min(540px, 100%); max-height: min(88dvh, 820px); overflow: auto; background: var(--rema-solid-card); border-radius: 26px; padding: 20px 18px calc(20px + var(--rema-safe-bottom, env(safe-area-inset-bottom, 0px))); animation: sl-up .22s ease-out; overscroll-behavior: contain; }
+  @keyframes sl-up { from { transform: translateY(36px); opacity: 0; } }
+  .sl-sheet.still, .sl-go.still { animation: none; }
+  .sl-hd { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 8px; } .sl-hd h2 { flex: 1; font-size: 23px; overflow-wrap: anywhere; }
+  .sl .sl-cl { width: 44px; height: 44px; border-radius: 50%; background: var(--secondary-background-color); font-size: 24px; line-height: 1; flex: none; }
+  .sl-ds { border-top: 1px solid var(--divider-color); padding: 13px 0; margin-top: 8px; } .sl-dh { display: flex; align-items: center; gap: 10px; font-weight: 700; margin-bottom: 9px; } .sl-dh .sl-sm { margin-left: auto; font-weight: 500; }
+  .sl .sl-op { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 50px; padding: 8px 13px; margin-top: 8px; text-align: left; border: 2px solid var(--divider-color); border-radius: 15px; }
+  .sl .sl-op[aria-checked="true"] { border-color: var(--rema-accent); background: var(--rema-tint); } .sl-op b { display: block; font-weight: 650; }
+  .sl-op i { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--secondary-text-color); flex: none; } .sl-op[aria-checked="true"] i { border: 6px solid var(--rema-accent); }
+  .sl .sl-mi { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 8px 2px; text-align: left; border-top: 1px solid var(--divider-color); } .sl-hd + .sl-mi { border-top: 0; }
+  .sl-mut + .sl-mi { margin-top: 10px; } .sl-mi b { display: block; font-weight: 650; } .sl-mi .sl-sm { display: block; } .sl-mi svg { color: var(--rema-accent); } .sl-mi.d b, .sl-mi.d svg { color: var(--error-color); }
+  .sl-big { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; align-items: center; margin: 8px 0 16px; } .sl-big .sl-im { width: 72px; height: 72px; } .sl-big .sl-sum { font-weight: 700; font-size: 19px; }
+  .sl-step { display: flex; align-items: center; gap: 14px; } .sl-step b { font-size: 24px; min-width: 34px; text-align: center; } .sl .sl-step button { width: 48px; height: 48px; border-radius: 50%; background: var(--rema-tint); color: var(--rema-accent); font-size: 24px; font-weight: 600; }
+  .sl-lbl { font-weight: 700; margin: 16px 0 6px !important; } .sl-sheet > .sl-btn.d { margin-top: 18px; }
+  .sl-go { position: fixed; inset: 0; z-index: 30; overflow: auto; background: var(--primary-background-color); padding-bottom: calc(90px + var(--rema-safe-bottom, env(safe-area-inset-bottom, 0px))); overscroll-behavior: contain; animation: sl-up .2s ease-out; }
+  .sl-in { max-width: 640px; margin: 0 auto; } .sl-bar { position: sticky; top: 0; z-index: 2; background: var(--rema-solid-card); border-bottom: 1px solid var(--divider-color); padding: calc(10px + var(--rema-safe-top, 0px)) 14px 12px; }
+  .sl-t { display: flex; align-items: center; gap: 12px; } .sl-t h2 { flex: 1; font-size: 22px; }
+  .sl-pg { height: 10px; border-radius: 99px; background: var(--secondary-background-color); overflow: hidden; margin-top: 10px; } .sl-pg i { display: block; height: 100%; border-radius: 99px; background: var(--success-color, #2f9e55); transition: width .3s; }
+  .sl-go h3 { font-size: 15px; font-weight: 700; color: var(--secondary-text-color); padding: 18px 16px 8px; }
+  .sl .sl-bl { display: grid; grid-template-columns: 34px 52px minmax(0, 1fr); gap: 13px; align-items: center; width: 100%; min-height: 74px; padding: 8px 16px; text-align: left; background: var(--rema-solid-card); border-top: 1px solid var(--divider-color); }
+  .sl-bl .sl-bx { width: 34px; min-height: 0; } .sl-bl .sl-bx i { width: 34px; height: 34px; border-radius: 11px; } .sl-bl .sl-im { width: 52px; height: 52px; } .sl-bl b { display: block; font-size: 19px; font-weight: 700; line-height: 1.2; } .sl-bl small { font-size: 15px; color: var(--secondary-text-color); }
+  .sl-bl.on b { text-decoration: line-through; } .sl-bl.on > span:nth-child(n+2) { opacity: .55; }
+  .sl-fin { margin: 16px 14px 0; text-align: center; } .sl-fin label { display: block; text-align: left; font-weight: 650; margin: 14px 0 4px; } .sl-fin .sl-field { margin-top: 6px; padding-right: 14px; } .sl .sl-fin input { font-size: 20px; font-weight: 700; }
+  .sl-go .sl-end { padding-top: 18px; }
+  #content:has(.sl) ~ #toast .toast { width: max-content; max-width: min(520px, calc(100vw - 24px)); display: flex; align-items: center; gap: 14px; } #content:has(.sl) ~ #toast .toast-btn { flex: none; margin: 0; }
+  #content:has(.sl-act) ~ #toast .toast { bottom: calc(96px + var(--rema-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+  @media (max-width: 700px) {
+    .sl-act { bottom: calc(var(--rema-tabbar) + 8px); }
+    #content:has(.sl-act) ~ #toast .toast { bottom: calc(var(--rema-tabbar) + 80px); }
+    main:has(.sl-act) { padding-bottom: calc(150px + var(--rema-tabbar)); }
+    .sl-sheet { border-radius: 26px 26px 0 0; width: 100%; }
+    .sl-tools { margin-right: -2px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .sl-sheet, .sl-go { animation: none; } .sl-pg i { transition: none; } }
+
   .prof-host .prof-menu { position: fixed; top: 64px; right: 12px; z-index: 60; color: var(--primary-text-color); text-shadow: none; }
   .v3 .lookcard .sw i { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 18%, transparent); }
   /* ---- Hurtig: the + button, which becomes a search bar */

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 import json
@@ -41,6 +41,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .amounts import to_base
 from .api import parse_time
 from .chains import SHOPS, ChainError
 from .const import DOMAIN
@@ -62,7 +63,8 @@ STORAGE_KEY = f"{DOMAIN}.etilbud"
 POLL_SECONDS = 300
 FRESH_SECONDS = 30  # opening the page again within this doesn't read the list again
 DEBOUNCE = 2.0
-MAX_NOTE = 120
+NOTE_SEP = " · "
+MAX_NAME = 250
 MAX_COUNT = 99
 _KEY = f"{DOMAIN}_etilbud"
 
@@ -223,6 +225,7 @@ def _item(row: dict[str, Any]) -> dict[str, Any] | None:
         "shop_name": str(business.get("name") or SHOPS.get(str(shop), "")) or None,
         "price": float(price) if isinstance(price, int | float) else None,
         "image": offer.get("image") if isinstance(offer.get("image"), str) else None,
+        "offer": offer or None,
     }
 
 
@@ -255,6 +258,34 @@ def _count(line: dict[str, Any]) -> int:
     return max(1, min(MAX_COUNT, int(line.get("packages") or 1)))
 
 
+def _waiting(plan: dict[str, Any]) -> bool:
+    """Is there still something for the family's own shop that isn't sent?"""
+    return any(
+        not any(line.get(key) for key in ("sent", "skipped", "bought", "buy_at"))
+        for line in plan["shopping"]
+    )
+
+
+def _size(line: dict[str, Any]) -> str | None:
+    """What one of the packages holds ("225 g"), or without a product how much is needed."""
+    product = line.get("product") or line.get("avis_item") or {}
+    if not line.get("buy_at") and product.get("underline"):
+        # REMA writes "225 GR. / REMA 1000".
+        text = str(product["underline"]).split("/")[0].strip().rstrip(".").lower()
+        for written, unit in (("gr", "g"), ("ltr", "l")):
+            text = text.removesuffix(written) + unit if text.endswith(written) else text
+        return text.replace(".", ",") or None
+    if line.get("buy_at") and line.get("chain_price") is not None:
+        return None  # another shop's own item: its heading says what it is
+    if not line.get("amount") or line.get("unit") in (None, "", "pk"):
+        return None
+    need = f"{line['amount']:g} {line['unit']}".replace(".", ",")
+    if _count(line) == 1:
+        return need
+    # Two packages for 800 g: not two of 800 g. Two pieces say so themselves.
+    return f"i alt {need}" if (to_base(1, line["unit"]) or ("",))[0] in ("g", "ml") else None
+
+
 def line_item(
     line: dict[str, Any], dealer_id: str | None, offer: dict[str, Any] | None
 ) -> dict[str, Any]:
@@ -269,18 +300,17 @@ def line_item(
     note = []
     if own and own.casefold() not in name.casefold():
         note.append(own)
-    if line.get("amount") and line.get("unit") and line["unit"] != "pk":
-        note.append(f"{line['amount']:g} {line['unit']}".replace(".", ","))
+    if size := _size(line):
+        note.append(size)
     if line.get("buy_from"):
         day = datetime.fromisoformat(str(line["buy_from"]))
         note.append(f"fra {day.day}/{day.month}")
+    # In the name: the website has a field for a note, but the list doesn't keep it.
     item: dict[str, Any] = {
         "clientId": line["etilbud"]["id"],
-        "name": (name or own)[:200],
+        "name": NOTE_SEP.join([(name or own)[:200], *note])[:MAX_NAME],
         "count": _count(line),
     }
-    if note:
-        item["shortDescription"] = " · ".join(note)[:MAX_NOTE]
     if dealer_id in SHOPS:
         item["businessPublicId"] = dealer_id
     if offer is not None:
@@ -385,7 +415,11 @@ class EtilbudList:
             "list_id": self.data.get("list_id"),
             "list_name": self.data.get("list_name"),
             "lists": self.lists,
-            "items": self.items if self.ready else [],
+            "items": [
+                {key: value for key, value in item.items() if key != "offer"} for item in self.items
+            ]
+            if self.ready
+            else [],
             "error": self.error,
         }
 
@@ -645,10 +679,128 @@ class EtilbudList:
             await planner.store.async_save()
             planner._notify()
 
+    # -------------------------------------------------------------- one item, and emptying
+
+    async def async_put(
+        self, name: str, shop: str | None = None, offer: dict[str, Any] | None = None
+    ) -> None:
+        """Put something on the list that is in no plan (for a shop, or for none)."""
+        name = " ".join(name.split())
+        if not name:
+            raise _invalid("empty_quick_add")
+        line = {"name": name, "etilbud": {"id": str(uuid.uuid4())}, "packages": 1}
+        if offer is not None and not str(offer.get("id") or "").startswith("bilka-"):
+            item = line_item(line, shop, {**offer, "heading": name})
+        else:
+            item = line_item(line, shop, None)
+        async with self._lock:
+            await self._async_guard(self._async_put([item]))
+
+    async def _async_put(self, items: list[dict[str, Any]]) -> None:
+        for item in items:
+            await self._async_add(item)
+        remote = await self._async_read()
+        if any(item["clientId"] not in remote for item in items):
+            raise EtilbudError("Varen kom ikke på listen i eTilbudsavis. Prøv igen.")
+
+    async def async_change(
+        self, client_id: str, *, count: int | None = None, delete: bool = False
+    ) -> None:
+        """Change how many of an item, or take it off the list."""
+        async with self._lock:
+            await self._async_guard(self._async_change(client_id, count, delete))
+
+    async def _async_change(self, client_id: str, count: int | None, delete: bool) -> None:
+        remote = await self._async_read()
+        item = remote.get(client_id)
+        if item is None:
+            raise EtilbudError("Varen er ikke længere på listen i eTilbudsavis.")
+        if delete:
+            await self._async_take([item])
+        elif count is not None and count != item["count"]:
+            count = max(1, min(MAX_COUNT, count))
+            await self._api().async_update(self.data["list_id"], client_id, item["ticked"], count)
+            item["count"] = count
+            await self._async_saved(await self._async_settle(remote))
+
+    async def _async_take(self, items: list[dict[str, Any]]) -> None:
+        """Take items off the list, and let go of the lines they came from."""
+        gone = set()
+        try:
+            for item in items:
+                await self._api().async_remove(self.data["list_id"], item["id"])
+                gone.add(item["client_id"])
+        finally:
+            self.items = [item for item in self.items if item["client_id"] not in gone]
+            changed = {}
+            for planner, _plan, line in list(self._lines()):
+                if line["etilbud"]["id"] in gone:
+                    del line["etilbud"]
+                    changed[planner.entry_id] = planner
+            for client_id in gone:
+                (self.data.get("refs") or {}).pop(client_id, None)
+            await self._async_saved(changed)
+
+    async def async_empty(self, ticked_only: bool, shop: str | None) -> list[dict[str, Any]]:
+        """Take the ticked items, or all, off the list; a shop's only (\"\": in no shop).
+
+        Returns the items, so they can be put back.
+        """
+        taken: list[dict[str, Any]] = []
+
+        async def empty() -> None:
+            await self._async_read()
+            taken.extend(
+                item
+                for item in self.items
+                if (item["ticked"] or not ticked_only)
+                and (shop is None or (item["shop"] or "") == shop)
+            )
+            await self._async_take(list(taken))
+
+        async with self._lock:
+            await self._async_guard(empty())
+        return taken
+
+    async def async_put_back(self, items: list[dict[str, Any]]) -> dict[str, str]:
+        """Put items back that were just taken off. Returns each item's new id."""
+        ids = {item["client_id"]: str(uuid.uuid4()) for item in items}
+
+        async def put_back() -> None:
+            for item in items:
+                new: dict[str, Any] = {
+                    "clientId": ids[item["client_id"]],
+                    "name": item["name"],
+                    "count": item["count"],
+                }
+                if item["shop"]:
+                    new["businessPublicId"] = item["shop"]
+                if (item.get("offer") or {}).get("publicOfferId"):
+                    new["offer"] = item["offer"]
+                await self._async_add(new)
+                if item["ticked"]:
+                    await self._api().async_update(
+                        self.data["list_id"], new["clientId"], True, item["count"]
+                    )
+            await self._async_read()
+
+        async with self._lock:
+            await self._async_guard(put_back())
+        return ids
+
+    def follow(self, plan_id: str, ids: Iterable[str], lines: list[dict[str, Any]]) -> None:
+        """Know again which items came from a plan's lines, after they were put back."""
+        held = {(line.get("etilbud") or {}).get("id") for line in lines}
+        for client_id in ids:
+            if client_id in held:
+                self.data.setdefault("refs", {})[client_id] = plan_id
+
     # -------------------------------------------------------------- send
 
-    async def async_send(self, planner: MealPlanner, plan_id: str) -> dict[str, Any]:
-        """Put everything on a plan's lists that isn't bought or sent yet on the list."""
+    async def async_send(
+        self, planner: MealPlanner, plan_id: str, line_ids: list[str] | None = None
+    ) -> dict[str, Any]:
+        """Put what on a plan's lists isn't bought or sent yet on the list (or some of it)."""
         from .mealplan import waiting_dishes  # noqa: PLC0415
 
         if not self.ready:
@@ -659,18 +811,21 @@ class EtilbudList:
                 raise _invalid("plan_not_found")
             if waiting := waiting_dishes(plan):
                 raise _invalid("new_dishes_waiting", dishes=", ".join(waiting))
-            await self._async_guard(self._async_send(planner, plan))
+            await self._async_guard(self._async_send(planner, plan, line_ids))
             planner._notify()
             return plan
 
-    async def _async_send(self, planner: MealPlanner, plan: dict[str, Any]) -> None:
+    async def _async_send(
+        self, planner: MealPlanner, plan: dict[str, Any], line_ids: list[str] | None = None
+    ) -> None:
         # What an earlier send got there without an answer is found here, not sent again.
         await self._async_sync()
         lines = [
             line
             for line in plan["shopping"]
-            if not any(line.get(key) for key in ("sent", "skipped", "bought"))
+            if not any(line.get(key) for key in ("sent", "skipped", "bought", "cart"))
             and not (line.get("etilbud") or {}).get("on")
+            and (line_ids is None or line.get("id") in line_ids)
         ]
         if not lines:
             raise EtilbudError("Der er ikke flere varer at sende – de er sendt i forvejen.")
@@ -702,7 +857,7 @@ class EtilbudList:
         if basket := [line["id"] for line in there if not line.get("buy_at")]:
             plan["last_sent"] = {"at": dt_util.now().isoformat(), "ids": basket}
         await self._store.async_save(self.data)
-        if failure is None and len(there) == len(lines):
+        if failure is None and len(there) == len(lines) and not _waiting(plan):
             for key in ("send_at", "late_send_at"):
                 plan.pop(key, None)  # nothing left to send by itself
                 planner._cancel_send(plan["id"], key)
@@ -730,8 +885,7 @@ class EtilbudList:
             plain = {key: value for key, value in item.items() if key != "offer"}
             if (price := item["offer"].get("price")) is not None:
                 cost = f"{price:.2f}".removesuffix(".00").replace(".", ",") + " kr."
-                note = [plain.get("shortDescription"), cost]
-                plain["shortDescription"] = " · ".join(n for n in note if n)[:MAX_NOTE]
+                plain["name"] = f"{plain['name']}{NOTE_SEP}{cost}"[:MAX_NAME]
             await client.async_add(list_id, plain)
 
     async def _async_offers(

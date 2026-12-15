@@ -2,6 +2,29 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.1b3] - 2026-12-15
+
+### Added
+- **Ny Indkøb-side: én liste, alle butikker.** Madplanens varer, REMA-appens liste (eller butikkens kurv), de andre butikkers lister og listen i eTilbudsavis står nu samlet, delt op efter butik, i stedet for under hinanden hver for sig.
+  - **Tilføj vare** øverst søger i alle jeres butikker på én gang. Plus lægger varen på listen under den rigtige butik. I kan også bare skrive en vare og vælge butik.
+  - **Send** hver butik for sig eller det hele på én gang, og vælg hvorhen: REMA-appen, BilkaToGo-kurven, eTilbudsavis eller ingen steder. Valget huskes.
+  - **De andre butikkers varer kan sendes.** Bilkas varer kan lægges i jeres BilkaToGo-kurv, når Bilka også er sat op i Middagsro.
+  - **Handl nu:** til brug i butikken, med én butik ad gangen og store rækker sorteret efter afdeling. Til sidst konteres beløbet på bonen.
+  - **Ryd indkøbslisten:** fjern det købte eller tøm det hele, også i REMA-appen og eTilbudsavis. Det kan fortrydes, og madplanens varer kan hentes igen.
+  - **Spar** og **Tilbud** har hver sin fane; på computer står de ved siden af listen.
+- Alt på listen kan krydses af, rettes og slettes i Middagsro, også det, der allerede er sendt.
+
+### Changed
+- *Fjern* på eTilbudsavis-listen under Indkøb er væk. Listen tages ud af Middagsro under Indstillinger › eTilbudsavis.
+
+### Fixed
+- **"Hvad koster kurven andre steder?" sammenlignede ikke de samme varer.** Den tog butikkens første søgeresultat, så laks blev til røget laks og karry til karrypasta. Nu findes varerne efter madplanens egne regler: samme slags, samme mængde, samme fedtprocent og økologisk mod økologisk. Det, en butik ikke har, står for sig og regnes med til prisen hos jer, og usikre varer er markeret.
+- **Hakkede tomater, tomatpuré og passata** blev aldrig fundet hos Nemlig.com.
+- **Mængder forsvandt i eTilbudsavis.** Størrelsen ("Laks · 225 g") står nu i varens navn, for listen gemmer ikke noter.
+
+### Notes
+- Beta.
+
 ## [3.1.1b2] - 2026-12-15
 
 ### Added

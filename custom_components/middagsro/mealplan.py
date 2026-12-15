@@ -3002,6 +3002,7 @@ class MealPlanner(ProductMatcher):
             )
             and not line.get("buy_at")  # bought in another shop
             and not line.get("sent")  # already in the REMA app
+            and not line.get("bought")  # ticked off in Middagsro itself
         ]
         if line_id and not lines:
             raise _invalid("line_not_found")

@@ -77,17 +77,19 @@ Ingredienser og trin i stor skrift. Kryds af undervejs, start en **timer** på h
 
 ### Den billigste indkøbsliste – direkte i REMA-appen
 
-<img src="docs/images/shopping.png" alt="Indkøbsliste med REMA-varer, tilbud, økologi-mærker og priser" width="100%">
+<img src="docs/images/shopping.png" alt="Indkøb: én liste fordelt på butikker, med søgefelt øverst og det, der kan spares, ved siden af" width="100%">
 
+- **Én liste, alle butikker.** Alt, I mangler, står under den butik, det købes i – både det, der venter, og det, der er sendt.
+- **Send** hver butik for sig eller alt på én gang, og vælg hvorhen: REMA-appen, BilkaToGo-kurven, eTilbudsavis eller ingen steder. Valget huskes.
+- **Handl nu** er til brug i butikken: én butik ad gangen, store rækker sorteret efter afdeling, og til sidst konteres beløbet på bonen.
+- **Ryd indkøbslisten** fjerner det købte eller det hele, også dér, hvor det er sendt hen – og kan fortrydes.
 - Til hver ingrediens findes **den billigste REMA-vare**, der opfylder jeres regler. Varer fra tilbudsavisen, økologiske varer og faste ugevarer er mærket.
-- Pris pr. vare, antal pakker og samlet pris mod budgettet. Med et [madbudget](#madbudget-økonomi) spørger panelet først, hvis en liste koster mere, end der er tilbage af ugen.
-- **Send til REMA-listen** lægger det hele på din primære liste i REMA 1000-appen. Varer uden et sikkert match kommer på som tekst. Sendte varer forsvinder fra Middagsro's kurv, så næste gang sendes kun det, der er kommet til siden – intet havner to gange i appen. **Genskab seneste kurv** lægger de sidst sendte varer tilbage, hvis noget gik galt. REMA-logoet ved en vare lægger lige præcis den vare på REMA-listen med det samme.
-- Søg en hvilken som helst REMA-vare frem i kurven – også tilbuddene i REMA's avis, med *partivarer*, der kun sælges i butikkerne.
-- **Søg og tilføj** andre REMA-varer til indkøbslisten – også til listen senere på ugen – eller læg en **direkte på REMA-listen** i appen med *+ REMA-listen*, uden om madplanen. Tryk på en vare for at rette antal, skifte den ud eller slette den.
+- Pris pr. vare, antal pakker og samlet pris. Med et [madbudget](#madbudget-økonomi) står der, når man sender, hvis varerne bringer ugen over.
+- **Send** lægger varerne på jeres primære liste i REMA 1000-appen. Varer uden et sikkert match kommer på som tekst. Sendte varer bliver stående på listen i Middagsro med et mærke, og næste gang sendes kun det, der er kommet til siden – intet havner to gange i appen. **Genskab seneste sending** (*Flere muligheder*) tager de sidst sendte varer tilbage, hvis noget gik galt.
+- Søg en hvilken som helst REMA-vare frem – også tilbuddene i REMA's avis, med *partivarer*, der kun sælges i butikkerne. Tryk på en vare for at rette antal, skifte den ud, købe den i en anden butik eller slette den.
 - **Basisvarer i madplanen** viser de basisvarer (salt, olie, smør …), opskrifterne bruger. Mangler I en, så tryk **Tilføj til indkøb**, og varen findes efter jeres indstillinger.
-- Under listen ses, hvad der står på REMA-listen lige nu, og den kan tømmes, når I har handlet.
 
-<img src="docs/images/rema-list.png" alt="Det, der står på REMA-listen lige nu" width="100%">
+<img src="docs/images/send.png" alt="Vælg, hvor hver butiks varer skal sendes hen, og Handl nu i butikken" width="100%">
 
 ### Dine favoritvarer på tilbud
 
@@ -201,17 +203,15 @@ Over knapperne vælger I første dag, skriver **ønsker til netop denne plan** o
 
 ### Tilbud fra andre butikker
 
-<img src="docs/images/chains.png" alt="Runde logoer for andre kæder på forsiden og varer, der er billigere andre steder, i indkøbslisten" width="100%">
+<img src="docs/images/chains.png" alt="Varer på listen, der er billigere i de andre butikker, og hvad hele kurven koster andre steder" width="100%">
 
 Under **Indstillinger → Andre butikker** kan I vælge andre kæder, I også handler i (Netto, Lidl, føtex, Bilka, 365discount, MENY, SuperBrugsen, Kvickly, Brugsen, SPAR, Løvbjerg, Min Købmand og ABC Lavpris).
 
-- REMA 1000's logo står først: siden viser alle tilbud i REMA's avis.
-
 <img src="docs/images/search.png" alt="Søgning efter mælk i alle butikker: REMA's priser og de andre kæders tilbud, med den billigste pr. liter markeret" width="100%">
 
-- **Søg i alle butikker** under logoerne: en vares pris hos REMA og i de andre butikkers tilbud, pr. kilo, liter eller stk., med den billigste markeret – og sæt den på madplanens indkøbsliste (*+ Indkøb*), **direkte på REMA-listen i appen** (*+ REMA-listen*) eller på den billigere butiks liste.
-- Deres **logoer vises i runde cirkler på forsiden**. Tryk på et for at se kædens madtilbud, søge i dem og lægge et på butikkens liste.
-- I **indkøbslisten** viser et lille logo, når en vare er billigere i en af dem denne uge, og hvor meget I sparer. **Tryk på logoet** for at købe den der: varen flytter til en særskilt liste for butikken under REMA-listen og sendes ikke til REMA-appen. Hver butiksliste kan krydses af, mængder rettes, og varer slettes eller flyttes tilbage til REMA. **Ryd kurven** fjerner det, der er købt, og listen forsvinder, når den er tom.
+- **Søg i alle butikker** øverst under Indkøb: varer hos jeres egen butik og de andre butikkers tilbud, med den billigste pr. kilo, liter eller stk. markeret. Tryk på plus, så kommer varen på listen under den rigtige butik. I kan også bare skrive en vare og vælge butik.
+- **Tilbud** under Indkøb viser hver butiks madtilbud, som kan søges i og sættes på listen. Jeres egen butiks avis står først.
+- **Spar** under Indkøb viser, hvad der er billigere i en af dem denne uge, og hvor meget I sparer. Flyt én vare eller dem alle. En vare kan også flyttes ved at trykke på den og vælge *Køb varen i*.
 - **Madplan på tværs af butikkerne:** slå *Byg madplanen på tilbud fra alle de valgte butikker* til under *Andre butikker*, så får AI'en alle kædernes tilbud og vælger ugens bedste på tværs af dem. Varer fra en anden butik kommer på den butiks egen liste under Indkøb; resten købes hos REMA som før.
 - Under **Favoritter** viser det samme logo, hvilke af dine favoritvarer der er billigere andre steder den uge.
 - Tilbuddene kommer fra kædernes egne tilbudsaviser på Tjek (eTilbudsavis), samme kilde som REMA's avis. En vare tæller kun som billigere, når det er samme slags vare (samme ord, fedtprocent og økologi eller ej), sammenlignet pr. kilo, liter eller stk.
@@ -220,10 +220,10 @@ Under **Indstillinger → Andre butikker** kan I vælge andre kæder, I også ha
 
 Under **Indstillinger → eTilbudsavis** logger I ind med en kode på e-mail og vælger en af jeres lister. Del listen i eTilbudsavis' app med resten af familien – de behøver ikke Home Assistant.
 
-- **Send til eTilbudsavis** under Indkøb lægger alle butikkers varer på listen på én gang, hver under sin butik og tilbud med deres pris.
-- Flueben og antal på de andre butikkers varer følger med **begge veje**. Listen læses hvert 5. minut, og når Indkøb åbnes. Den vises også under Indkøb, hvor alt på den kan krydses af.
+- **Send** under Indkøb lægger varerne på listen, hver under sin butik og tilbud med deres pris. *Alt til eTilbudsavis* sender alle butikker på én gang.
+- Flueben og antal på de andre butikkers varer følger med **begge veje**. Listen læses hvert 5. minut, og når Indkøb åbnes. Det, familien selv har skrevet på den, står også på listen i Middagsro.
 - Slettes eller flyttes en vare i Middagsro, forsvinder den fra listen. Købte varer og det, familien selv har skrevet på, røres ikke.
-- **Fjern** på listen tager den ud af Middagsro igen. Listen i eTilbudsavis bliver, som den er.
+- **Fjern listen** under Indstillinger → eTilbudsavis tager den ud af Middagsro igen. Listen i eTilbudsavis bliver, som den er.
 - eTilbudsavis har ingen officiel adgang til listerne, så forbindelsen kan holde op med at virke.
 
 ### Sundhed
@@ -358,7 +358,7 @@ Vælg **Bilka**. Logger du ind med din Salling Group-konto (den fra BilkaToGo-ap
 
 - **Varehuset i appen:** Middagsro sætter det valgte varehus som aktivt afhentningssted i BilkaToGo-appen, når Home Assistant starter, og før den ændrer i kurven. Har du valgt et andet varehus i appen, bliver det skiftet tilbage. En kurv sat til **hjemlevering** flyttes aldrig til afhentning: så følger priserne jeres adresse. Vil du handle et andet sted, så skift varehus under **⋮ → Omkonfigurér**.
 - **Login:** efter første login gemmer Middagsro BilkaToGo's login-token i stedet for dit kodeord (Nemlig.com: dens login-cookie). Afslutter butikken sessionen, beder Home Assistant om kodeordet igen.
-- **Hvad koster kurven andre steder** (*Indkøb*): med login kommer levering, pakkegebyrer og minimumskøb fra jeres egen kurv, og for Nemlig.com den billigste ledige leveringstid.
+- **Hvad koster kurven andre steder** (*Indkøb → Spar*): samme slags og mængde som på jeres liste, fundet efter de samme regler som madplanens varer – laksefilet mod laksefilet, økologisk mod økologisk. Det, en butik ikke har, står for sig med prisen hos jer. Med login kommer levering, pakkegebyrer og minimumskøb fra jeres egen kurv, og for Nemlig.com den billigste ledige leveringstid.
 - Fundne varer sendes til kurven; ingredienser uden et sikkert match bliver i Middagsro og vises for sig, så du kan vælge en vare og sende resten senere. Kurven kan ikke afkrydses som en indkøbsliste.
 - Overførsler har gemte kvitteringer og tjekkes i kurven, så gentagne tryk og forsøg efter timeout ikke lægger samme vare ind to gange. **Genskab seneste kurv** er et bevidst nyt forsøg og kan lægge varerne ind igen.
 - En Bilka-opsætning uden login kan få login under **⋮ → Omkonfigurér → Bilka**; madplaner og opskrifter beholdes. Forbindelsen er uofficiel og kan kræve tilpasning, hvis Bilka ændrer webshoppen.
