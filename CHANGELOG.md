@@ -2,6 +2,32 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.1] - 2026-12-15
+
+Denne udgave samler betaerne 3.1.1b1–3.1.1b8; detaljerne står under hver beta nedenfor.
+
+### Added
+- **Ny Indkøb-side: én liste, alle butikker.** Madplanens varer, REMA-appens liste (eller butikkens kurv), de andre butikkers varer og listen i eTilbudsavis står samlet, delt op efter butik (3.1.1b3):
+  - **Tilføj vare** søger i alle jeres butikker på én gang.
+  - **Send** hver butik for sig eller det hele på én gang: til REMA-appen, BilkaToGo-kurven eller eTilbudsavis.
+  - **Handl nu** viser én butik ad gangen, sorteret efter afdeling, til brug i butikken.
+  - **Ryd indkøbslisten** fjerner det købte eller tømmer det hele, og det kan fortrydes.
+- **Indkøbslisten i eTilbudsavis, begge veje (forsøg).** Log ind med en kode på e-mail under Indstillinger › eTilbudsavis og vælg en liste. Så kan familien se og krydse af uden Home Assistant. Listen kan tages ud af Middagsro igen (3.1.1b1–b4).
+- **Butikker uden login:** varer fra søgningen kan sættes direkte på indkøbslisten, også uden en madplan (3.1.1b2).
+
+### Changed
+- **Flere muligheder** på Indkøb er kortere og siger, hvad punkterne bruges til. *Del jeres valg* og *Gem som testsag* ligger nederst under Indstillinger (3.1.1b8).
+
+### Fixed
+- **"Hvad koster kurven andre steder?"** sammenligner nu samme slags vare, samme mængde og økologisk mod økologisk. Usikre varer er markeret, og det, en butik ikke har, står for sig (3.1.1b3–b7).
+- **Nemlig.com** fandt ingen varer i søgningen, og hakkede tomater, tomatpuré og passata blev aldrig fundet (3.1.1b2–b3).
+- **REMA 1000 som ekstra butik** kan gemmes, når I handler i en anden butik (3.1.1b1).
+- **Billeder på iPhone og i Safari** bliver i deres felt og skæres ikke af (3.1.1b8).
+
+### Notes
+- eTilbudsavis har ingen officiel adgang til indkøbslisterne. Forbindelsen bruger de samme kald som deres hjemmeside og kan holde op med at virke. Den er slået fra, til I logger ind.
+- Åbn Middagsro på ny efter opdateringen, hvis den gamle Indkøb-side stadig vises.
+
 ## [3.1.1b8] - 2026-12-15
 
 ### Changed
