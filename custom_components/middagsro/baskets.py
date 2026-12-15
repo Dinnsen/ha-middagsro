@@ -30,6 +30,7 @@ from .api import Product, RemaError
 from .bilka import BILKA_ID
 from .const import DOMAIN
 from .matcher import ProductMatcher
+from .matching import _percents, line_kind, name_fit
 from .nemlig import NEMLIG_ID
 from .store_client import store_name, store_of
 from .words import _tokens
@@ -136,10 +137,30 @@ class ShopMatcher(ProductMatcher):
         self, line: dict[str, Any]
     ) -> tuple[Callable[[Product], bool], str, list[str]] | None:
         """The family's rules, and organic for what is bought organic here: like for like."""
-        rule = super()._requirement(line)
-        if rule is None and line.get("organic_here"):
+        here = line.get("organic_here")
+        rule = None if here is False and line_kind(line) != "egg" else super()._requirement(line)
+        if rule is None and here:
             return lambda p: p.is_organic, "en økologisk vare", [f"{line['search']} øko"]
         return rule
+
+    async def async_match_whole_name(self, line: dict[str, Any]) -> None:
+        """Match a line by all it is called: the plan's search leaves "revet" out."""
+        name = line["search"]
+        await self._async_match(line)
+        if line.get("remembered") or line.get("linked"):
+            return
+        try:
+            found = await self._async_search(name, None)
+        except RemaError:
+            return
+        words = [w for w in _tokens(name) if len(w) > 1]
+        whole = [p for p in found if name_fit(words, p.name)[0] == len(words)]
+        if not whole:
+            line["confidence"] = "low"  # its search may find it, as well as this did
+            line["product"] = None
+            return
+        line["confidence"] = "high"
+        await self._async_match_by_name(line, whole)
 
     def _candidates(
         self, line: dict[str, Any], products: list[Product], *args: Any, **kwargs: Any
@@ -148,6 +169,13 @@ class ShopMatcher(ProductMatcher):
         unit = to_base(1, line.get("unit"))
         if unit and unit[0] in ("g", "ml"):
             products = [_by_weight(p, unit[0]) for p in products]
+        if line.get("organic_here") is False and any(not p.is_organic for p in products):
+            # Not organic here: the ordinary one there too, when it has what is asked for.
+            plain = super()._candidates(
+                line, [p for p in products if not p.is_organic], *args, **kwargs
+            )
+            if plain[0] and min(plain[1].get(p.id, 1.0) for p in plain[0]) < 5:
+                return plain
         return super()._candidates(line, products, *args, **kwargs)
 
 
@@ -184,7 +212,10 @@ def _asked(line: dict[str, Any], by: str) -> dict[str, Any] | None:
         name = f"{name} {fat.group(0)}"  # minced beef 8-12% here is not 14-18% there
     asked = {key: copy.copy(value) for key, value in line.items() if key not in _HERE}
     asked.update(
-        name=name, search=search, product_id=None, organic_here=bool(own.get("is_organic"))
+        name=name,
+        search=search,
+        product_id=None,
+        organic_here=bool(own.get("is_organic")) if own.get("id") else None,
     )
     unit = to_base(1, asked.get("unit"))
     size = package_size(own.get("underline"))
@@ -207,10 +238,16 @@ async def async_find(matcher: ShopMatcher, line: dict[str, Any]) -> dict[str, An
         asked = _asked(line, by)
         if asked is None:
             continue
-        await matcher._async_match(asked)
+        if by == "name":
+            await matcher.async_match_whole_name(asked)
+        else:
+            await matcher._async_match(asked)
         rule = str(asked.get("note") or "").startswith("Ingen vare opfylder kravet")
         if not asked.get("product") or (asked["confidence"] == "low" and not rule):
             continue
+        fat = _percents(asked["product"]["name"])
+        if fat and (wanted := _percents(asked["name"])) and not fat & wanted:
+            continue  # 0,4 % cottage cheese is not the 4 % one
         if best is None or _SURE.index(asked["confidence"]) < _SURE.index(best["confidence"]):
             best = asked
         if best["confidence"] == "high":

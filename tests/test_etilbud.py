@@ -332,6 +332,24 @@ async def test_login_runs_out(
     assert lines(lidl)[1]["bought"] is True  # ticked while we were logged out
 
 
+async def test_the_list_is_read_after_a_start(
+    hass: HomeAssistant, lidl: MockConfigEntry, site: Website, freezer: Any
+) -> None:
+    """What is on the list is known soon after Home Assistant has started."""
+    shared = await log_in(hass)
+    site.put({"clientId": "a", "name": "Kaffe", "count": 1})
+    assert await hass.config_entries.async_unload(lidl.entry_id)
+    shared.items, shared._read_at = [], None
+    assert shared.public()["read"] is False
+    assert await hass.config_entries.async_setup(lidl.entry_id)
+    await hass.async_block_till_done()
+    freezer.tick(et.FIRST_SECONDS + 1)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert shared.public()["read"] is True
+    assert [item["name"] for item in shared.public()["items"]] == ["Kaffe"]
+
+
 async def test_the_website_renews_the_login(
     hass: HomeAssistant, lidl: MockConfigEntry, site: Website, hass_storage: dict[str, Any]
 ) -> None:

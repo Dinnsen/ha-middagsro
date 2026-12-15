@@ -251,6 +251,46 @@
     "underline": "500 GR. / REMA 1000",
     "price": 24.95
    }
+  },
+  {
+   "id": "mhytteost",
+   "name": "Hytteost",
+   "amount": 160,
+   "unit": "g",
+   "search": "HYTTEOST 4,0%",
+   "category": "Mejeri",
+   "key": "hytteost",
+   "catalog": null,
+   "must_have": false,
+   "packages": 1,
+   "cost": 10.95,
+   "product": {
+    "id": 1,
+    "name": "HYTTEOST 4,0%",
+    "underline": "200 GR. / MAMMEN, ØKOLOGISK",
+    "price": 10.95,
+    "is_organic": true
+   }
+  },
+  {
+   "id": "mletmælk",
+   "name": "Mælk",
+   "amount": 1200,
+   "unit": "ml",
+   "search": "LETMÆLK 1,5% FEDT",
+   "category": "Mejeri",
+   "key": "letmælk",
+   "catalog": null,
+   "must_have": false,
+   "packages": 2,
+   "cost": 21.9,
+   "product": {
+    "id": 1,
+    "name": "LETMÆLK 1,5% FEDT",
+    "underline": "1 LTR. / REMA 1000",
+    "price": 10.95,
+    "is_organic": false
+   }
   }
  ],
  "searches": {
@@ -790,6 +830,352 @@
     96.19,
     "Kød og fisk",
     "Oksekød hakket, fersk",
+    0
+   ]
+  ],
+  "Revet mozzarella": [
+   [
+    5017478,
+    "Revet ost mozzarella & cheddar",
+    "150 G / TEX MEX / ARLA KAROLINES KØKKEN",
+    29.5,
+    "Mejeri",
+    "Revet Ost",
+    0
+   ],
+   [
+    5024583,
+    "Mozzarella (revet) øko.",
+    "140 G / ØKOLANDET",
+    25.95,
+    "Mejeri",
+    "Revet Ost",
+    1
+   ],
+   [
+    5031388,
+    "Mozzarella (revet) 16%",
+    "150 G / NEMLIG BASIC",
+    21.25,
+    "Mejeri",
+    "Revet Ost",
+    0
+   ],
+   [
+    709002,
+    "Mozzarella ost 15% (revet)",
+    "200 G / ARLA KAROLINES KØKKEN",
+    14.36,
+    "Mejeri",
+    "Revet Ost",
+    0
+   ],
+   [
+    5062136,
+    "Mozzarella tern",
+    "150 G / ARLA KAROLINES KØKKEN",
+    19.95,
+    "Mejeri",
+    "Revet Ost",
+    0
+   ]
+  ],
+  "HYTTEOST 4,0%": [
+   [
+    5068992,
+    "Hytteost 4%",
+    "450 G / MAMMEN",
+    16.95,
+    "Mejeri",
+    "Specialost, frisk (ricotta, mascarpone, hytteost, kvark osv.)",
+    0
+   ],
+   [
+    5022781,
+    "Hytteost 4%",
+    "250 G / LAKTOSEFRI / ARLA LACTOFREE",
+    21.95,
+    "Mejeri",
+    "Specialost, frisk (ricotta, mascarpone, hytteost, kvark osv.)",
+    0
+   ],
+   [
+    5068993,
+    "Hytteost 4% øko.",
+    "200 G / MAMMEN",
+    10.95,
+    "Mejeri",
+    "Specialost, frisk (ricotta, mascarpone, hytteost, kvark osv.)",
+    1
+   ],
+   [
+    707013,
+    "Hytteost naturel 1,5%",
+    "250 G / CHEASY",
+    15.95,
+    "Mejeri",
+    "Specialost, frisk (ricotta, mascarpone, hytteost, kvark osv.)",
+    0
+   ],
+   [
+    5601103,
+    "Klorhexidin 0,2%",
+    "0,25 L / SKINOCARE",
+    41.95,
+    "Pleje",
+    "Håndkøbsmedicin, diverse",
+    0
+   ]
+  ],
+  "Fettuccine spinat pasta": [
+   [
+    5602636,
+    "Fettuccine m. spinat (frisk)",
+    "250 G / PASTELLA",
+    19.95,
+    "Køl",
+    "Frisk Pasta",
+    0
+   ],
+   [
+    5602633,
+    "Fettuccine (frisk)",
+    "250 G / PASTELLA",
+    19.95,
+    "Køl",
+    "Frisk Pasta",
+    0
+   ],
+   [
+    5067648,
+    "Fettuccine m. spinat (frisk)",
+    "500 G / FIRST PRICE",
+    20.32,
+    "Køl",
+    "Frisk Pasta",
+    0
+   ],
+   [
+    5012105,
+    "Hakket spinat øko.",
+    "400 G / PORTIONSKUGLER / FROST / GRØN BALANCE",
+    23.25,
+    "Frost",
+    "Grøntsager, frost",
+    1
+   ],
+   [
+    5602637,
+    "Fettuccine øko. (frisk)",
+    "250 G / M. SPINAT / PASTELLA",
+    21.95,
+    "Køl",
+    "Frisk Pasta",
+    1
+   ],
+   [
+    5070517,
+    "Fettuccine m. æg",
+    "250 G / ZELECTED FOODS",
+    28.81,
+    "Tørvarer",
+    "Pasta, diverse",
+    0
+   ]
+  ],
+  "LETMÆLK 1,5% FEDT": [
+   [
+    701012,
+    "Letmælk 1,5% øko.",
+    "1 L / ARLA ØKO",
+    13.95,
+    "Mejeri",
+    "Letmælk",
+    1
+   ],
+   [
+    5019859,
+    "Letmælk 1,5%",
+    "1 L / DANMÆLK",
+    10.95,
+    "Mejeri",
+    "Letmælk",
+    0
+   ],
+   [
+    5008178,
+    "Letmælk 1,5%",
+    "0,25 L / ARLA SKOLEMÆLK",
+    5.98,
+    "Mejeri",
+    "Letmælk",
+    0
+   ]
+  ]
+ },
+ "bilka": {
+  "laks": [
+   [
+    131115,
+    "Røget laks i skiver",
+    "180 G / FOOD WITH YOU",
+    35.0,
+    "Kød og fisk",
+    "Frisk fisk",
+    0
+   ],
+   [
+    185527,
+    "Koldrøget laks i skiver",
+    "450 G / SALLING XXL",
+    69.0,
+    "Kød og fisk",
+    "Frisk fisk",
+    0
+   ],
+   [
+    202748,
+    "Laksestykke",
+    "600 G / SKAGEN FOOD",
+    99.0,
+    "Kød og fisk",
+    "Frisk fisk",
+    0
+   ],
+   [
+    202720,
+    "Laksestykke",
+    "300 G / SKAGEN FOOD",
+    59.0,
+    "Kød og fisk",
+    "Frisk fisk",
+    0
+   ],
+   [
+    185529,
+    "Varmrøget laks m. peber",
+    "450 G / SALLING XXL",
+    69.0,
+    "Kød og fisk",
+    "Frisk fisk",
+    0
+   ]
+  ],
+  "laksefileter": [
+   [
+    87176,
+    "Indbagt laksefilet m. spinat",
+    "250 G / RAHBEK",
+    29.95,
+    "Frost",
+    "Fisk og skaldyr",
+    0
+   ]
+  ],
+  "pesto": [
+   [
+    85235,
+    "Basilikumspesto",
+    "190 G / SALLING",
+    11.5,
+    "Kolonial",
+    "Konserves og survarer",
+    0
+   ],
+   [
+    104665,
+    "Basilikum pesto",
+    "200 G / SALLING",
+    24.25,
+    "Køl",
+    "Tilbehør og færdigretter",
+    0
+   ],
+   [
+    85920,
+    "Tomatpesto",
+    "190 G / SALLING",
+    11.5,
+    "Kolonial",
+    "Konserves og survarer",
+    0
+   ],
+   [
+    130328,
+    "Basilikumspesto øko",
+    "130 G / SALLING ØKO",
+    16.5,
+    "Kolonial",
+    "Konserves og survarer",
+    1
+   ]
+  ],
+  "grøn pesto": [
+   [
+    85235,
+    "Basilikumspesto",
+    "190 G / SALLING",
+    11.5,
+    "Kolonial",
+    "Konserves og survarer",
+    0
+   ],
+   [
+    115957,
+    "Grøn pesto m. basilikum, persille og Grana Padano",
+    "130 G / SALLING",
+    19.25,
+    "Køl",
+    "Tilbehør og færdigretter",
+    0
+   ]
+  ],
+  "hakket oksekød": [
+   [
+    180520,
+    "Hakket oksekød 8-12% fedt",
+    "0.4 KG / SLAGTEREN",
+    44.95,
+    "Kød og fisk",
+    "Oksekød",
+    0
+   ],
+   [
+    155856,
+    "Hakket oksekød 4-7% fedt",
+    "0.8 KG / SLAGTEREN",
+    99.95,
+    "Kød og fisk",
+    "Oksekød",
+    0
+   ],
+   [
+    144703,
+    "Hakket oksekød 8-12% fedt øko",
+    "0.4 KG / SALLING ØKO",
+    62.95,
+    "Kød og fisk",
+    "Oksekød",
+    1
+   ],
+   [
+    158639,
+    "Hakket okse- og grisekød 8-12% fedt",
+    "0.4 KG / SLAGTEREN",
+    35.95,
+    "Kød og fisk",
+    "Oksekød",
+    0
+   ]
+  ],
+  "hytteost 4,0%": [
+   [
+    145528,
+    "Hytteost naturel 0,4% fedt",
+    "250 G / PROTEIN LAB",
+    10.0,
+    "Non-food",
+    "Non-food",
     0
    ]
   ]

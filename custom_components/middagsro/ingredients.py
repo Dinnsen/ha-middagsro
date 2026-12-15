@@ -327,8 +327,8 @@ _ENTRIES: tuple[Entry, ...] = (
     _e("salvie", HERB),
     _e("estragon", HERB),
     # --- meat
-    _e("hakket oksekød", MEAT, "oksefars", "hakket okse", "oksekød hakket", "hakket oksekød 8-12%", "hakket oksekød 4-7%"),
-    _e("hakket svinekød", MEAT, "svinefars", "grisefars", "hakket gris", "hakket svin", "hakket grisekød", query="hakket grisekød"),
+    _e("hakket oksekød", MEAT, "oksefars", "hakket okse", "oksekød hakket", "hakket oksekød 8-12%", "hakket oksekød 4-7%", not_words=("gris", "svin", "kalv")),
+    _e("hakket svinekød", MEAT, "svinefars", "grisefars", "hakket gris", "hakket svin", "hakket grisekød", query="hakket grisekød", not_words=("okse", "kalv")),
     _e("hakket kalv og flæsk", MEAT, "kalv og flæsk", "hakket kalv & flæsk", "hakket gris og kalv", "hakket kalv"),
     _e("hakket kylling", POULTRY, "kyllingefars", "hakket kyllingekød"),
     _e("hakket kalkun", POULTRY, "kalkunfars"),
@@ -358,7 +358,7 @@ _ENTRIES: tuple[Entry, ...] = (
     _e("kalkun", POULTRY, "kalkunbryst", "kalkunkød", "kalkunfilet", "stegt kalkunkød", "kalkun i tern", not_words=("pålæg", "bacon", "pølse")),
     _e("and", POULTRY, "andebryst", "andelår"),
     # --- fish
-    _e("laks", FISH, "laksefilet", "laksefileter", "laksestykker", "fersk laks", not_words=("røget", "pålæg", "gravad", "rogn", "salat", "indbagt", "kattefoder", "fars", "citron")),
+    _e("laks", FISH, "laksefilet", "laksefileter", "laksestykker", "laksestykke", "fersk laks", not_words=("røget", "pålæg", "gravad", "rogn", "salat", "indbagt", "kattefoder", "fars", "citron")),
     _e("torsk", FISH, "torskefilet", "torskeloin", "torskefileter", not_words=("fars", "rogn", "lever", "foder", "røget", "kattemad")),
     _e("rejer", FISH, "tigerrejer", "kæmperejer", "vannamei rejer", not_words=("salat", "chips", "lage", "kattemad", "oste", "paneret")),
     _e("tun", (FISH, CANNED), "tun på dåse", "dåsetun", "tunfisk", not_words=("salat", "pålæg")),
@@ -448,7 +448,7 @@ _ENTRIES: tuple[Entry, ...] = (
     _e("sennep", SAUCE, "dijonsennep", "grov sennep", "dijon"),
     _e("mayonnaise", SAUCE, "mayo"),
     _e("remoulade", SAUCE),
-    _e("pesto", SAUCE, "grøn pesto", "rød pesto", "basilikumpesto"),
+    _e("pesto", (SAUCE, CANNED), "grøn pesto", "rød pesto", "basilikumpesto"),
     _e("karrypasta", SAUCE, "rød karrypasta", "grøn karrypasta", "gul karrypasta", "curry paste", "karry pasta"),
     _e("pastasauce", SAUCE, "pastasovs", "tomatsauce", "tomatsovs", "dolmio", "pasta sauce"),
     _e("bearnaise", SAUCE, "bearnaisesauce", "bearnaise sauce"),
