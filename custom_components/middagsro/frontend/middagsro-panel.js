@@ -171,6 +171,7 @@ const SETTING_ICONS = {
   budget: TAB_ICONS.budget,
   shop: TAB_ICONS.shopping,
   chains: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5 5.5 4h13L20 9.5M4 9.5h16M4 9.5c0 1.7 1.3 2.5 2.7 2.5S9.3 11.2 9.3 9.5c0 1.7 1.3 2.5 2.7 2.5s2.7-.8 2.7-2.5c0 1.7 1.3 2.5 2.7 2.5S20 11.2 20 9.5M5.5 12v8h13v-8M10 20v-4.5h4V20"/></svg>',
+  etilbud: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10.5L19 8v11.5H5z"/><path d="M8 10.5l1.2 1.2 2-2.2M8 15.5l1.2 1.2 2-2.2M13.5 11h2.5M13.5 16h2.5"/></svg>',
   app: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
   holidays: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><path d="M12 12.3l1.1 2.2 2.4.3-1.8 1.6.5 2.4-2.2-1.2-2.2 1.2.5-2.4-1.8-1.6 2.4-.3z"/></svg>',
 };
@@ -204,6 +205,8 @@ const SETTINGS_SECTIONS = (panel) => {
       summary: f.nutrition_enabled ? `${f.kcal_min}–${f.kcal_max} kcal · ${f.protein_pct}/${f.carb_pct}/${f.fat_pct} %` : "Slået fra" },
     { key: "chains", title: "Andre butikker", form: true,
       summary: (f.chains || []).filter((id) => id !== panel._storeId()).length ? `${f.chains.filter((id) => id !== panel._storeId()).map((id) => panel._chainName(id)).join(", ")}${f.plan_all_chains ? " · madplan på tværs" : " · sammenligning"}` : `Kun ${panel._shopName()}` },
+    { key: "etilbud", title: "eTilbudsavis", form: false,
+      summary: state.etilbud?.expired ? "Log ind igen" : state.etilbud?.ready ? `Forbundet med ${state.etilbud.list_name}` : "Del indkøbslisten med familien" },
     { key: "messages", title: "Beskeder", form: true,
       summary: [f.watch_notify ? "Tilbud" : "", f.budget_notify ? "Madbudget" : "", f.quiet?.on ? `stille ${f.quiet.from}–${f.quiet.to}` : ""].filter(Boolean).join(" · ") || "Ingen beskeder" },
     { key: "look", title: "Udseende", form: false, summary: LOOK_NAMES[panel._look()] },
@@ -437,6 +440,7 @@ class Rema1000Panel extends HTMLElement {
     this._budgetSpan = "month";
     this._spendSpan = "month"; // the REMA-spend overview: "week" / "month" / "year"
     this._rl = { email: "", password: "", label: "" }; // add-an-extra-receipt-login form
+    this._et = { email: "", code: "" }; // the login to eTilbudsavis
     // The Historik page: which sub-tab, and the receipt opened in the detail view.
     this._histSub = "indkob"; // "indkob" (receipts), "plans" (meal plans), "varer" (items)
     this._receiptId = null; // the receipt being opened / shown (null = the list)
@@ -845,6 +849,10 @@ class Rema1000Panel extends HTMLElement {
     if (key === "favorites" && !this._favCache[this._favWeek] && !this._favsLoading) this._loadFavs();
     if (key === "favorites" && !this._watch.items && !this._watch.loading) this._loadWatch();
     if (key === "health") this._loadHealth();
+    if (key === "shopping" && this._state?.etilbud?.ready) {
+      // What the family has ticked off in the shop since; an error is shown on the card.
+      this._ws("middagsro/etilbud/refresh").catch(() => {}).then(() => this._load());
+    }
     this._render();
     this._syncPath();
     this._toTop(); // a page always opens from the top
@@ -1174,6 +1182,32 @@ class Rema1000Panel extends HTMLElement {
       "spend-span": () => {
         this._spendSpan = arg;
         this._render();
+      },
+      "et-code": () =>
+        this._run(async () => {
+          await this._ws("middagsro/etilbud/code", { email: (this._et.email || this._state.etilbud?.email || "").trim() });
+          this._et.code = "";
+        }, "Koden er sendt til jeres e-mail."),
+      "et-login": () =>
+        this._run(async () => {
+          await this._ws("middagsro/etilbud/login", { code: this._et.code });
+          this._et = { email: "", code: "" };
+        }, () => this._state.etilbud?.ready ? `Forbundet med ${this._state.etilbud.list_name}.` : "I er logget ind – vælg en liste."),
+      "et-lists": () => this._run(() => this._ws("middagsro/etilbud/lists")),
+      "et-choose": () =>
+        this._run(() => this._ws("middagsro/etilbud/choose", { list_id: Number(arg) }), () => `Forbundet med ${this._state.etilbud?.list_name}.`),
+      "et-logout": () => {
+        if (!confirm("Afbryd forbindelsen til eTilbudsavis? Listen dér bliver, som den er.")) return;
+        this._run(() => this._ws("middagsro/etilbud/logout"), "Forbindelsen er afbrudt.");
+      },
+      "et-refresh": () => this._run(() => this._ws("middagsro/etilbud/refresh", { force: true }), "Listen er opdateret."),
+      "et-send": () => this._editPlan(
+        () => this._ws("middagsro/etilbud/send", { plan_id: this._plan?.id }),
+        `Varerne er lagt på ${this._state.etilbud?.list_name || "listen"} i eTilbudsavis.`
+      ),
+      "et-tick": () => {
+        const item = (this._state.etilbud?.items || []).find((i) => i.client_id === arg);
+        if (item) this._run(() => this._ws("middagsro/etilbud/tick", { client_id: arg, ticked: !item.ticked }));
       },
       "rl-add": () =>
         this._run(async () => {
@@ -2248,6 +2282,10 @@ class Rema1000Panel extends HTMLElement {
     if (ds.bind === "itemfilter") {
       this._itemFilter = el.value;
       this._soon("itemfilter", () => this._render());
+      return;
+    }
+    if (ds.bind === "et") {
+      this._et[ds.field] = el.value;
       return;
     }
     if (ds.bind === "rl") {
@@ -3463,7 +3501,7 @@ class Rema1000Panel extends HTMLElement {
           .map(
             (l) => `<li class="cline ${l.bought ? "bought" : ""}">
               <button class="box" data-action="chain-tick" data-arg="${esc(l.id)}" aria-label="Købt" aria-pressed="${!!l.bought}">${l.bought ? "✓" : ""}</button>
-              <div class="what"><b>${esc(l.chain_heading || l.product?.name || l.name)}</b>
+              <div class="what"><b>${esc(l.chain_heading || l.product?.name || l.name)}</b>${l.etilbud?.on ? ' <span class="badge">På eTilbudsavis</span>' : ""}
                 <span class="muted small">${l.chain_only ? esc(l.note || "") : l.chain_planned ? `Tilbud i madplanen${l.product?.name && l.product.name !== l.chain_heading ? ` · hos ${this._isRema() ? "REMA" : esc(this._shopName())}: ${esc(l.product.name)}` : ""}` : `I stedet for ${esc(l.product?.name || l.name)} hos ${this._isRema() ? "REMA" : esc(this._shopName())}`}</span></div>
               <span class="cost"><b>${kr(l.cost)}</b></span>
               <span class="ctrl">
@@ -5182,7 +5220,7 @@ class Rema1000Panel extends HTMLElement {
     const changed = this._state?.settings_changed;
     if (!changed || !plan?.created || plan.kind === "freezer") return "";
     if (new Date(changed) <= new Date(plan.created) || plan.end_date < localToday()) return "";
-    return plan.sent_at || (plan.shopping || []).some((line) => line.sent) ? "sent" : "update";
+    return plan.sent_at || (plan.shopping || []).some((line) => line.sent || line.etilbud) ? "sent" : "update";
   }
 
   _updateBanner(plan) {
@@ -5434,6 +5472,11 @@ class Rema1000Panel extends HTMLElement {
           </div>`
         : "";
       const onList = plan.shopping.filter((l) => l.sent && l.on_list).length;
+      // The shared list in eTilbudsavis takes every shop's items. It comes first when the
+      // shop's own list is only kept in Home Assistant.
+      const etLines = this._state.etilbud?.ready ? plan.shopping.filter((l) => !l.sent && !l.skipped && !l.bought && !l.etilbud?.on) : [];
+      const etFirst = !this._isRema() && !this._state?.shop?.bilka_cart;
+      const sentTo = plan.shopping.some((l) => l.sent && l.etilbud) ? "eTilbudsavis" : this._isRema() ? "REMA-appen" : this._state?.shop?.bilka_cart ? this._listName() : "indkøbslisten";
       planHtml = `<div class="card shop-card">
         <div class="row between wrap">
           <div><div class="kicker">${lateLines.length ? "Indkøb på indkøbsdagen" : "Indkøbsliste"} · ${esc(plan.title)}</div><h1>${mainLines.length} ${mainLines.length === 1 ? "vare" : "varer"}</h1>${lateLines.length ? `<p class="muted">plus ${lateLines.length} varer ${esc(dayShort(lateDay))}</p>` : ""}</div>
@@ -5447,7 +5490,7 @@ class Rema1000Panel extends HTMLElement {
           </div>
         </div>
         ${sentCount
-          ? `<div class="banner info sent-banner"><span>✓ ${sentCount} ${sentCount === 1 ? "vare er sendt" : "varer er sendt"} til ${this._isRema() ? "REMA-appen" : this._state?.shop?.bilka_cart ? this._listName() : "indkøbslisten"}${plan.last_sent?.at ? ` ${esc(sentWhen(plan.last_sent.at))}` : ""} – kurven her har kun det, der ikke er sendt endnu.${onList ? ` ${onList} ${onList === 1 ? "fast vare stod" : "faste varer stod"} der allerede og blev ikke sendt igen.` : ""}</span>
+          ? `<div class="banner info sent-banner"><span>✓ ${sentCount} ${sentCount === 1 ? "vare er sendt" : "varer er sendt"} til ${sentTo}${plan.last_sent?.at ? ` ${esc(sentWhen(plan.last_sent.at))}` : ""} – kurven her har kun det, der ikke er sendt endnu.${onList ? ` ${onList} ${onList === 1 ? "fast vare stod" : "faste varer stod"} der allerede og blev ikke sendt igen.` : ""}</span>
               ${plan.last_sent ? `<button class="btn small" data-action="send-restore" ${this._busy ? "disabled" : ""}>Genskab seneste kurv</button>` : ""}</div>`
           : ""}
         ${missingProducts.length ? `<div class="banner warn"><div><b>${missingProducts.length} ${missingProducts.length === 1 ? "vare mangler" : "varer mangler"} et match</b>
@@ -5466,7 +5509,9 @@ class Rema1000Panel extends HTMLElement {
         ${sections}
         ${this._shopSearchHtml("main")}
         <div class="row wrap actions">
-          <button class="btn primary" data-action="send" ${this._busy || !mainLines.length ? "disabled" : ""}>
+          ${etLines.length ? `<button class="btn ${etFirst ? "primary" : ""}" data-action="et-send" ${this._busy ? "disabled" : ""}
+            title="Alle butikkers varer på én gang, hver under sin butik">Send ${etLines.length} ${etLines.length === 1 ? "vare" : "varer"} til eTilbudsavis</button>` : ""}
+          <button class="btn ${etFirst && etLines.length ? "" : "primary"}" data-action="send" ${this._busy || !mainLines.length ? "disabled" : ""}>
             ${mainLines.length ? `Send ${mainLines.length} ${mainLines.length === 1 ? "vare" : "varer"} til ${this._listName()}` : "Alt er sendt ✓"}</button>
         </div>
         <details class="shopping-tools"><summary>Flere muligheder</summary><div class="row wrap">
@@ -5489,7 +5534,7 @@ class Rema1000Panel extends HTMLElement {
           .map((i) => `<li class="${i.bought ? "bought" : ""}"><span class="limg">${V3.art(V3.groupOf(i.name), "")}</span><span class="lname"><b>${esc(V3.clean(i.name))}</b><small>${i.amount} stk.${i.bought ? " · købt" : ""}</small></span></li>`)
           .join("")
       : "<li class='muted'>Listen er tom.</li>";
-    return `${this._chainsCard()}<div class="shopv">${this._olderBanner()}${this._inventoryUsage(plan, null, true)}${planHtml}</div><div class="v3">${this._v3Compare()}</div><div class="shopv">
+    return `${this._chainsCard()}<div class="shopv">${this._olderBanner()}${this._inventoryUsage(plan, null, true)}${planHtml}${this._etListHtml()}</div><div class="v3">${this._v3Compare()}</div><div class="shopv">
       <div class="card">
         <div class="row between wrap">
           <div><div class="kicker">${this._isRema() ? "REMA-appens liste" : "Indkøbslisten"}${rema && this._isRema() ? ` · ${esc(rema.name)}` : ""}</div><h2>${(rema?.items || []).filter((i) => !i.bought).length} på ${this._listName()} lige nu</h2></div>
@@ -5787,6 +5832,77 @@ class Rema1000Panel extends HTMLElement {
         <div class="stat"><span class="muted small">Prognose</span><b class="${forecastDiff > 0 ? "over" : "ok"}">${kr0(m.forecast)}</b><span class="muted small">${forecastDiff > 0 ? `${kr0(forecastDiff)} over` : `${kr0(-forecastDiff)} under`}</span></div>
       </div>
       ${seg}${body}`;
+  }
+
+  // The shared list in eTilbudsavis: log in with a code, pick a list, done.
+  _etSettings(card) {
+    const et = this._state.etilbud || {};
+    const busy = this._busy ? "disabled" : "";
+    const intro = `<h2 class="flush">Indkøbslisten i eTilbudsavis</h2>
+      <p class="muted">Send madplanens varer til jeres liste i eTilbudsavis, og del den dér med resten af familien – også dem uden Home Assistant. Flueben og antal følger med begge veje.</p>`;
+    const note = `<p class="muted small">Forsøg: eTilbudsavis har ingen officiel adgang til listerne, så det kan holde op med at virke.</p>`;
+    if (et.logged_in) {
+      const lists = et.lists || [];
+      const pick = lists
+        .map((l) => `<label class="check"><input type="radio" name="et-list" data-action="et-choose" data-arg="${esc(l.id)}" ${l.id === et.list_id ? "checked" : ""} ${busy}> ${esc(l.name)}</label>`)
+        .join("");
+      return card(`${intro}
+        ${et.error ? `<div class="banner warn">${esc(et.error)}</div>` : ""}
+        ${et.ready ? `<p>✓ Forbundet med <b>${esc(et.list_name)}</b> <span class="muted small">· ${esc(et.email)}</span></p>` : lists.length ? "<h3>Vælg en liste</h3>" : '<p class="muted">I har ingen lister i eTilbudsavis endnu. Opret en i appen, og hent listerne igen.</p>'}
+        ${!et.ready || lists.length > 1 ? `<div class="checks et-lists">${pick}</div>` : ""}
+        <div class="row wrap actions">
+          <button class="btn small" data-action="et-lists" ${busy}>${et.ready ? "Vælg en anden liste" : "Hent listerne igen"}</button>
+          <button class="btn small danger" data-action="et-logout" ${busy}>Afbryd</button>
+        </div>
+        ${note}`);
+    }
+    return card(`${intro}
+      ${et.expired && !et.code_sent ? `<div class="banner warn">Login til eTilbudsavis er udløbet. Få en ny kode, så fortsætter ${esc(et.list_name || "listen")}, hvor den slap.</div>` : ""}
+      ${et.code_sent
+        ? `<p>Skriv koden, der er sendt til <b>${esc(et.email)}</b>.</p>
+          <div class="row wrap rl-form">
+            <input class="grow" type="text" inputmode="numeric" autocomplete="one-time-code" data-bind="et" data-field="code" value="${esc(this._et.code)}" placeholder="Kode" aria-label="Kode">
+            <button class="btn primary" data-action="et-login" ${busy}>Log ind</button>
+            <button class="btn" data-action="et-code" ${busy}>Send en ny kode</button>
+          </div>`
+        : `<div class="row wrap rl-form">
+            <input class="grow" type="email" autocomplete="email" data-bind="et" data-field="email" value="${esc(this._et.email || et.email || "")}" placeholder="E-mail i eTilbudsavis" aria-label="E-mail i eTilbudsavis">
+            <button class="btn primary" data-action="et-code" ${busy}>Send kode</button>
+          </div>`}
+      ${note}`);
+  }
+
+  // What is on the list in eTilbudsavis now, under its shops, to tick off here too.
+  _etListHtml() {
+    const et = this._state.etilbud;
+    if (!et?.ready && !et?.expired) return "";
+    if (et.expired) {
+      return `<div class="card"><div class="row between wrap"><div><div class="kicker">eTilbudsavis</div><h2>Log ind igen</h2></div>
+        <button class="btn small" data-action="settings-open" data-arg="etilbud">Log ind</button></div></div>`;
+    }
+    const shops = new Map();
+    for (const item of et.items) {
+      const key = item.shop || "";
+      if (!shops.has(key)) shops.set(key, []);
+      shops.get(key).push(item);
+    }
+    // Items in no shop last.
+    const groups = [...shops].sort(([a], [b]) => (a === "") - (b === ""));
+    const row = (i) => `<li class="cline ${i.ticked ? "bought" : ""}">
+        <button class="box" data-action="et-tick" data-arg="${esc(i.client_id)}" ${this._busy || !i.client_id ? "disabled" : ""} aria-label="${esc(i.name)} købt" aria-pressed="${i.ticked}">${i.ticked ? "✓" : ""}</button>
+        <div class="what"><b>${i.count > 1 ? `${i.count} × ` : ""}${esc(i.name)}</b>${i.note ? `<span class="muted small">${esc(i.note)}</span>` : ""}</div>
+        <span class="cost">${i.price != null ? `<b>${kr(i.price)}</b>` : ""}</span></li>`;
+    const left = et.items.filter((i) => !i.ticked).length;
+    return `<div class="card et-card">
+      <div class="row between wrap">
+        <div><div class="kicker">eTilbudsavis · ${esc(et.list_name)}</div><h2>${left} ${left === 1 ? "vare" : "varer"} mangler</h2></div>
+        <button class="btn small" data-action="et-refresh" ${this._busy ? "disabled" : ""}>Opdatér</button>
+      </div>
+      ${et.error ? `<div class="banner warn">${esc(et.error)}</div>` : ""}
+      ${groups.length
+        ? groups.map(([id, items]) => `<h3 class="et-shop">${id ? `${this._chainLogo(id, "tiny")} ${esc(items[0].shop_name || this._chainName(id))}` : "Uden butik"}</h3><ul class="clines">${items.map(row).join("")}</ul>`).join("")
+        : '<p class="muted">Listen er tom.</p>'}
+    </div>`;
   }
 
   _receiptLoginsSettings() {
@@ -6427,7 +6543,7 @@ class Rema1000Panel extends HTMLElement {
         ${this._storeId() !== "93f13" ? '<p class="muted small">Bilka sammenlignes på <b>alle varer</b>, ikke kun tilbud – med priserne fra Bilka ToGo (webshoppens priser, tæt på butikkens).</p>' : ""}
         ${this._chains
           ? `<div class="chain-pick">${this._chains
-              .filter((c) => this._isRema() || c.id !== this._storeId())
+              .filter((c) => c.id !== this._storeId())
               .map((c) => `<label class="chain-choice"><input type="checkbox" data-list="chains" value="${esc(c.id)}" ${f.chains.includes(c.id) ? "checked" : ""}>${this._chainLogo(c.id)}<span>${esc(c.name)}</span></label>`)
               .join("")}</div>`
           : '<p class="muted"><span class="spinner small"></span> Henter kæderne …</p>'}
@@ -6608,6 +6724,7 @@ class Rema1000Panel extends HTMLElement {
         <div class="hday-list">${rows}</div>
         `);
       },
+      etilbud: () => this._etSettings(card),
       app: () => card(`        <h2 class="flush">App på hjemmeskærmen</h2>
         <p class="muted">Åbn linket i Safari (eller Chrome), log ind og vælg Del › Føj til hjemmeskærm. Så åbner Middagsro i fuld skærm i dit tema.</p>
         <p><a href="${esc(`${location.origin}/middagsro_app/app.html`)}" target="_blank" rel="noopener">${esc(`${location.origin}/middagsro_app/app.html`)}</a></p>
@@ -6634,7 +6751,7 @@ class Rema1000Panel extends HTMLElement {
       { title: "Opskrifter og sundhed", help: "Opskriftskilder og ønsker til næring.", keys: ["sites", "nutrition", "mealie"] },
       { title: "Opsætning og beskeder", help: "AI, tilbudsbeskeder og adgang på telefonen.", keys: ["ai", "watch", "app"] },
     ];
-    const order = ["shop", "plan", "ai", "budget", "family", "dishes", "rules", "shopping", "nutrition", "chains", "watch", "messages", "look", "holidays", "sites", "mealie", "app"];
+    const order = ["shop", "plan", "ai", "budget", "family", "dishes", "rules", "shopping", "nutrition", "chains", "etilbud", "watch", "messages", "look", "holidays", "sites", "mealie", "app"];
     const keys = [...order.filter((k) => sections.some((sec) => sec.key === k)), ...groups.flatMap((g) => g.keys).filter((k) => !order.includes(k) && sections.some((sec) => sec.key === k))];
     void row;
     return `<div class="v3"><div class="sgrid">${keys.map((key) => { const sec = sections.find((x) => x.key === key); return `<button class="stile" data-action="settings-section" data-arg="${sec.key}"><span class="st-ic">${sec.icon}</span><span><b>${esc(sec.title)}</b><small>${esc(sec.summary)}</small></span></button>`; }).join("")}</div></div>
@@ -6980,6 +7097,7 @@ const STYLE_BASE = `
   .cline .box { grid-area: box; } .cline .what { grid-area: what; } .cline .cost { grid-area: cost; }
   .cline .ctrl { grid-area: ctrl; display: inline-flex; align-items: center; gap: 4px; }
   .cline .what { display: grid; min-width: 0; } .cline .what b { overflow-wrap: anywhere; }
+  .et-shop { display: flex; align-items: center; gap: 8px; margin: 16px 0 4px; }
   .cline.bought .what b { text-decoration: line-through; opacity: .6; }
   .cline .box { width: 28px; height: 28px; border-radius: 8px; border: 2px solid var(--c, var(--rema-accent)); background: none; cursor: pointer;
     color: var(--rema-on-accent); font-weight: 700; }
@@ -7202,7 +7320,7 @@ const STYLE_BASE = `
   .field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--secondary-text-color); margin: 8px 0; }
   .field.inline { flex-direction: row; align-items: center; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 16px; }
-  input[type=text], input[type=number], input[type=date], input[type=search], input[type=url], input:not([type]), select, textarea {
+  input[type=text], input[type=email], input[type=password], input[type=number], input[type=date], input[type=search], input[type=url], input:not([type]), select, textarea {
     font: inherit; font-size: 16px; color: var(--primary-text-color); background: var(--secondary-background-color, transparent);
     border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px 10px; }
   input[type=number] { width: 90px; } textarea { width: 100%; resize: vertical; }

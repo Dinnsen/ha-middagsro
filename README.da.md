@@ -216,6 +216,15 @@ Under **Indstillinger → Andre butikker** kan I vælge andre kæder, I også ha
 - Under **Favoritter** viser det samme logo, hvilke af dine favoritvarer der er billigere andre steder den uge.
 - Tilbuddene kommer fra kædernes egne tilbudsaviser på Tjek (eTilbudsavis), samme kilde som REMA's avis. En vare tæller kun som billigere, når det er samme slags vare (samme ord, fedtprocent og økologi eller ej), sammenlignet pr. kilo, liter eller stk.
 
+### Del listen i eTilbudsavis (forsøg)
+
+Under **Indstillinger → eTilbudsavis** logger I ind med en kode på e-mail og vælger en af jeres lister. Del listen i eTilbudsavis' app med resten af familien – de behøver ikke Home Assistant.
+
+- **Send til eTilbudsavis** under Indkøb lægger alle butikkers varer på listen på én gang, hver under sin butik og tilbud med deres pris.
+- Flueben og antal på de andre butikkers varer følger med **begge veje**. Listen læses hvert 5. minut, og når Indkøb åbnes. Den vises også under Indkøb, hvor alt på den kan krydses af.
+- Slettes eller flyttes en vare i Middagsro, forsvinder den fra listen. Købte varer og det, familien selv har skrevet på, røres ikke.
+- eTilbudsavis har ingen officiel adgang til listerne, så forbindelsen kan holde op med at virke.
+
 ### Sundhed
 
 <img src="docs/images/health.png" alt="Næring pr. aftensmad: kcal, protein, kulhydrat, fedt og kostfibre pr. dag" width="100%">
@@ -384,6 +393,7 @@ Indstillingerne gælder hver gang, en madplan laves, og gemmes pr. REMA 1000-kon
 | **Det skal AI'en huske** | Faste punkter til alle madplaner, fx "altid frisk broccoli til laks". Også på forsiden, skrevet eller dikteret. | – |
 | **Næring** | Mål pr. aftensmad for en voksen: kcal og fordeling af protein, kulhydrat og fedt. | Fra |
 | **Andre butikker** | De kæder, I også handler i – deres tilbud, priser og indkøbslister. | – |
+| **eTilbudsavis** | Send indkøbslisten til en liste, der kan deles med familien. | Fra |
 | **Overvågning og beskeder** | Hvor der gives besked, når noget overvåget kommer på tilbud: telefonen (Companion-appen) eller Home Assistant. Madbudgettets besked ved 80 % kommer samme sted. | Fra |
 | **Mealie** | Brug familiens opskrifter i Mealie, gem opskrifter dér og fyld Mealies madplan. | Fra |
 | **Madbudget** | Det faste beløb til mad pr. måned (0 = slået fra). Med det er en plans budget det, der er tilbage af dens uge, og *Budget* ovenfor bruges ikke. Eventuelt besked ved 80 % af ugen. | Fra |
@@ -516,7 +526,9 @@ Opret gerne et [issue](https://github.com/Dinnsen/ha-middagsro/issues) med diagn
 Loginoplysninger gemmes i Home Assistant og bruges til den valgte butiks logintjeneste.
 Til madplanlægning sendes indstillinger, tilbud, favoritretter, ønsker og tidligere
 retter til den valgte AI-tjeneste. Bruges Spisekammeret, medsendes også råvarenavne
-og mængder. Login og e-mail sendes ikke til AI'en. Menuvalget gemmes lokalt i browseren.
+og mængder. Login og e-mail sendes ikke til AI'en. Forbindes
+eTilbudsavis, gemmes e-mail og login-token i Home Assistant, og de sendte varer
+sendes til eTilbudsavis. Menuvalget gemmes lokalt i browseren.
 
 ## Støt projektet
 

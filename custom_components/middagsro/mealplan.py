@@ -31,7 +31,7 @@ from .amounts import (
 from .api import DANISH_TIME, Catalog, Offer, Product, RemaClient, RemaError, parse_time
 from .bilka import BilkaSearch
 from .budget import plan_budget
-from .chains import CHAINS, ChainError, ChainOffers, runs_on
+from .chains import SHOPS, ChainError, ChainOffers, other_shops, runs_on
 from .const import DOMAIN
 from .dishes import (
     DAY_TEXTS,
@@ -690,7 +690,7 @@ def build_prompt(
         by_chain: dict[str, list[tuple[str, dict[str, Any]]]] = {}
         for key, dealer_id, entry in chain_offers:
             by_chain.setdefault(dealer_id, []).append((key, entry))
-        names = ", ".join(CHAINS.get(d, d) for d in by_chain)
+        names = ", ".join(SHOPS.get(d, d) for d in by_chain)
         out += [
             "",
             f"FAMILIEN HANDLER OGSÅ I {names.upper()}. Byg retterne på disse butikkers tilbud "
@@ -701,7 +701,7 @@ def build_prompt(
         ]
         for dealer_id, entries in by_chain.items():
             out.append(
-                f"TILBUD I {CHAINS.get(dealer_id, dealer_id).upper()} – id | vare | pris | mængde:"
+                f"TILBUD I {SHOPS.get(dealer_id, dealer_id).upper()} – id | vare | pris | mængde:"
             )
             for key, entry in entries:
                 if not dinner_offer(str(entry.get("heading") or ""), entry.get("description"), s):
@@ -1533,7 +1533,9 @@ class MealPlanner(ProductMatcher):
         plan = self.store.get_plan(plan_id)
         if plan is None or plan.get("kind") == "freezer":
             raise _invalid("plan_not_found")
-        if plan.get("sent_at") or any(line.get("sent") for line in plan.get("shopping") or []):
+        if plan.get("sent_at") or any(
+            line.get("sent") or line.get("etilbud") for line in plan.get("shopping") or []
+        ):
             raise _invalid("plan_already_sent")
         if not self.ai_available():
             self._async_create_ai_issue()
@@ -1634,7 +1636,7 @@ class MealPlanner(ProductMatcher):
         At most CHAIN_OFFERS_IN_PROMPT in all, shared between the chains, so the
         instructions stay readable.
         """
-        chosen = [d for d in self.store.settings["chains"] if d in CHAINS]
+        chosen = other_shops(self)
         if not chosen:
             return []
         self._set_status("generating", "Henter de andre butikkers tilbud …")
@@ -1644,7 +1646,7 @@ class MealPlanner(ProductMatcher):
             try:
                 offers = await self.chains.async_offers(dealer_id)
             except ChainError as err:
-                _LOGGER.warning("Could not read %s's offers: %s", CHAINS[dealer_id], err)
+                _LOGGER.warning("Could not read %s's offers: %s", SHOPS[dealer_id], err)
                 continue
             running = [o for o in offers if any(runs_on(o, d) for d in dates)][:per_chain]
             result += [(f"k{len(result) + i}", dealer_id, o) for i, o in enumerate(running)]
@@ -3107,6 +3109,9 @@ class MealPlanner(ProductMatcher):
         """Take lines that were sent, and have left the plan, off the shop's list
         again (the amount sent is taken off; a line bought already is left). The
         lines are no longer sent. Returns how many list lines were changed."""
+        for line in lines:
+            if line.pop("etilbud", None) and not line.get("buy_at"):
+                line.pop("sent", None)  # on the list in eTilbudsavis, which follows by itself
         sent = [
             line
             for line in lines
@@ -3163,6 +3168,7 @@ class MealPlanner(ProductMatcher):
             if line.get("id") in ids:
                 line.pop("sent", None)
                 line.pop("on_list", None)
+                line.pop("etilbud", None)  # taken off the list in eTilbudsavis (etilbud.py)
         await self.store.async_save()
         self._notify()
         return plan

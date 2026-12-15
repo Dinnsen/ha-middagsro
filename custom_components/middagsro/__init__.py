@@ -27,9 +27,10 @@ from .coordinator import (
     RemaRuntimeData,
     RemaShoppingListCoordinator,
 )
+from .etilbud import etilbud_list
 from .favorites import FavoriteOffers
 from .inventory import inventory
-from .mealplan import MealPlanner
+from .mealplan import MealPlanner, signal_plans_updated
 from .migrate import async_migrate
 from .nemlig import NEMLIG_ID, new_session_kwargs
 from .panel import async_register_panel, async_unregister_panel
@@ -250,6 +251,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
     entry.async_on_unload(async_track_time_interval(hass, _flush_held, timedelta(minutes=1)))
     entry.async_on_unload(async_call_later(hass, 120, _check_watch))
     planner.async_restore_sends()
+    # The shared list in eTilbudsavis, if the family has logged in there (etilbud.py).
+    await etilbud_list(hass).async_load()
+    entry.async_on_unload(
+        etilbud_list(hass).async_attach(entry.entry_id, signal_plans_updated(entry.entry_id))
+    )
 
     # The panel first: forwarding the platforms is the last thing that may fail.
     await async_register_panel(hass)
@@ -270,6 +276,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> Non
         ("nemlig_transfers", 1),
     ):
         await Store(hass, version, f"{DOMAIN}.{entry.entry_id}.{name}").async_remove()
+    if not hass.config_entries.async_entries(DOMAIN):
+        await etilbud_list(hass).async_remove()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool:

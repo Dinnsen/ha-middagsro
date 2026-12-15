@@ -13,7 +13,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .chains import CHAINS
+from .chains import SHOPS
 from .const import DOMAIN, SITE_IDS
 from .dishes import DAY_TEXTS, dish_key, fixed_kind, matches_any
 
@@ -372,7 +372,7 @@ def clean_settings(raw: dict[str, Any]) -> dict[str, Any]:
     if settings["uncertain_items"] not in ("review", "send", "skip"):
         settings["uncertain_items"] = "review"
     settings["chains"] = list(
-        dict.fromkeys(c for c in settings["chains"] or [] if isinstance(c, str) and c in CHAINS)
+        dict.fromkeys(c for c in settings["chains"] or [] if isinstance(c, str) and c in SHOPS)
     )
     for key, default in (("protein_pct", 30), ("carb_pct", 45), ("fat_pct", 25)):
         settings[key] = _clamp(settings[key], 0, 100, default)

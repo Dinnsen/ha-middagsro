@@ -2,6 +2,23 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.1b1] - 2026-12-15
+
+### Added
+- **Indkøbslisten i eTilbudsavis (forsøg).** Under **Indstillinger › eTilbudsavis** logger I ind med en kode på e-mail og vælger en liste. Så kan I under Indkøb trykke *Send til eTilbudsavis*, og hele madplanens indkøb kommer på listen på én gang – også til dem i familien, der ikke bruger Home Assistant:
+  - Hver vare står under sin butik, og en tilbudsvare står med sit tilbud og sin pris.
+  - **Begge veje:** flueben og antal på de andre butikkers varer følger med til og fra Middagsro. Hele listen vises under Indkøb og kan krydses af dér – også det, familien selv har skrevet på.
+  - Slettes eller flyttes en vare i Middagsro, forsvinder den fra listen. Det, der er købt, og familiens egne varer røres ikke.
+  - Ingen vare sendes to gange, heller ikke når et svar går tabt. Kun det, der kan læses tilbage fra listen, tæller som sendt.
+
+### Fixed
+- **REMA 1000 som ekstra butik.** Handler I i en anden butik end REMA 1000, kunne fluebenet ved REMA under *Andre butikker* ikke gemmes. Nu gemmes det, og REMA er med i søgning, sammenligning, overvågning, madplan på tværs og egen indkøbsliste.
+- **Andre butikker:** den butik, I handler i, står ikke længere på listen over andre butikker.
+- **Overvågning:** tilbud fra jeres egen butik stod som REMA 1000's, også når I handler i en anden butik.
+
+### Notes
+- Beta. eTilbudsavis har ingen officiel adgang til indkøbslisterne. Forbindelsen bruger de samme kald som deres hjemmeside og kan holde op med at virke. Den er slået fra, til I logger ind. Prøv den gerne på en særskilt liste først.
+
 ## [3.1.0] - 2026-11-30
 
 Denne udgave samler betaerne 3.1.0b1–3.1.0b5; detaljerne står under hver beta nedenfor.
