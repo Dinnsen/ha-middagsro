@@ -74,14 +74,109 @@
     : { id: "rema", name: "REMA 1000", rema: true, rema_only: REMA_ONLY };
   // ?et=1: the list in eTilbudsavis is connected, and Bilka ToGo is set up too.
   if (q.get("et")) {
-    D.state.etilbud = { email: "familie@example.com", logged_in: true, ready: true, expired: false, list_id: 7, list_name: "Familien", lists: [], error: null,
+    D.state.etilbud = { email: "familie@example.com", logged_in: true, ready: true, expired: false, list_id: 7, list_name: "Familien", lists: [], error: null, read: true, read_at: new Date().toISOString(),
       items: [{ id: 1, client_id: "own1", name: "Stearinlys", note: "", count: 1, ticked: false, shop: null, price: null, image: null }] };
     D.state.stores = [{ entry_id: "demo", name: "REMA 1000", dealer_id: "11deC", takes_items: true, cart_name: "" }, { entry_id: "b", name: "Bilka", dealer_id: "93f13", takes_items: true, cart_name: "BilkaToGo", pickup: "Bilka Kolding" }];
   }
   D.state.notices = q.get("notice") ? ["store_choice"] : [];
+  // ?again=1 (with ?et=1): a plan for this week too, and the list still has what an
+  // earlier plan for the same days put on it.
+  const plans = [D.state.latest_plan];
+  const shift = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const about = (p, replaced = false) => ({ plan_id: p.id, start: p.start_date, end: shift(p.start_date, 6), replaced });
+  const onList = (l) => ["listed", "sent", "buy_at", "cart", "bought", "done", "cleared"].some((k) => l[k]);
+  const planOf = (id) => plans.find((p) => p.id === id) || D.state.latest_plan;
+  const lineOf = (id) => plans.flatMap((p) => p.shopping).find((l) => l.id === id);
+  const replaced = { plan_id: "old", start: D.state.latest_plan.start_date, end: shift(D.state.latest_plan.start_date, 6), replaced: true };
+  if (q.get("again")) {
+    const p = JSON.parse(JSON.stringify({ ...D.state.latest_plan, id: "plan-before", title: "Madplan uge 42", week: 42, start_date: shift(D.state.latest_plan.start_date, -7) }));
+    p.shopping = p.shopping.slice(2, 8).map((l) => ({ ...l, id: `b${l.id}` }));
+    plans.push(p);
+    D.state.plans = [...(D.state.plans || []), { id: p.id, title: p.title, week: 42, start_date: p.start_date }, { id: "old", title: "Madplan uge 43", week: 43, start_date: replaced.start }];
+    D.state.latest_plan.shopping.slice(0, 5).forEach((l, i) => D.state.etilbud.items.push({ id: 50 + i, client_id: `o${i}`, name: `${l.name} · 500 g`, note: "", count: 2, ticked: false, shop: "11deC", price: null, image: null,
+      came: { ...replaced, line_id: `o${i}`, name: l.name, category: l.category, product: l.product } }));
+  }
+  const lists = () => ({
+    weeks: plans.map((p) => ({ ...about(p), week: p.week, waiting: p.shopping.filter((l) => !l.skipped && !onList(l)).length })).sort((a, b) => (a.start < b.start ? -1 : 1)),
+    lines: plans.flatMap((p) => p.shopping.filter((l) => onList(l) && !l.done && !l.cleared && !(l.sent && !l.etilbud)).map((l) => ({ ...l, came: about(p) }))),
+  });
+  const snapshot = () => { D.before = JSON.parse(JSON.stringify([plans.map((p) => p.shopping), D.state.rema_list, D.state.etilbud])); };
+  const cameOf = (l) => ({ ...about(plans.find((p) => p.shopping.includes(l))), line_id: l.id, name: l.name, category: l.category, product: l.product, must_have: l.must_have, added: l.added });
+  const toEt = (l) => {
+    l.etilbud = { id: `e-${l.id}-${Math.random()}`, on: true };
+    if (!l.buy_at) l.sent = new Date().toISOString();
+    D.state.etilbud.items.push({ id: 1, client_id: l.etilbud.id, name: l.chain_heading || l.name, note: "", count: l.packages || 1, ticked: false, shop: l.buy_at || (D.state.shop.rema ? "11deC" : D.state.shop.id), price: null, image: null, came: cameOf(l) });
+  };
+  const toApp = (l) => {
+    l.sent = new Date().toISOString();
+    D.state.rema_list?.items.push({ id: 900 + D.state.rema_list.items.length, name: l.product?.name || l.name, amount: l.packages || 1, bought: false, product_id: l.product?.id, underline: l.product?.underline, price: l.cost, came: cameOf(l) });
+  };
+  window.ASKED = [];
   const handlers = {
-    "middagsro/state": () => D.state,
-    "middagsro/plan": () => D.state.latest_plan,
+    "middagsro/state": () => ({ ...D.state, lists: lists() }),
+    "middagsro/plan": (msg) => planOf(msg.plan_id),
+    "middagsro/list/put": (msg) => {
+      const plan = planOf(msg.plan_id), at = new Date().toISOString();
+      plan.last_listed = { at, lines: [] };
+      for (const pick of msg.picks) {
+        const l = plan.shopping.find((x) => x.id === pick.line_id);
+        plan.last_listed.lines.push(JSON.parse(JSON.stringify(l)));
+        l.listed = at;
+        if (!pick.dealer_id) continue;
+        if (pick.packages && pick.packages !== l.packages) Object.assign(l, { home_packages: l.packages, packages: pick.packages });
+        Object.assign(l, { buy_at: pick.dealer_id, chain_price: pick.price ?? null, chain_heading: pick.heading || null, bought: false });
+        if (pick.price != null) l.cost = pick.price * l.packages;
+      }
+      return { count: msg.picks.length };
+    },
+    "middagsro/list/take_back": (msg) => {
+      const plan = planOf(msg.plan_id), back = plan.last_listed.lines;
+      plan.shopping = plan.shopping.map((l) => (!l.sent && back.find((b) => b.id === l.id)) || l);
+      delete plan.last_listed;
+      return { count: back.length };
+    },
+    "middagsro/list/compare": () => {
+      const lines = {};
+      for (const l of plans.flatMap((p) => p.shopping)) if (l.listed && !l.buy_at && !l.sent && D.compare.lines[l.id]) lines[`l${l.id}`] = D.compare.lines[l.id];
+      return { lines, chains: {} };
+    },
+    "middagsro/list/switch": (msg) => {
+      const i = msg.item, home = msg.dealer_id === (D.state.shop.rema ? "11deC" : D.state.shop.id);
+      let l = i.line_id ? lineOf(i.line_id) : null;
+      if (i.client_id) {
+        const item = D.state.etilbud.items.find((x) => x.client_id === i.client_id);
+        l = lineOf(item.came?.line_id);
+        D.state.etilbud.items = D.state.etilbud.items.filter((x) => x !== item);
+        if (!l) D.state.latest_plan.shopping.push((l = { id: `s${Math.random()}`, name: item.name, added: true, packages: item.count, cost: null }));
+      } else if (i.item_id) {
+        const item = D.state.rema_list.items.find((x) => x.id === i.item_id);
+        l = lineOf(item.came?.line_id);
+        D.state.rema_list.items = D.state.rema_list.items.filter((x) => x !== item);
+        if (!l) D.state.latest_plan.shopping.push((l = { id: `s${Math.random()}`, name: item.name, added: true, packages: item.amount, cost: null }));
+      }
+      for (const k of ["sent", "etilbud", "cart", "buy_at", "chain_price", "chain_heading"]) delete l[k];
+      l.listed = new Date().toISOString();
+      if (!home) Object.assign(l, { buy_at: msg.dealer_id, chain_price: msg.price ?? null, chain_heading: msg.heading || null, ...(msg.price != null ? { cost: msg.price * l.packages } : {}) });
+      return true;
+    },
+    "middagsro/list/move": (msg) => {
+      const n = (msg.client_ids || []).length + (msg.item_ids || []).length + (msg.line_ids || []).length;
+      for (const id of msg.client_ids || []) {
+        const item = D.state.etilbud.items.find((x) => x.client_id === id), l = lineOf(item.came?.line_id);
+        D.state.etilbud.items = D.state.etilbud.items.filter((x) => x !== item);
+        if (l) delete l.etilbud;
+        if (l?.buy_at) l.cart = new Date().toISOString();
+        else D.state.rema_list.items.push({ id: 700 + D.state.rema_list.items.length, name: item.name, amount: item.count, bought: false, came: item.came });
+      }
+      for (const id of msg.item_ids || []) {
+        const item = D.state.rema_list.items.find((x) => x.id === id), l = lineOf(item.came?.line_id);
+        D.state.rema_list.items = D.state.rema_list.items.filter((x) => x !== item);
+        if (l) toEt(l);
+        else D.state.etilbud.items.push({ id: 3, client_id: `m${id}`, name: item.name, note: "", count: item.amount, ticked: false, shop: "11deC", price: null, image: null, came: item.came });
+      }
+      for (const id of msg.line_ids || []) { delete lineOf(id).cart; toEt(lineOf(id)); }
+      return { moved: n, missing: [] };
+    },
     "middagsro/budget": () => D.state.budget,
     "middagsro/purchases/add": (msg) => {
       const b = D.state.budget;
@@ -182,13 +277,11 @@
     },
     "middagsro/pantry": () => D.pantry,
     "middagsro/send": (msg) => {
-      const plan = D.state.latest_plan;
-      const lines = plan.shopping.filter((l) => !l.sent && !l.buy_at && !l.bought && !l.skipped && (msg.part === "late") === !!l.buy_from);
-      const at = new Date().toISOString();
-      lines.forEach((l) => (l.sent = at));
+      const plan = planOf(msg.plan_id), at = new Date().toISOString();
+      const lines = plan.shopping.filter((l) => !l.sent && !l.buy_at && !l.bought && (msg.line_ids ? msg.line_ids.includes(l.id) : !l.skipped && (msg.part === "late") === !!l.buy_from));
+      lines.forEach(toApp);
       plan.last_sent = { at, ids: lines.map((l) => l.id) };
       plan.status = "sent";
-      lines.forEach((l, i) => D.state.rema_list?.items.push({ id: 900 + i, name: l.product?.name || l.name, amount: l.packages || 1, bought: false, product_id: l.product?.id, underline: l.product?.underline, price: l.cost }));
       return { plan_id: plan.id, status: "sent" };
     },
     "middagsro/send/restore": () => {
@@ -209,7 +302,7 @@
       const plan = D.state.latest_plan;
       if (msg.name) {
         const line = { id: `x${plan.shopping.length}`, name: msg.name, amount: 1, unit: "pk", search: msg.name, category: "Tilføjet",
-          added: true, buy_from: null, product: null, packages: 1, cost: null, note: null };
+          added: true, buy_from: null, product: null, packages: 1, cost: null, note: null, listed: msg.listed };
         plan.shopping.push(line);
         return line;
       }
@@ -219,7 +312,7 @@
       const late = msg.part === "late" ? plan.shopping.find((l) => l.buy_from)?.buy_from : null;
       const line = {
         id: `x${plan.shopping.length}`, name: product.name, amount: 1, unit: "pk", search: product.name,
-        category: msg.pantry ? "Basisvarer" : "Tilføjet", added: true, pantry: msg.pantry || null, buy_from: late,
+        category: msg.pantry ? "Basisvarer" : "Tilføjet", added: true, listed: msg.listed, pantry: msg.pantry || null, buy_from: late,
         product: { ...product }, packages: 1, cost: product.price, note: null,
       };
       plan.shopping.push(line);
@@ -239,7 +332,7 @@
       return plan;
     },
     "middagsro/plan/line": (msg) => {
-      const plan = D.state.latest_plan;
+      const plan = planOf(msg.plan_id);
       const line = plan.shopping.find((l) => l.id === msg.line_id);
       if (msg.delete) plan.shopping = plan.shopping.filter((l) => l !== line);
       else if (msg.product_id) {
@@ -284,22 +377,26 @@
       return plan;
     },
     "middagsro/chains/line": (msg) => {
-      const plan = D.state.latest_plan;
+      const plan = planOf(msg.plan_id);
       const line = plan.shopping.find((l) => l.id === msg.line_id);
       if (msg.delete) plan.shopping = plan.shopping.filter((l) => l !== line);
       if (msg.bought != null) line.bought = msg.bought;
       if (msg.packages) Object.assign(line, { packages: msg.packages, cost: (line.chain_price || 0) * msg.packages });
       return plan;
     },
-    "middagsro/baskets/compare": () => {
-      const own = { entry_id: "demo", store: "rema", name: "REMA 1000", count: 22, total: 472.5, priced: 22 };
-      const item = (n, name, cost, unsure) => ({ line_id: n, name, product: { id: n, name, underline: "500 G / DEMO", price: cost, image: null }, packages: 1, cost, max_per_order: null, unsure });
-      const shop = (id, store, name, total, missing, missing_cost) => ({ entry_id: id, store, name, basket: true, pickup: "", error: false, failed: 0, missing, missing_cost, total, terms: null,
-        items: Array.from({ length: 22 - missing.length }, (_, i) => item(i, `Vare ${i + 1}`, total / 22, i < 2)) });
-      return { plan_id: "plan-43", own, shops: [shop("b", "93f13", "Bilka", 455.2, ["Naanbrød"], 12), shop("n", "nemlig", "Nemlig.com", 538.4, ["Karry", "Pesto"], 24.5)] };
+    "middagsro/baskets/compare": (msg) => {
+      const lines = msg.plan_id ? planOf(msg.plan_id).shopping.filter((l) => !l.skipped) : plans.flatMap((p) => p.shopping).filter((l) => l.listed && !l.skipped);
+      const sum = (a) => Math.round(a.reduce((t, x) => t + x.cost, 0) * 100) / 100;
+      const own = { entry_id: "demo", store: "rema", name: "REMA 1000", count: lines.length, total: sum(lines.map((l) => ({ cost: l.cost || 0 }))), priced: lines.length };
+      const shop = (id, store, name, factor, skip) => {
+        const items = lines.filter((_, n) => n !== skip && n !== skip + 4).map((l, n) => ({ line_id: l.id, name: l.name, product: { id: n + 1, name: l.name, underline: "500 G / DEMO", price: (l.cost || 10) * factor, image: null }, packages: 1, cost: Math.round((l.cost || 10) * factor * 100) / 100, max_per_order: null, unsure: n === 2 }));
+        const lack = lines.filter((l) => !items.some((x) => x.line_id === l.id));
+        return { entry_id: id, store, name, basket: true, pickup: "", error: false, failed: 0, missing: lack.map((l) => l.name), missing_cost: sum(lack.map((l) => ({ cost: l.cost || 0 }))), total: sum(items), terms: null, items };
+      };
+      return { plan_id: msg.plan_id || null, own, shops: [shop("b", "93f13", "Bilka", 0.96, 3), shop("n", "nemlig", "Nemlig.com", 1.14, 6)] };
     },
     "middagsro/chains/send": (msg) => {
-      D.state.latest_plan.shopping.forEach((l) => msg.line_ids.includes(l.id) && (l.cart = new Date().toISOString()));
+      msg.line_ids.forEach((id) => (lineOf(id).cart = new Date().toISOString()));
       return { store: "Bilka", sent: msg.line_ids.length, missing: [] };
     },
     "middagsro/list/item": (msg) => {
@@ -311,35 +408,27 @@
       return true;
     },
     "middagsro/list/empty": (msg) => {
-      D.before = JSON.parse(JSON.stringify([D.state.latest_plan, D.state.rema_list, D.state.etilbud]));
-      const plan = D.state.latest_plan, main = D.state.shop.rema ? "11deC" : D.state.shop.id;
+      snapshot();
+      const main = D.state.shop.rema ? "11deC" : D.state.shop.id, only = msg.only;
       const mine = (shop) => !msg.dealer_id || shop === msg.dealer_id;
       const off = (bought) => bought || !msg.bought_only;
       let removed = 0;
-      for (const l of plan.shopping) {
-        if (!mine(l.buy_at || main) || l.done || l.cleared || (l.sent && !l.buy_at) || !off(l.bought)) continue;
+      for (const l of plans.flatMap((p) => p.shopping)) {
+        if (only ? !only.line_ids?.includes(l.id) : !mine(l.buy_at || main) || !onList(l) || l.done || l.cleared || (l.sent && !l.buy_at) || !off(l.bought)) continue;
         removed += 1;
         Object.assign(l, l.bought ? { done: true } : { cleared: "list", skipped: true });
       }
-      if (mine(main)) D.state.rema_list.items = D.state.rema_list.items.filter((i) => !off(i.bought) || !++removed);
-      if (D.state.etilbud?.ready) D.state.etilbud.items = D.state.etilbud.items.filter((i) => !(mine(i.shop) && off(i.ticked)) || !++removed);
+      if (mine(main)) D.state.rema_list.items = D.state.rema_list.items.filter((i) => !(only ? only.item_ids?.includes(i.id) : off(i.bought)) || !++removed);
+      if (D.state.etilbud?.ready) D.state.etilbud.items = D.state.etilbud.items.filter((i) => !(only ? only.client_ids?.includes(i.client_id) : mine(i.shop) && off(i.ticked)) || !++removed);
       return { removed, errors: [] };
     },
-    "middagsro/list/undo": () => { [D.state.latest_plan, D.state.rema_list, D.state.etilbud] = D.before; return true; },
-    "middagsro/list/refill": () => {
-      D.state.latest_plan.shopping.forEach((l) => { if (l.cleared) { delete l.cleared; delete l.skipped; } });
+    "middagsro/list/undo": () => { plans.forEach((p, n) => (p.shopping = D.before[0][n])); [, D.state.rema_list, D.state.etilbud] = D.before; return true; },
+    "middagsro/list/refill": (msg) => {
+      planOf(msg.plan_id).shopping.forEach((l) => { if (l.cleared) for (const k of ["cleared", "skipped", "listed"]) delete l[k]; });
       return { count: 1 };
     },
-    "middagsro/etilbud/refresh": () => D.state.etilbud,
-    "middagsro/etilbud/send": (msg) => {
-      const main = D.state.shop.rema ? "11deC" : D.state.shop.id;
-      for (const l of D.state.latest_plan.shopping.filter((x) => msg.line_ids.includes(x.id))) {
-        l.etilbud = { id: `e-${l.id}`, on: true };
-        if (!l.buy_at) l.sent = new Date().toISOString();
-        D.state.etilbud.items.push({ id: 1, client_id: `e-${l.id}`, name: l.chain_heading || l.name, note: "", count: l.packages || 1, ticked: false, shop: l.buy_at || main, price: null, image: null });
-      }
-      return D.state.latest_plan;
-    },
+    "middagsro/etilbud/refresh": () => Object.assign(D.state.etilbud, { read_at: new Date().toISOString() }),
+    "middagsro/etilbud/send": (msg) => { msg.line_ids.forEach((id) => toEt(lineOf(id))); return D.state.latest_plan; },
     "middagsro/etilbud/tick": (msg) => {
       D.state.etilbud.items.find((i) => i.client_id === msg.client_id).ticked = msg.ticked;
       return D.state.etilbud;
@@ -421,6 +510,7 @@
     language: "da",
     states: {},
     callWS: async (msg) => {
+      window.ASKED.push(JSON.parse(JSON.stringify(msg))); // what the panel asked for, for tests
       window.__calls.push(msg.type);
       await wait(5);
       const fn = handlers[msg.type];

@@ -1334,6 +1334,18 @@ def own_shopping(plan: dict[str, Any], day: dict[str, Any]) -> list[dict[str, An
     ]
 
 
+def on_a_list(line: dict[str, Any]) -> bool:
+    """Has a line left the plan's own basket, for a shop's list (shoplist.py)?"""
+    return any(
+        line.get(key) for key in ("listed", "sent", "buy_at", "cart", "bought", "done", "cleared")
+    )
+
+
+def waits_in_basket(plan: dict[str, Any]) -> bool:
+    """Is there something in the plan's basket that is on no shop's list yet?"""
+    return any(not line.get("skipped") and not on_a_list(line) for line in plan["shopping"])
+
+
 def list_entry(line: dict[str, Any]) -> dict[str, Any]:
     """A shopping line as it goes on the shop's list: a product, or a name."""
     if line.get("product"):
@@ -2966,11 +2978,13 @@ class MealPlanner(ProductMatcher):
         part: str = "main",
         line_id: str | None = None,
         strict: bool = True,
+        line_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """Put a plan's shopping list on the primary REMA list.
 
         part: "main" (bought on the shopping day), "late" (the items for later
         in the week, e.g. thursday offers) or "all". line_id: just that line.
+        line_ids: just those (what is on the shop's list, shoplist.py).
         strict: with the setting "review", refuse while uncertain lines wait
         to be looked at (a send nobody is watching goes without them instead).
 
@@ -2978,10 +2992,15 @@ class MealPlanner(ProductMatcher):
         the REMA list, so if REMA fails halfway, the next send only sends the rest.
         """
         async with self._send_lock:
-            return await self._async_send(plan_id, part, line_id, strict)
+            return await self._async_send(plan_id, part, line_id, strict, line_ids)
 
     async def _async_send(
-        self, plan_id: str | None, part: str, line_id: str | None = None, strict: bool = True
+        self,
+        plan_id: str | None,
+        part: str,
+        line_id: str | None = None,
+        strict: bool = True,
+        line_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         plan = self.store.get_plan(plan_id) if plan_id else self.store.latest_plan
         if plan is None:
@@ -2998,6 +3017,8 @@ class MealPlanner(ProductMatcher):
             if (
                 line.get("id") == line_id
                 if line_id
+                else line.get("id") in line_ids
+                if line_ids is not None
                 else part == "all" or bool(line.get("buy_from")) == (part == "late")
             )
             and not line.get("buy_at")  # bought in another shop
@@ -3007,7 +3028,7 @@ class MealPlanner(ProductMatcher):
         if line_id and not lines:
             raise _invalid("line_not_found")
         lines = [line for line in lines if not line.get("skipped") or line_id]
-        if not line_id:
+        if not line_id and line_ids is None:
             # The lines the family should look at first: by their setting, the
             # send waits for that, or goes without them.
             unsure = [line for line in lines if needs_review(line)]
@@ -3088,8 +3109,8 @@ class MealPlanner(ProductMatcher):
             for line in lines:
                 line["sent"] = stamp
             plan["last_sent"] = {"at": stamp, "ids": [line["id"] for line in lines]}
-        if line_id:
-            # One item now: the rest of the list is sent as before.
+        if line_id or (line_ids is not None and waits_in_basket(plan)):
+            # Some of it now: the rest of the list is sent as before.
             await self.store.async_save()
             self._notify()
             return plan
@@ -3170,6 +3191,7 @@ class MealPlanner(ProductMatcher):
                 line.pop("sent", None)
                 line.pop("on_list", None)
                 line.pop("etilbud", None)  # taken off the list in eTilbudsavis (etilbud.py)
+                line["listed"] = line.get("listed") or dt_util.now().isoformat()
         await self.store.async_save()
         self._notify()
         return plan

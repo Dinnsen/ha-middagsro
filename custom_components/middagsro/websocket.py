@@ -88,11 +88,19 @@ from .record import async_record_plan
 from .rema_recipes import TAGS as REMA_TAGS
 from .schema import vol
 from .shoplist import (
+    async_buy_in,
+    async_cheaper_on_lists,
     async_empty,
+    async_list,
+    async_move,
     async_refill,
     async_to_shop,
     async_undo_empty,
+    async_unlist_last,
     dealer_of,
+    list_lines,
+    list_origins,
+    lists,
     takes_items,
 )
 from .sites import SITES, site_of
@@ -189,6 +197,7 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
     offers = data.offers.data
     shop = store_of(entry.data)
     shopping = data.shopping_list.data
+    came = list_origins(data.planner, shopping.items) if shopping else {}
 
     latest = store.latest_plan
     today = dt_util.now().date()
@@ -274,6 +283,7 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
             "current": _catalog(offers.current) if offers else None,
             "upcoming": _catalog(offers.upcoming) if offers else None,
         },
+        "lists": lists(data.planner),
         "rema_list": {
             "name": shopping.name,
             "items": [
@@ -285,6 +295,7 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
                     "product_id": i.product_id,
                     "underline": i.underline,
                     "price": i.total_price,
+                    "came": came.get(i.id),
                 }
                 for i in shopping.items
             ],
@@ -844,6 +855,7 @@ async def ws_plan_update(
         vol.Optional("plan_id"): vol.Any(str, None),
         vol.Optional("part", default="main"): vol.In(["main", "late", "all"]),
         vol.Optional("line_id"): vol.Any(str, None),
+        vol.Optional("line_ids"): [str],
     }
 )
 @websocket_api.async_response
@@ -853,7 +865,7 @@ async def ws_send(
 ) -> None:
     """Send a plan's shopping list (or one line of it) to the REMA list."""
     plan = await _entry(hass, msg).runtime_data.planner.async_send(
-        msg.get("plan_id"), msg["part"], msg.get("line_id")
+        msg.get("plan_id"), msg["part"], msg.get("line_id"), line_ids=msg.get("line_ids")
     )
     connection.send_result(msg["id"], {"plan_id": plan["id"], "status": plan["status"]})
 
@@ -1181,6 +1193,11 @@ async def ws_list_item(
         vol.Optional("plan_id"): vol.Any(None, str),
         vol.Optional("bought_only", default=False): bool,
         vol.Optional("dealer_id"): vol.Any(None, str),
+        vol.Optional("only"): {
+            vol.Optional("client_ids"): [str],
+            vol.Optional("item_ids"): [int],
+            vol.Optional("line_ids"): [str],
+        },
     }
 )
 @websocket_api.async_response
@@ -1193,9 +1210,121 @@ async def ws_list_empty(
     result = await async_empty(
         hass,
         _entry(hass, msg),
-        msg.get("plan_id"),
         bought_only=msg["bought_only"],
         shop=msg.get("dealer_id"),
+        only=msg.get("only"),
+    )
+    connection.send_result(msg["id"], result)
+
+
+_OFFER: dict[str | vol.Marker, Any] = {
+    vol.Optional("price"): vol.Any(None, vol.Coerce(float)),
+    vol.Optional("heading"): vol.Any(None, str),
+    vol.Optional("offer_id"): vol.Any(None, str),
+    vol.Optional("packages"): vol.Any(None, vol.All(int, vol.Range(min=1, max=99))),
+}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/list/put",
+        ENTRY: str,
+        vol.Required("plan_id"): str,
+        vol.Required("picks"): vol.All(
+            [
+                {
+                    vol.Required("line_id"): str,
+                    vol.Optional("dealer_id"): vol.Any(None, str),
+                    **_OFFER,
+                }
+            ],
+            vol.Length(min=1, max=300),
+        ),
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_list_put(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Put items from a plan's basket on the shops' lists."""
+    result = await async_list(_entry(hass, msg), msg["plan_id"], msg["picks"])
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "middagsro/list/take_back", ENTRY: str, vol.Required("plan_id"): str}
+)
+@websocket_api.async_response
+@_wrap
+async def ws_list_take_back(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Take what was put on the lists last back to the plan's basket."""
+    count = await async_unlist_last(_entry(hass, msg), msg["plan_id"])
+    connection.send_result(msg["id"], {"count": count})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/list/switch",
+        ENTRY: str,
+        vol.Required("item"): {
+            vol.Optional("plan_id"): str,
+            vol.Optional("line_id"): str,
+            vol.Optional("client_id"): str,
+            vol.Optional("item_id"): int,
+        },
+        vol.Required("dealer_id"): vol.Any(None, str),
+        **_OFFER,
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_list_switch(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Buy an item on a list in another shop."""
+    offer = {str(key): msg.get(str(key)) for key in _OFFER}
+    await async_buy_in(hass, _entry(hass, msg), msg["item"], msg["dealer_id"], offer)
+    connection.send_result(msg["id"], True)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "middagsro/list/compare", ENTRY: str})
+@websocket_api.async_response
+@_wrap
+async def ws_list_compare(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Which items on the lists are cheaper in another shop."""
+    connection.send_result(msg["id"], await async_cheaper_on_lists(hass, _entry(hass, msg)))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/list/move",
+        ENTRY: str,
+        vol.Required("dealer_id"): str,
+        vol.Required("to"): vol.In(["etilbud", "shop"]),
+        vol.Optional("client_ids", default=list): [str],
+        vol.Optional("item_ids", default=list): [int],
+        vol.Optional("line_ids", default=list): [str],
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_list_move(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Move a shop's items between its own list (or basket) and the one in eTilbudsavis."""
+    result = await async_move(
+        hass,
+        _entry(hass, msg),
+        msg["dealer_id"],
+        shared=msg["to"] == "etilbud",
+        client_ids=msg["client_ids"],
+        item_ids=msg["item_ids"],
+        line_ids=msg["line_ids"],
     )
     connection.send_result(msg["id"], result)
 
@@ -1234,6 +1363,7 @@ async def ws_list_refill(
         vol.Exclusive("name", "what"): str,
         vol.Optional("amount", default=1): int,
         vol.Optional("part", default="main"): vol.In(["main", "late"]),
+        vol.Optional("listed", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -1247,11 +1377,11 @@ async def ws_plan_add(
         line = await async_add_pantry_item(planner, msg["plan_id"], msg["pantry"])
     elif "product_id" in msg:
         line = await async_add_product(
-            planner, msg["plan_id"], msg["product_id"], msg["amount"], msg["part"]
+            planner, msg["plan_id"], msg["product_id"], msg["amount"], msg["part"], msg["listed"]
         )
     elif "name" in msg:
         line = await async_add_text(
-            planner, msg["plan_id"], msg["name"], msg["amount"], msg["part"]
+            planner, msg["plan_id"], msg["name"], msg["amount"], msg["part"], msg["listed"]
         )
     else:
         raise ValueError("product_id, pantry or name is required")
@@ -2110,6 +2240,7 @@ async def ws_search_everywhere(
         ENTRY: str,
         vol.Required("offer"): dict,
         vol.Optional("plan_id"): vol.Any(None, str),
+        vol.Optional("listed", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -2119,7 +2250,7 @@ async def ws_rema_offer_add(
 ) -> None:
     """Put an offer from REMA's avis on the plan's list (or the REMA list)."""
     planner = _entry(hass, msg).runtime_data.planner
-    result = await async_add_rema_offer(planner, msg["offer"], msg.get("plan_id"))
+    result = await async_add_rema_offer(planner, msg["offer"], msg.get("plan_id"), msg["listed"])
     connection.send_result(msg["id"], result)
 
 
@@ -2460,16 +2591,26 @@ async def ws_line_left(
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "middagsro/baskets/compare", ENTRY: str, vol.Required("plan_id"): str}
+    {
+        vol.Required("type"): "middagsro/baskets/compare",
+        ENTRY: str,
+        vol.Optional("plan_id"): vol.Any(None, str),
+    }
 )
 @websocket_api.async_response
 @_wrap
 async def ws_baskets_compare(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """The plan's list here and in the other installed webshops (Nemlig.com, Bilka ToGo)."""
+    """A plan's items (without one: what is on the shops' lists) here and in the other
+    installed webshops (Nemlig.com, Bilka ToGo)."""
     entry = _entry(hass, msg)
-    plan = entry.runtime_data.store.get_plan(msg["plan_id"])
+    plan_id = msg.get("plan_id")
+    plan = (
+        entry.runtime_data.store.get_plan(plan_id)
+        if plan_id
+        else {"id": None, "shopping": list_lines(hass, entry)}
+    )
     if plan is None:
         raise ValueError("Madplanen findes ikke længere. Genindlæs siden og prøv igen.")
     connection.send_result(msg["id"], await async_baskets_compare(hass, entry, plan))
@@ -2579,6 +2720,11 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_etilbud_add,
         ws_list_item,
         ws_list_empty,
+        ws_list_compare,
+        ws_list_move,
+        ws_list_put,
+        ws_list_switch,
+        ws_list_take_back,
         ws_list_undo,
         ws_list_refill,
         ws_chain_send,
