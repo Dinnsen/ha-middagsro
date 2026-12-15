@@ -431,6 +431,26 @@
     "price": 10,
     "is_organic": false
    }
+  },
+  {
+   "id": "olasagneplader",
+   "name": "Lasagneplader",
+   "amount": 1.0,
+   "unit": "pk",
+   "search": "lasagneplader",
+   "category": "Kolonial",
+   "key": "lasagneplader",
+   "catalog": "lasagneplader",
+   "must_have": false,
+   "packages": 1,
+   "cost": 16.95,
+   "product": {
+    "id": 1,
+    "name": "LASAGNEPLADER",
+    "underline": "500 GR. / REMA 1000",
+    "price": 16.95,
+    "is_organic": false
+   }
   }
  ],
  "searches": {
@@ -515,51 +535,6 @@
     "Køl",
     "Røget fisk og fiskevarer",
     1
-   ],
-   [
-    1,
-    "Røget laks",
-    "300 G",
-    90.0,
-    "Køl",
-    "Røget fisk og fiskevarer",
-    0
-   ],
-   [
-    2,
-    "Laksestykke m. skind",
-    "600 G",
-    150.5,
-    "Kød og fisk",
-    "Fileter fisk, fersk",
-    0
-   ],
-   [
-    3,
-    "Røget laks",
-    "400 G",
-    99.0,
-    "Køl",
-    "Røget fisk og fiskevarer",
-    0
-   ],
-   [
-    4,
-    "Gravad laks",
-    "200 G",
-    60.0,
-    "Køl",
-    "Røget fisk og fiskevarer",
-    0
-   ],
-   [
-    5,
-    "Laksefilet m. skind",
-    "600 G",
-    90.56,
-    "Kød og fisk",
-    "Fileter fisk, fersk",
-    0
    ]
   ],
   "pasta": [
@@ -1677,6 +1652,71 @@
     "Peberfrugt",
     0
    ]
+  ],
+  "laksefilet": [
+   [
+    6001,
+    "Røget laks i skiver",
+    "100 G / ROSSINI",
+    57.75,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
+    6002,
+    "Lakseportioner",
+    "380 G / HVIDE SANDE",
+    109.95,
+    "Kød og fisk",
+    "Fisk og skaldyr øvrige, fersk",
+    0
+   ],
+   [
+    6003,
+    "Laksefilet (hel)",
+    "200 G / RØGET / ROSSINI",
+    162.75,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
+    6004,
+    "Laks - back loin",
+    "180 G / FRØYA",
+    98.75,
+    "Kød og fisk",
+    "Fileter fisk, fersk",
+    0
+   ],
+   [
+    6005,
+    "Laks - mid loin",
+    "300 G / FRØYA",
+    123.71,
+    "Kød og fisk",
+    "Fileter fisk, fersk",
+    0
+   ],
+   [
+    6006,
+    "Laksefilet m. skind øko.",
+    "600 G / GLYNGØRE",
+    125.96,
+    "Kød og fisk",
+    "Fileter fisk, fersk",
+    1
+   ],
+   [
+    6007,
+    "Laksefilet m. skind",
+    "600 G",
+    90.56,
+    "Kød og fisk",
+    "Fileter fisk, fersk",
+    0
+   ]
   ]
  },
  "bilka": {
@@ -1845,5 +1885,810 @@
     0
    ]
   ]
- }
+ },
+ "nemlig_more": [
+  [
+   90000,
+   "Fiskefrikadeller m. laks",
+   "3 STK. / 285 G / SKAGEN",
+   38.95,
+   "Køl",
+   "Fiskefrikadeller",
+   0
+  ],
+  [
+   90001,
+   "Fiskefrikadeller m. laks",
+   "2 STK. / 130 G",
+   19.95,
+   "Køl",
+   "Fiskefrikadeller",
+   0
+  ],
+  [
+   90002,
+   "Fiskefrikadeller",
+   "4 STK. / 340 G / FIRST PRICE",
+   19.95,
+   "Køl",
+   "Fiskefrikadeller",
+   0
+  ],
+  [
+   90003,
+   "Lakseportioner",
+   "380 G / HVIDE SANDE",
+   109.95,
+   "Kød og fisk",
+   "Fisk og skaldyr øvrige, fersk",
+   0
+  ],
+  [
+   90004,
+   "Laksefilet (hel)",
+   "200 G / RØGET / ROSSINI",
+   162.75,
+   "Køl",
+   "Røget fisk og fiskevarer",
+   0
+  ],
+  [
+   90005,
+   "Laks - back loin",
+   "180 G / FRØYA",
+   98.75,
+   "Kød og fisk",
+   "Fileter fisk, fersk",
+   0
+  ],
+  [
+   90006,
+   "Laks - mid loin",
+   "300 G / FRØYA",
+   123.71,
+   "Kød og fisk",
+   "Fileter fisk, fersk",
+   0
+  ],
+  [
+   90007,
+   "Indbagt laksefilet m. spinat",
+   "2 STK. / 250 G / M. OSTECREME",
+   17.95,
+   "Frost",
+   "Panerede fiskestykker og fileter, frost",
+   0
+  ],
+  [
+   90008,
+   "Lakseportioner u. skind",
+   "4 STK. / 400 G / FROST",
+   63.96,
+   "Frost",
+   "Upanerede fiskestykker og fileter, frost",
+   0
+  ],
+  [
+   90010,
+   "Ravioli m. pesto (frisk)",
+   "250 G / RANA",
+   18.0,
+   "Køl",
+   "Frisk Pasta",
+   0
+  ],
+  [
+   90011,
+   "Pasta m. grøn pesto",
+   "275 G / DELICATE",
+   26.84,
+   "Køl",
+   "Måltidssalater",
+   0
+  ],
+  [
+   90012,
+   "Hakket lammekød",
+   "500 G / FROST",
+   65.56,
+   "Kød og fisk",
+   "Lam, frost",
+   0
+  ],
+  [
+   90013,
+   "Hakket spinat øko.",
+   "400 G / FROST",
+   23.25,
+   "Frost",
+   "Grøntsager, frost",
+   1
+  ],
+  [
+   90014,
+   "Hakke BOOST 19%",
+   "350 G / DANISH CROWN",
+   40.16,
+   "Kød og fisk",
+   "Oksekød hakket, fersk",
+   0
+  ],
+  [
+   90015,
+   "Angus okseburger",
+   "6 STK. / 900 G / FROST",
+   95.37,
+   "Kød og fisk",
+   "Oksekød, frost",
+   0
+  ],
+  [
+   90016,
+   "Hakket grise- og oksekød øko.",
+   "400 G / 9-15% / FRILAND",
+   49.95,
+   "Kød og fisk",
+   "Grisekød hakket, fersk",
+   1
+  ],
+  [
+   90017,
+   "Hakket grise og kalvekød 8-12%",
+   "500 G / DANISH CROWN",
+   29.95,
+   "Kød og fisk",
+   "Grisekød hakket, fersk",
+   0
+  ],
+  [
+   90018,
+   "Smørbar m. hvidløg og ramsløg",
+   "125 G / KÆRGÅRDEN",
+   19.95,
+   "Mejeri",
+   "Smørbar",
+   0
+  ],
+  [
+   90019,
+   "Hvidløg i krydderolie",
+   "290 G / 180 G",
+   17.8,
+   "Tørvarer",
+   "Hvidløg",
+   0
+  ],
+  [
+   90020,
+   "Hakkede tomater m. basilikum",
+   "400 G / MUTTI",
+   15.75,
+   "Tørvarer",
+   "Tomater, hakkede og flåede",
+   0
+  ],
+  [
+   90021,
+   "Tomatpassata",
+   "690 G / RODOLFI",
+   26.25,
+   "Tørvarer",
+   "Tomater, passata",
+   0
+  ],
+  [
+   90022,
+   "Tomatpuré øko.",
+   "140 G / POMME D'OR",
+   9.75,
+   "Tørvarer",
+   "Tomater, puré og koncentrat",
+   1
+  ],
+  [
+   90023,
+   "Tomatpuré",
+   "475 G / BEAUVAIS",
+   23.25,
+   "Tørvarer",
+   "Tomater, puré og koncentrat",
+   0
+  ],
+  [
+   90024,
+   "Lasagne Bolognese",
+   "400 G / GESTUS",
+   43.95,
+   "Køl",
+   "Middags- og færdigretter",
+   0
+  ],
+  [
+   90025,
+   "Lasagne kit",
+   "262 G / PLADER OG SAUCEMIX / KNORR",
+   19.95,
+   "Tørvarer",
+   "Færdigretter, pasta",
+   0
+  ],
+  [
+   90026,
+   "Lasagneplader (frisk)",
+   "250 G / RANA",
+   20.95,
+   "Køl",
+   "Frisk Pasta",
+   0
+  ],
+  [
+   90027,
+   "Lasagneplader øko.",
+   "500 G / GRØN BALANCE",
+   23.95,
+   "Tørvarer",
+   "Lasagneplader",
+   1
+  ],
+  [
+   90028,
+   "Lasagneplader",
+   "500 G / FIRST PRICE",
+   9.95,
+   "Tørvarer",
+   "Lasagneplader",
+   0
+  ],
+  [
+   90029,
+   "Karrysild i bidder",
+   "340 G / GLYNGØRE",
+   28.88,
+   "Køl",
+   "Sild",
+   0
+  ],
+  [
+   90030,
+   "Pommes frites (bølge)",
+   "700 G / FROST / GESTUS",
+   18.95,
+   "Frost",
+   "Kartofler, frost",
+   0
+  ],
+  [
+   90031,
+   "Danske kartofler",
+   "600 G / KLAR TIL BRUG",
+   25.0,
+   "Frugt og grønt",
+   "Kartofler",
+   0
+  ],
+  [
+   90032,
+   "Baby kartofler",
+   "1 KG",
+   25.0,
+   "Frugt og grønt",
+   "Kartofler",
+   0
+  ],
+  [
+   90033,
+   "Kartoffelsalat m. purløg",
+   "400 G / GRAASTEN",
+   29.5,
+   "Køl",
+   "Tilbehørssalater",
+   0
+  ],
+  [
+   90034,
+   "Grillpølser",
+   "5 STK. / 350 G / LANGELÆNDER",
+   34.75,
+   "Køl",
+   "Pølser",
+   0
+  ],
+  [
+   90035,
+   "Bayerske pølser",
+   "6 STK. / 375 G / STEFF HOULBERG",
+   22.95,
+   "Køl",
+   "Pølser",
+   0
+  ],
+  [
+   90036,
+   "Gulerodsjuice øko.",
+   "0,25 L / KOLDPRESSET",
+   22.95,
+   "Drikke",
+   "Appelsinjuice",
+   1
+  ],
+  [
+   90037,
+   "Revet ost m. mozzarella 13%",
+   "150 G / CHEASY",
+   18.95,
+   "Mejeri",
+   "Revet Ost",
+   0
+  ],
+  [
+   90038,
+   "Mozzarella/Cheddar (revet)",
+   "150 G / MIDDAGSBORDET",
+   17.95,
+   "Mejeri",
+   "Revet Ost",
+   0
+  ],
+  [
+   90039,
+   "Persillepesto",
+   "150 G / MEYERS",
+   25.95,
+   "Køl",
+   "Dressing, pesto, humus, mayo, mm.",
+   0
+  ],
+  [
+   90040,
+   "Tortelloni m. trøffel",
+   "250 G",
+   41.95,
+   "Køl",
+   "Frisk Pasta",
+   0
+  ],
+  [
+   90041,
+   "Broccolispirer øko.",
+   "50 G",
+   16.0,
+   "Frugt og grønt",
+   "Fin grønt",
+   1
+  ],
+  [
+   90042,
+   "Tærte m. skinke og broccoli",
+   "400 G / FROST",
+   41.95,
+   "Frost",
+   "Madtærter og gratin, frost",
+   0
+  ]
+ ],
+ "bilka_more": [
+  [
+   80000,
+   "Laksefrikadeller",
+   "285 G / SKAGEN",
+   29.0,
+   "Kød og fisk",
+   "Frisk fisk",
+   0
+  ],
+  [
+   80001,
+   "Indbagt laksefilet m. spinat",
+   "250 G / RAHBEK",
+   29.95,
+   "Frost",
+   "Fisk og skaldyr",
+   0
+  ],
+  [
+   80002,
+   "Hytteostsalat m. laks",
+   "175 G / TJIA",
+   12.0,
+   "Frugt og grønt",
+   "Færdigretter",
+   0
+  ],
+  [
+   80003,
+   "Fettuccine",
+   "500 G / BUDGET",
+   13.95,
+   "Kolonial",
+   "Pasta, ris, gryn og bønner",
+   0
+  ],
+  [
+   80004,
+   "Fettuccine m. spinat og 20% æg",
+   "250 G / SALLING",
+   10.16,
+   "Kolonial",
+   "Pasta, ris, gryn og bønner",
+   0
+  ],
+  [
+   80005,
+   "Fuldkornsfettuccine m. 5% æg øko",
+   "250 G / SALLING ØKO",
+   12.0,
+   "Kolonial",
+   "Pasta, ris, gryn og bønner",
+   1
+  ],
+  [
+   80006,
+   "Fettuccine m. spinat 13% æg øko",
+   "250 G / SALLING ØKO",
+   12.0,
+   "Kolonial",
+   "Pasta, ris, gryn og bønner",
+   1
+  ],
+  [
+   80007,
+   "Tortelloni m. ricotta og spinat",
+   "250 G / BUDGET",
+   13.95,
+   "Kolonial",
+   "Tilbehør og færdigretter",
+   0
+  ],
+  [
+   80008,
+   "Pasta Fusilli",
+   "500 G / BUDGET",
+   5.95,
+   "Kolonial",
+   "Pasta, ris, gryn og bønner",
+   0
+  ],
+  [
+   80009,
+   "Pasta m. spinat",
+   "160 G / KNORR",
+   20.95,
+   "Kolonial",
+   "Færdigretter, suppe og saucer",
+   0
+  ],
+  [
+   80010,
+   "Gnocchi m. spinat",
+   "500 G / SALLING",
+   17.25,
+   "Kolonial",
+   "Pasta, ris, gryn og bønner",
+   0
+  ],
+  [
+   80011,
+   "Basilikumpesto",
+   "190 G / ZELECTED",
+   21.95,
+   "Kolonial",
+   "Konserves og survarer",
+   0
+  ],
+  [
+   80012,
+   "Basilikumpesto",
+   "130 G / SALLING PRINCIP",
+   20.0,
+   "Kolonial",
+   "Konserves og survarer",
+   0
+  ],
+  [
+   80013,
+   "Basilikumpesto",
+   "185 G / SALLING",
+   19.25,
+   "Kolonial",
+   "Konserves og survarer",
+   0
+  ],
+  [
+   80014,
+   "Tomatpesto",
+   "190 G / SALLING",
+   11.5,
+   "Kolonial",
+   "Konserves og survarer",
+   0
+  ],
+  [
+   80015,
+   "Rød pesto øko",
+   "130 G / SALLING ØKO",
+   16.5,
+   "Kolonial",
+   "Konserves og survarer",
+   1
+  ],
+  [
+   80016,
+   "Grøn pesto",
+   "130 G / BUDGET",
+   16.95,
+   "Køl",
+   "Tilbehør og færdigretter",
+   0
+  ],
+  [
+   80017,
+   "Hytteost naturel 1,5% fedt",
+   "450 G / SALLING",
+   21.94,
+   "Mejeri",
+   "Ost",
+   0
+  ],
+  [
+   80018,
+   "Hytteost naturel 4% fedt øko",
+   "200 G / SALLING ØKO",
+   12.95,
+   "Mejeri",
+   "Ost",
+   1
+  ],
+  [
+   80019,
+   "Hytteost naturel 4% fedt",
+   "450 G / ARLA",
+   28.5,
+   "Mejeri",
+   "Ost",
+   0
+  ],
+  [
+   80020,
+   "Hytteost naturel 4% fedt",
+   "200 G / MAMMEN",
+   10.95,
+   "Non-food",
+   "Non-food",
+   0
+  ],
+  [
+   80021,
+   "Karry",
+   "90 G / BUDGET",
+   6.0,
+   "Kolonial",
+   "Krydderier og bouillon, fond",
+   0
+  ],
+  [
+   80022,
+   "Karry",
+   "34 G / SANTA MARIA",
+   26.95,
+   "Kolonial",
+   "Krydderier og bouillon, fond",
+   0
+  ],
+  [
+   80023,
+   "Madras karry",
+   "80 G / DAVA",
+   12.95,
+   "Kolonial",
+   "Krydderier og bouillon, fond",
+   0
+  ],
+  [
+   80024,
+   "Karrysauce",
+   "500 ML / ARLA",
+   15.0,
+   "Køl",
+   "Tilbehør og færdigretter",
+   0
+  ],
+  [
+   80025,
+   "Grillpølser 78% kød",
+   "450 G / SALLING",
+   27.95,
+   "Køl",
+   "Pølser, bacon og toppings",
+   0
+  ],
+  [
+   80026,
+   "Grillpølser 70% kød",
+   "0.45 KG / PØLSERIET",
+   19.95,
+   "Køl",
+   "Pølser, bacon og toppings",
+   0
+  ],
+  [
+   80027,
+   "Mini kyllingepølser 84% kød",
+   "300 G / SALLING",
+   18.95,
+   "Køl",
+   "Pølser, bacon og toppings",
+   0
+  ],
+  [
+   80028,
+   "Kyllingepølse i skiver",
+   "110 G / 3-STJERNET",
+   18.95,
+   "Køl",
+   "Pålæg og fiskepålæg",
+   0
+  ],
+  [
+   80029,
+   "Kyllingepølser XXL 94% kød",
+   "2000 G / SALLING",
+   139.0,
+   "Køl",
+   "Pølser, bacon og toppings",
+   0
+  ],
+  [
+   80030,
+   "Kyllingepølsehorn",
+   "400 G / SALLING",
+   28.25,
+   "Frost",
+   "Brød og kager",
+   0
+  ],
+  [
+   80031,
+   "Tomatpuré",
+   "140 G / SALLING",
+   6.25,
+   "Kolonial",
+   "Konserves og survarer",
+   0
+  ],
+  [
+   80032,
+   "Tomatpuré i tube øko",
+   "200 G / SALLING ØKO",
+   12.95,
+   "Kolonial",
+   "Konserves og survarer",
+   1
+  ],
+  [
+   80033,
+   "Tomatpuré i tube",
+   "200 G / SALLING",
+   12.5,
+   "Kolonial",
+   "Konserves og survarer",
+   0
+  ],
+  [
+   80034,
+   "Tomatpuré på dåse 70 g",
+   "70 G / SALLING",
+   4.55,
+   "Kolonial",
+   "Konserves og survarer",
+   0
+  ],
+  [
+   80035,
+   "Persille",
+   "1 STK / GLORIA MUNDI",
+   10.0,
+   "Frugt og grønt",
+   "Grønt, salat og krydderurter",
+   0
+  ],
+  [
+   80036,
+   "Persille øko",
+   "1 STK / SALLING ØKO",
+   17.0,
+   "Frugt og grønt",
+   "Grønt, salat og krydderurter",
+   1
+  ],
+  [
+   80037,
+   "Persille",
+   "70 G / SALLING",
+   14.25,
+   "Frost",
+   "Grøntsager og frugt",
+   0
+  ],
+  [
+   80038,
+   "Persille",
+   "12 G / DAVA",
+   12.95,
+   "Kolonial",
+   "Krydderier og bouillon, fond",
+   0
+  ],
+  [
+   80039,
+   "Salt m. hvidløg og persille",
+   "275 G",
+   20.0,
+   "Kolonial",
+   "Krydderier og bouillon, fond",
+   0
+  ],
+  [
+   80040,
+   "Salatost i tern m. hvidløg og persille 39% fedt",
+   "100 G",
+   11.95,
+   "Mejeri",
+   "Ost",
+   0
+  ],
+  [
+   80041,
+   "Hvidløg",
+   "200 G / SALLING",
+   14.5,
+   "Frugt og grønt",
+   "Grønt, salat og krydderurter",
+   0
+  ],
+  [
+   80042,
+   "Hvidløg øko",
+   "100 G / SALLING ØKO",
+   13.0,
+   "Frugt og grønt",
+   "Grønt, salat og krydderurter",
+   1
+  ],
+  [
+   80043,
+   "Hvidløg",
+   "1 STK",
+   4.1,
+   "Frugt og grønt",
+   "Grønt, salat og krydderurter",
+   0
+  ],
+  [
+   80044,
+   "Hvidløg i tern",
+   "100 G / SALLING",
+   5.0,
+   "Frost",
+   "Grøntsager og frugt",
+   0
+  ],
+  [
+   80045,
+   "Hvidløgspulver",
+   "75 G / SALLING",
+   13.5,
+   "Kolonial",
+   "Krydderier og bouillon, fond",
+   0
+  ],
+  [
+   80046,
+   "Baguette m. hvidløgssmør",
+   "350 G",
+   15.95,
+   "Frost",
+   "Brød og kager",
+   0
+  ]
+ ]
 }
