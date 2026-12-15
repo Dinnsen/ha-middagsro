@@ -2,6 +2,29 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.2] - 2026-12-15
+
+### Changed
+- **Indkøb har fire faner: Madplan, Lister, Spar og Tilbud.**
+  - **Madplan** er madplanens egen indkøbsliste, som den var før 3.1.1: kategorier, *billigere i Lidl*, ret, skift og slet. Øverst skifter I mellem denne og næste uge. En ny madplan ryger ikke længere direkte på butikkernes lister.
+  - **Send til butik** sender madplanens varer derhen, hvor de er billigst, eller alt til én butik, med prisen for hver. Varerne kommer på butikkens liste under Lister. *Genskab seneste kurv* tager dem tilbage.
+  - **Lister** har én liste pr. butik med alt, der er sendt fra madplanerne, og jeres egne varer. Det står ved varen, hvilken madplan den kommer fra.
+  - **Send varer** sender en butiks liste til butikkens app eller til eTilbudsavis, og flytter det, der ligger det andet sted, med.
+  - **Spar** regner på alt i Lister: hvad det koster samlet og i hver butik, hvad der er billigere andre steder, og hvad det hele koster i én butik.
+
+### Added
+- **Opdatér** henter listen i eTilbudsavis igen, og der står, hvornår den sidst blev hentet.
+- **Tidligere madplan:** Laver I en ny madplan for de samme dage, spørger Lister, om varerne fra den gamle skal fjernes, også i REMA-appen og eTilbudsavis.
+- En vare på en liste kan købes i en anden butik, også når den er sendt.
+
+### Fixed
+- Opskrifter med "13 stk" tortillas, pitabrød eller boller gav én pakke pr. stykke. Nu regnes der med, hvor mange der er i en pakke.
+
+### Notes
+- Varer fra madplanen, der ikke er sendt, ligger efter opdateringen under fanen Madplan.
+- En madplan, der allerede er lavet, beholder sit antal pakker, til I retter det eller laver planen igen.
+- Åbn Middagsro på ny efter opdateringen, hvis den gamle Indkøb-side stadig vises.
+
 ## [3.1.2b1] - 2026-12-15
 
 ### Changed
