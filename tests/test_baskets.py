@@ -224,6 +224,17 @@ async def test_like_is_compared_with_like() -> None:
     # Grated as here, not the fresh ball; "4,0%" is "4%".
     assert found["Revet mozzarella"] == ("Mozzarella ost 15% (revet)", 2, 28.72)
     assert found["Hytteost"] == ("Hytteost 4% øko.", 1, 10.95)
+    # Every lemon there is organic: still a lemon, not the lemon biscuits.
+    assert found["Citron"] == ("Citron øko.", 1, 5.0)
+    assert [found[n][0] for n in ("Hvidløg", "Gulerødder (store)", "Persille", "Purløg")] == [
+        "Hvidløg øko.",
+        "Gulerødder",
+        "Persille krus",
+        "Purløg",
+    ]
+    assert found["Madlavningsfløde"][2] == 27.9
+    assert found["Piskefløde eller mælk"][2] == 12.95
+    assert found["Fettuccine spinat pasta"][0] == "Fettuccine m. æg"
     # No tortelloni for the fettuccine, but not the spinach one either: to be looked at.
     assert [i["name"] for i in shop["items"] if i["unsure"]] == ["Fettuccine spinat pasta"]
     assert shop["missing"] == [] and shop["missing_cost"] == 0 and not shop["error"]
