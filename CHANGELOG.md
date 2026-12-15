@@ -2,6 +2,17 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.1b8] - 2026-12-15
+
+### Changed
+- **Flere muligheder** på Indkøb er kortere og siger, hvad punkterne bruges til: *Mangler I basisvarer?*, *Opdatér tilbudspriser*, *Find varer og priser igen*, *Gem rester i spisekammeret* og *Send de seneste varer igen*. *Hent eTilbudsavis igen* er væk, for listen læses af sig selv hvert 5. minut, og når Middagsro åbnes. *Del jeres valg* og *Gem som testsag* ligger nu nederst under Indstillinger.
+
+### Fixed
+- **Billeder på iPhone og i Safari:** høje varebilleder (mælk, purløg, pasta) voksede ud over deres felt og dækkede naboen i Handl nu og på indkøbslisten. I favoritter, tilbud og søgeresultater blev de skåret af. Nu bliver de i feltet og vises hele.
+
+### Notes
+- Beta.
+
 ## [3.1.1b7] - 2026-12-15
 
 ### Fixed

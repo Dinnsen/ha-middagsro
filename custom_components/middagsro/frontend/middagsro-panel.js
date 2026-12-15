@@ -1208,7 +1208,6 @@ class Rema1000Panel extends HTMLElement {
         if (!confirm("Log ud af eTilbudsavis? Listen dér bliver, som den er.")) return;
         this._run(() => this._ws("middagsro/etilbud/logout"), "I er logget ud af eTilbudsavis.");
       },
-      "et-refresh": () => this._run(() => this._ws("middagsro/etilbud/refresh", { force: true }), "Listen er opdateret."),
       "rl-add": () =>
         this._run(async () => {
           await this._ws("middagsro/receipt_login/add", {
@@ -6287,6 +6286,9 @@ class Rema1000Panel extends HTMLElement {
     const keys = [...order.filter((k) => sections.some((sec) => sec.key === k)), ...groups.flatMap((g) => g.keys).filter((k) => !order.includes(k) && sections.some((sec) => sec.key === k))];
     void row;
     return `<div class="v3"><div class="sgrid">${keys.map((key) => { const sec = sections.find((x) => x.key === key); return `<button class="stile" data-action="settings-section" data-arg="${sec.key}"><span class="st-ic">${sec.icon}</span><span><b>${esc(sec.title)}</b><small>${esc(sec.summary)}</small></span></button>`; }).join("")}</div></div>
+      ${this._hasPrices() ? card(`<h2 class="flush">Hjælp varesøgningen</h2>
+        <p class="muted small">Til udviklingen af Middagsro. <b>Del jeres valg</b> åbner GitHub med ingredienser og varenumre, I har valgt, så andre får samme varer. <b>Gem som testsag</b> gemmer madplanens varevalg i en fil.</p>
+        <div class="row wrap"><button class="btn small" data-action="links-share" ${this._busy ? "disabled" : ""}>Del jeres valg</button>${this._plan ? `<button class="btn small" data-action="plan-record" ${this._busy ? "disabled" : ""}>Gem som testsag</button>` : ""}</div>`) : ""}
       ${this._dirty ? savebar : ""}`;
   }
 }
@@ -9630,7 +9632,7 @@ const SL_METHODS = {
       const mine = items.filter((i) => i.shop === id), late = mine.filter((i) => i.late);
       return this._slSection(id, id, mine.filter((i) => !i.late)) + (late.length ? this._slSection("late", id, late) : "");
     }).join("");
-    return `${notes}${tools}${sections}<div class="sl-end"><button class="sl-btn" data-action="sl-clear">Ryd indkøbslisten</button><button class="sl-btn" data-action="sl-more">Flere muligheder</button></div>`;
+    return `${notes}${tools}${sections}<div class="sl-end"><button class="sl-btn" data-action="sl-clear">Ryd indkøbslisten</button>${this._slMenu().length ? `<button class="sl-btn" data-action="sl-more">Flere muligheder</button>` : ""}</div>`;
   },
 
   _slSection(key, shop, rows) {
@@ -9723,6 +9725,19 @@ const SL_METHODS = {
     return all.filter((g) => g.rows.length && (which === "all" ? g.key !== "late" : g.key === which));
   },
 
+  // What "Flere muligheder" offers; what happens by itself is not in it.
+  _slMenu() {
+    const plan = this._plan;
+    return [
+      plan && ["pantry-open", "", "Mangler I basisvarer?", "Se salt, olie, mel og andet, som retterne bruger", "pen"],
+      plan && ["plan-refresh", "", "Opdatér tilbudspriser", "Hent priserne på madplanens tilbudsvarer igen", "receipt"],
+      plan && this._hasPrices() && ["plan-rematch", "", "Find varer og priser igen", "Fx når I har ændret indstillinger. Det, I selv har valgt, bliver", "search"],
+      plan && !plan.pantry_stocked && ["surplus-stock", "", "Gem rester i spisekammeret", "Det, I får til overs af pakkerne, bruges i næste madplan", "home"],
+      plan?.last_sent && ["send-restore", "", "Send de seneste varer igen", "De bliver klar på listen her, så I kan trykke Send", "send"],
+      !this._state.etilbud?.ready && ["settings-open", "etilbud", "Del listen med eTilbudsavis", "Så kan alle butikkers varer sendes, og alle i familien kan se dem", "phone"],
+    ].filter(Boolean);
+  },
+
   _slModal(m) {
     if (m.kind === "sl-send") return this._slSendSheet(m);
     if (m.kind === "sl-go") return this._slGoView(m);
@@ -9736,18 +9751,7 @@ const SL_METHODS = {
         <button class="sl-mi" data-action="sl-empty" data-arg="bought" ${done ? "" : "disabled"}>${V3.ic("check", 22)}<span><b>Fjern de købte</b><span class="sl-sm">${done ? `${slVarer(done)} med flueben` : "Ingen varer har flueben endnu"}</span></span></button>
         <button class="sl-mi d" data-action="sl-empty" data-arg="all">${V3.ic("bag", 22)}<span><b>Tøm hele listen</b><span class="sl-sm">Alle ${slVarer(items.length)} i alle butikker</span></span></button>`);
     }
-    const prices = this._hasPrices();
-    const rows = [
-      plan?.last_sent && ["send-restore", "", "Genskab seneste sending", "Tag de sidst sendte varer tilbage på listen her", "send"],
-      plan && ["pantry-open", "", "Basisvarer i madplanen", "Salt, olie, mel og andet, I plejer at have", "pen"],
-      plan && ["plan-refresh", "", "Opdatér tilbudspriser", "Find ugens tilbudsvarer og priser igen", "search"],
-      plan && prices && ["plan-rematch", "", "Find varer igen", "Varer, der ikke er sendt, findes på ny. Jeres egne valg bliver", "search"],
-      plan && !plan.pantry_stocked && ["surplus-stock", "", "Læg overskud i spisekammeret", "Det, pakkerne har ud over retterne", "home"],
-      this._state.etilbud?.ready ? ["et-refresh", "", "Hent eTilbudsavis igen", `Læs listen “${this._state.etilbud.list_name}” nu`, "phone"]
-        : ["settings-open", "etilbud", "Del listen med eTilbudsavis", "Så kan alle butikkers varer sendes, og alle i familien kan se dem", "phone"],
-      plan && prices && ["plan-record", "", "Gem som testsag", "Jeres valg som en fil, varesøgningen kan testes med", "receipt"],
-      plan && prices && ["links-share", "", "Del jeres valg", "Kun ingredienser og varenumre, til den fælles tabel", "receipt"],
-    ].filter(Boolean);
+    const rows = this._slMenu();
     return this._slSheet("Flere muligheder", rows.map(([action, arg, name, text, icon]) => `<button class="sl-mi" data-action="sl-do" data-arg="${action}|${arg}" ${this._busy ? "disabled" : ""}>${V3.ic(icon, 22)}<span><b>${name}</b><span class="sl-sm">${esc(text)}</span></span></button>`).join(""));
   },
 
@@ -10216,7 +10220,7 @@ const V3_STYLE = `
 .v3 .years svg {width: 100%; height: auto; display: block; margin-top: 8px;}
 .v3 .podium {display: grid; grid-template-columns: 1fr 1.18fr 1fr; gap: 12px; align-items: end; margin-top: 14px;}
 .v3 .pod {position: relative; display: grid; justify-items: center; text-align: center; gap: 6px;}
-.v3 .pod .ph {position: relative; width: 100%; max-width: 240px; aspect-ratio: 1; border-radius: 22px; background: radial-gradient(70% 70% at 50% 40%, var(--card-background-color), var(--rema-subtle)); display: grid; place-items: center; overflow: hidden;}
+.v3 .pod .ph {position: relative; width: 100%; max-width: 240px; aspect-ratio: 1; border-radius: 22px; background: radial-gradient(70% 70% at 50% 40%, var(--card-background-color), var(--rema-subtle)); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden;}
 .v3 .pod .ph img, .v3 .pod .ph svg {width: 78%; height: 78%; object-fit: contain; filter: drop-shadow(0 14px 18px rgba(0,0,0,.18)); animation: float 5s ease-in-out infinite;}
 @keyframes float { 50% { transform: translateY(-6px); } }
 .v3 .pod .pstep {width: 100%; border-radius: 14px 14px 6px 6px; display: grid; place-items: center; font-family: var(--display); font-size: 26px; font-weight: 750; color: var(--rema-on-accent); background: var(--rema-accent);}
@@ -10228,7 +10232,7 @@ const V3_STYLE = `
 .v3 .shelf {display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; margin-top: 16px;}
 .v3 .vprod {position: relative; display: grid; gap: 8px; padding: 10px; border-radius: 18px; background: var(--rema-subtle); border: 1px solid transparent; transition: transform .2s, border-color .2s; animation: rise .5s both;}
 .v3 .vprod:hover {transform: translateY(-2px); border-color: var(--line);}
-.v3 .vprod .ph {position: relative; aspect-ratio: 4/3; border-radius: 14px; background: var(--card-background-color); display: grid; place-items: center; overflow: hidden;}
+.v3 .vprod .ph {position: relative; aspect-ratio: 4/3; border-radius: 14px; background: var(--card-background-color); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden;}
 .v3 .vprod .ph img, .v3 .vprod .ph svg {width: 76%; height: 84%; object-fit: contain;}
 .v3 .vprod .rank {position: absolute; left: 8px; top: 8px; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 999px; background: var(--ink); color: var(--card-background-color); font-size: 12px; font-weight: 800; display: grid; place-items: center;}
 .v3 .vprod .gdot {position: absolute; right: 8px; top: 8px;}
@@ -10428,7 +10432,7 @@ const V3_STYLE = `
 .v3 .qhits {display: grid; gap: 6px; margin-top: 8px;}
 .v3 .qhit {display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 32px; gap: 12px; align-items: center; padding: 6px 8px; border-radius: 14px; border: 1px solid var(--line); background: var(--card-background-color); cursor: pointer; text-align: left; animation: rise .25s both;}
 .v3 .qhit:hover {border-color: var(--rema-accent);}
-.v3 .qimg {width: 44px; height: 44px; border-radius: 10px; background: #fff; display: grid; place-items: center; overflow: hidden;}
+.v3 .qimg {width: 44px; height: 44px; border-radius: 10px; background: #fff; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden;}
 .v3 .qimg img, .v3 .qimg svg {width: 86%; height: 86%; object-fit: contain;}
 .v3 .qname {font-weight: 650; font-size: 14px;}
 .v3 .qprice {color: var(--soft); font-size: 12.5px; font-variant-numeric: tabular-nums;}
@@ -10490,7 +10494,7 @@ const V3_STYLE = `
 .v3 .ch-card b {font-size: 13.5px;}
 .v3 .ch-card small {display: block; color: var(--soft); font-size: 12px;}
 .v3 .ch-card .save {font-weight: 800; color: var(--good); font-variant-numeric: tabular-nums;}
-.v3 .limg {width: 44px; height: 44px; border-radius: 10px; background: #fff; border: 1px solid var(--line); display: grid; place-items: center; overflow: hidden;}
+.v3 .limg {width: 44px; height: 44px; border-radius: 10px; background: #fff; border: 1px solid var(--line); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden;}
 .v3 .limg img, .v3 .limg svg {width: 84%; height: 84%; object-fit: contain;}
 .v3 .lname b {font-size: 14px; display: block;}
 .v3 .lname small {color: var(--soft); font-size: 12px;}
@@ -10675,7 +10679,7 @@ const V3_STYLE = `
 .v3 .pcard {position: relative; display: grid; gap: 4px; align-content: start; padding: 10px; border-radius: 18px; background: var(--rema-subtle); border: 1px solid transparent; animation: rise .4s both; transition: transform .2s, border-color .2s;}
 .v3 .pcard:hover {transform: translateY(-2px); border-color: var(--line);}
 .v3 .pcard.onsale {background: linear-gradient(180deg, color-mix(in srgb, var(--bad) 8%, var(--rema-subtle)), var(--rema-subtle));}
-.v3 .pcard .ph {position: relative; aspect-ratio: 1; border-radius: 14px; background: #fff; display: grid; place-items: center; overflow: hidden; margin-bottom: 4px;}
+.v3 .pcard .ph {position: relative; aspect-ratio: 1; border-radius: 14px; background: #fff; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; margin-bottom: 4px;}
 .v3 .pcard .ph img, .v3 .pcard .ph svg {width: 78%; height: 78%; object-fit: contain;}
 .v3 .sale-b {position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 11.5px; font-weight: 800;}
 .v3 .vbell {position: absolute; right: 8px; top: 8px; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255,255,255,.92); color: #6B7280; cursor: pointer; display: grid; place-items: center; transition: transform .2s, background .2s, color .2s;}
@@ -11087,7 +11091,8 @@ const V3_STYLE = `
   .sl .sl-chip[aria-pressed="true"] { background: var(--primary-text-color); border-color: transparent; color: var(--primary-background-color); }
   .sl .chain-logo.tiny { width: 26px; height: 26px; font-size: 11px; box-shadow: 0 0 0 1px var(--divider-color); }
   .sl-sh .chain-logo.tiny, .sl-t .chain-logo.tiny { width: 40px; height: 40px; font-size: 14px; }
-  .sl-im { width: 38px; height: 38px; display: grid; place-items: center; } .sl-im img, .sl-im svg { width: 100%; height: 100%; object-fit: contain; border-radius: 9px; }
+  /* No grid here: Safari lets a tall picture grow out of a grid row without a height. */
+  .sl-im { width: 38px; height: 38px; display: block; overflow: hidden; } .sl-im img, .sl-im svg { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 9px; box-sizing: border-box; }
   .sl-im img { background: #fff; padding: 2px; }
   .sl-res { max-height: min(62vh, 540px); overflow: auto; margin: 8px -6px -6px; padding: 0 6px 6px; overscroll-behavior: contain; }
   .sl .sl-rr { display: grid; grid-template-columns: 26px 38px minmax(0, 1fr) auto 40px; gap: 9px; align-items: center; min-height: 58px; width: 100%; padding: 5px 0; text-align: left; border-top: 1px solid var(--divider-color); }

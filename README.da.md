@@ -85,9 +85,9 @@ Ingredienser og trin i stor skrift. Kryds af undervejs, start en **timer** på h
 - **Ryd indkøbslisten** fjerner det købte eller det hele, også dér, hvor det er sendt hen – og kan fortrydes.
 - Til hver ingrediens findes **den billigste REMA-vare**, der opfylder jeres regler. Varer fra tilbudsavisen, økologiske varer og faste ugevarer er mærket.
 - Pris pr. vare, antal pakker og samlet pris. Med et [madbudget](#madbudget-økonomi) står der, når man sender, hvis varerne bringer ugen over.
-- **Send** lægger varerne på jeres primære liste i REMA 1000-appen. Varer uden et sikkert match kommer på som tekst. Sendte varer bliver stående på listen i Middagsro med et mærke, og næste gang sendes kun det, der er kommet til siden – intet havner to gange i appen. **Genskab seneste sending** (*Flere muligheder*) tager de sidst sendte varer tilbage, hvis noget gik galt.
+- **Send** lægger varerne på jeres primære liste i REMA 1000-appen. Varer uden et sikkert match kommer på som tekst. Sendte varer bliver stående på listen i Middagsro med et mærke, og næste gang sendes kun det, der er kommet til siden – intet havner to gange i appen. **Send de seneste varer igen** (*Flere muligheder*) gør de sidst sendte varer klar på listen igen, hvis noget gik galt.
 - Søg en hvilken som helst REMA-vare frem – også tilbuddene i REMA's avis, med *partivarer*, der kun sælges i butikkerne. Tryk på en vare for at rette antal, skifte den ud, købe den i en anden butik eller slette den.
-- **Basisvarer i madplanen** viser de basisvarer (salt, olie, smør …), opskrifterne bruger. Mangler I en, så tryk **Tilføj til indkøb**, og varen findes efter jeres indstillinger.
+- **Mangler I basisvarer?** (*Flere muligheder*) viser de basisvarer (salt, olie, smør …), opskrifterne bruger. Mangler I en, så tryk **Tilføj til indkøb**, og varen findes efter jeres indstillinger.
 
 <img src="docs/images/send.png" alt="Vælg, hvor hver butiks varer skal sendes hen, og Handl nu i butikken" width="100%">
 
