@@ -445,10 +445,46 @@
     0
    ],
    [
+    5070899,
+    "Koldrøget laks",
+    "100 G / M. DILD OG CITRON",
+    42.5,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
     5065490,
     "Røget laks (i skiver)",
     "200 G",
     62.95,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
+    5033676,
+    "Egetræsrøget laks i skiver",
+    "100 G / ROSSINI",
+    60.95,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
+    5024184,
+    "Røget laks i skiver",
+    "100 G / ROSSINI",
+    57.75,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
+    5024183,
+    "Røget laks",
+    "125 G / FILET ROYAL / ROSSINI",
+    73.5,
     "Køl",
     "Røget fisk og fiskevarer",
     0
@@ -479,6 +515,51 @@
     "Køl",
     "Røget fisk og fiskevarer",
     1
+   ],
+   [
+    1,
+    "Røget laks",
+    "300 G",
+    90.0,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
+    2,
+    "Laksestykke m. skind",
+    "600 G",
+    150.5,
+    "Kød og fisk",
+    "Fileter fisk, fersk",
+    0
+   ],
+   [
+    3,
+    "Røget laks",
+    "400 G",
+    99.0,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
+    4,
+    "Gravad laks",
+    "200 G",
+    60.0,
+    "Køl",
+    "Røget fisk og fiskevarer",
+    0
+   ],
+   [
+    5,
+    "Laksefilet m. skind",
+    "600 G",
+    90.56,
+    "Kød og fisk",
+    "Fileter fisk, fersk",
+    0
    ]
   ],
   "pasta": [
@@ -1517,6 +1598,84 @@
     "Køl",
     "Frisk Pasta",
     1
+   ]
+  ],
+  "LAKSEFILETER": [
+   [
+    5049402,
+    "Lakseportioner m. skind øko.",
+    "225 G / GLYNGØRE",
+    81.95,
+    "Kød og fisk",
+    "Fileter fisk, fersk",
+    1
+   ]
+  ],
+  "KYLLINGE PØLSER": [
+   [
+    5069182,
+    "Kyllinge cocktailpølser",
+    "150 G / GESTUS",
+    20.95,
+    "Køl",
+    "Pølser",
+    0
+   ],
+   [
+    5005497,
+    "Kyllingewienerpølser øko.",
+    "5 STK. / 250 G / HANEGAL",
+    49.5,
+    "Køl",
+    "Pølser",
+    1
+   ],
+   [
+    5040420,
+    "Frankfurter",
+    "6 STK. / 500 G / GØL",
+    50.5,
+    "Køl",
+    "Pølser",
+    0
+   ],
+   [
+    5010637,
+    "Wienerpølser",
+    "6 STK. / 330 G / LANGELÆNDER",
+    34.75,
+    "Køl",
+    "Pølser",
+    0
+   ]
+  ],
+  "GRØN PESTO": [
+   [
+    5006862,
+    "Pasta m. grøn pesto",
+    "275 G / DELICATE",
+    26.84,
+    "Køl",
+    "Måltidssalater",
+    0
+   ],
+   [
+    5045090,
+    "Grøn pesto m. basilikum",
+    "125 G / SO DELICATE",
+    24.95,
+    "Køl",
+    "Dressing, pesto, humus, mayo, mm.",
+    0
+   ],
+   [
+    2301100,
+    "Peberfrugt grøn",
+    "1 STK.",
+    9.0,
+    "Frugt og grønt",
+    "Peberfrugt",
+    0
    ]
   ]
  },

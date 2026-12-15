@@ -208,8 +208,9 @@ async def test_like_is_compared_with_like() -> None:
         item["name"]: (item["product"]["name"], item["packages"], item["cost"])
         for item in shop["items"]
     }
-    # Not the cheaper smoked salmon, which the shop's search puts first.
-    assert found["Laks"] == ("Laksefilet m. skind øko.", 1, 125.96)
+    # Not the cheaper smoked salmon, which the shop's search puts first - nor the dearer
+    # piece of salmon: the cheapest of what it surely is, however far down the search.
+    assert found["Laks"] == ("Laksefilet m. skind", 1, 90.56)
     # Spice, not the fresh curry paste; minced beef of the same fat, not 14-18%.
     assert found["Karry"] == ("Karry (madras)", 1, 5.91)
     assert found["Hakket oksekød"] == ("Hakket oksekød 8-12%", 1, 96.19)
