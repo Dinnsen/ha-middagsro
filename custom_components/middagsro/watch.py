@@ -22,9 +22,10 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 
 from .api import Product, RemaError, parse_time
-from .chains import CHAINS, REMA_ID, ChainError, _same_kind, as_offer, query_words, text_has
+from .chains import REMA_ID, ChainError, _same_kind, as_offer, other_shops, query_words, text_has
 from .const import DOMAIN
 from .phone import async_tell
+from .store_client import REMA, store_name
 
 if TYPE_CHECKING:
     from .mealplan import MealPlanner
@@ -48,7 +49,7 @@ def _invalid(key: str, **placeholders: str) -> ServiceValidationError:
 
 def chain_name(dealer_id: str) -> str:
     """REMA 1000, Netto, Lidl …"""
-    return "REMA 1000" if dealer_id == REMA_ID else CHAINS.get(dealer_id, dealer_id)
+    return store_name(REMA if dealer_id == REMA_ID else dealer_id)
 
 
 def _image(value: Any) -> str | None:
@@ -113,11 +114,11 @@ async def async_own_favorite(store: RemaPlanStore, raw: Any, add: bool) -> list[
     return store.own_favorites
 
 
-def _rema_deal(product: Product, now: datetime) -> dict[str, Any] | None:
-    """REMA's own offer on a product: now, or the coming one from the next avis."""
+def _own_deal(product: Product, now: datetime, own: str) -> dict[str, Any] | None:
+    """The family's own shop's offer on a product: now, or the coming one from the next avis."""
     base = {
         "source": "rema",
-        "dealer_id": REMA_ID,
+        "dealer_id": own,
         "heading": product.name,
         "underline": product.underline,
         "product_id": product.id,
@@ -202,7 +203,7 @@ async def async_deals(planner: MealPlanner) -> list[dict[str, Any]]:
             _LOGGER.debug("Watched products not read: %s", err)
     # The family's own shop first (REMA 1000, or the shop chosen instead), then the chains.
     own = planner.dealer_id
-    dealers = [own] + [d for d in store.settings["chains"] if d in CHAINS and d != own]
+    dealers = [own, *other_shops(planner)]
     offers: dict[str, list[dict[str, Any]]] = {}
     for dealer_id in dealers:
         try:
@@ -234,9 +235,9 @@ def _match(
             if product is not None:
                 kind["department"] = product.department
             fits = partial(_fits_kind, kind)
-            if product is not None and (deal := _rema_deal(product, now)):
+            if product is not None and (deal := _own_deal(product, now, dealers[0])):
                 deals.append(deal)
-                searched = [d for d in dealers if d != REMA_ID]  # REMA: its own price
+                searched = dealers[1:]  # the own shop: its own price
             else:
                 # REMA shows an offer's price only once it runs: until then, its avis.
                 searched = dealers
@@ -253,7 +254,7 @@ def _match(
                 **item,
                 "price": product.price if product else None,
                 "image": item.get("image") or (product.image if product else None),
-                "deals": deals,
+                "deals": [{**deal, "own": deal["dealer_id"] == dealers[0]} for deal in deals],
             }
         )
     return out
@@ -283,7 +284,7 @@ def _price(value: Any) -> str:
 
 def deal_line(deal: dict[str, Any]) -> str:
     """The offer as one line, e.g. 'REMA 1000: LETMÆLK 1,5% - 9,95 kr. til 24/10' with an icon."""
-    icon = "🛒" if deal["dealer_id"] == REMA_ID else "🏷️"
+    icon = "🛒" if deal.get("own", deal["dealer_id"] == REMA_ID) else "🏷️"
     text = f"{icon} {chain_name(deal['dealer_id'])}: {deal['heading']}"
     if deal.get("price") is not None:
         text += f" – {_price(deal['price'])}"

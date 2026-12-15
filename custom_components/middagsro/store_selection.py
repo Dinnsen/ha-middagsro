@@ -11,6 +11,7 @@ import uuid
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import RemaConfigEntry
@@ -83,6 +84,9 @@ async def _copy_plan(
     sent = {line["id"]: line for line in (existing or {}).get("shopping", []) if line.get("sent")}
     for line in plan["shopping"]:
         was_sent = line.get("sent") or sent.get(line["id"], {}).get("sent")
+        if (line.get("etilbud") or {}).get("on"):
+            # Another shop's item that is on the list in eTilbudsavis: not bought twice.
+            was_sent = was_sent or dt_util.now().isoformat()
         for key in (
             "product",
             "product_id",

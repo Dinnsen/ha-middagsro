@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from .api import Catalog
 from .const import CONF_SESSION
 from .coordinator import RemaConfigEntry
+from .etilbud import etilbud_list
 
 TO_REDACT = {CONF_EMAIL, CONF_PASSWORD, CONF_SESSION, "title", "unique_id", "bilka_user_id"}
 
@@ -91,6 +92,11 @@ async def async_get_config_entry_diagnostics(
             "watch_notify": "service"
             if settings["watch_notify"].startswith("notify.")
             else settings["watch_notify"],
+        },
+        "etilbud": {
+            "ready": etilbud_list(hass).ready,
+            "items": len(etilbud_list(hass).items),
+            "error": etilbud_list(hass).error,
         },
         "watched": len(data.store.watch),
         "watch_sent": len(data.store.watch_sent),

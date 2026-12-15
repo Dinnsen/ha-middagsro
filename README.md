@@ -220,6 +220,15 @@ Under **Indstillinger → Andre butikker** you can choose other chains you also 
 - In **Favoritter**, the same logo shows which of your favourite products are cheaper elsewhere that week.
 - The offers come from the chains' own weekly aviser on Tjek (eTilbudsavis), the same source as REMA's avis. An item only counts as cheaper when it is the same kind of item (same words, fat percentage and organic or not), compared per kilo, litre or piece.
 
+### Share the list in eTilbudsavis (experimental)
+
+Under **Indstillinger → eTilbudsavis** you log in with a code sent by e-mail and pick one of your lists. Share that list in the eTilbudsavis app with the rest of the family – they don't need Home Assistant.
+
+- **Send til eTilbudsavis** under Indkøb puts every shop's items on the list at once, each under its shop, and offers with their price.
+- Ticks and amounts on the other shops' items follow **both ways**. The list is read every 5 minutes and when Indkøb is opened. It is also shown under Indkøb, where everything on it can be ticked off.
+- An item deleted or moved in Middagsro leaves the list. What is bought, and what the family wrote on it themselves, is left alone.
+- eTilbudsavis has no official access to the lists, so the connection may stop working.
+
 ### Health (*Sundhed*)
 
 <img src="docs/images/health.png" alt="Nutrition per dinner: kcal, protein, carbs, fat and fibre, per day" width="100%">
@@ -389,6 +398,7 @@ The settings apply every time a meal plan is made and are stored per REMA 1000 a
 | **What the AI must remember** (*Det skal AI'en huske*) | Standing points for every plan, e.g. "always fresh broccoli with salmon". Also on the front page, typed or dictated. | – |
 | **Nutrition** (*Næring*) | Targets per dinner for an adult: kcal and the split of protein, carbs and fat. | Off |
 | **Other shops** (*Andre butikker*) | The chains you also shop in, for their offers, prices and shopping lists. | – |
+| **eTilbudsavis** | Send the shopping list to a list that can be shared with the family. | Off |
 | **Watch list and notifications** (*Overvågning og beskeder*) | Where to tell when something watched comes on offer: a phone (Companion app) or Home Assistant. The food budget's 80 % notice goes there too. | Off |
 | **Mealie** | Use the family's Mealie recipes, save recipes there and fill Mealie's meal planner. | Off |
 | **Food budget** (*Madbudget*) | The monthly amount for food (0 = off). With it, a plan's budget is what is left of its week, and *Budget* above isn't used. Optionally a notification at 80 % of the week. | Off |
@@ -522,7 +532,9 @@ Feel free to open an [issue](https://github.com/Dinnsen/ha-middagsro/issues) wit
 Credentials are stored in Home Assistant and used with the selected shop's login service.
 For meal planning, settings, offers, favourite dishes, wishes and previous meals are
 sent to the selected AI service. When Spisekammer is used, ingredient names and
-quantities are included. Credentials and email are not sent to the AI. Navigation
+quantities are included. Credentials and email are not sent to the AI. When
+eTilbudsavis is connected, the e-mail address and login token are stored in Home
+Assistant, and the items sent go to eTilbudsavis. Navigation
 preferences are stored locally in the browser.
 
 ## Support

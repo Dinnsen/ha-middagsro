@@ -58,6 +58,8 @@ CHAINS: dict[str, str] = {
     "603dfL": "Min Købmand",
     "70d42L": "ABC Lavpris",
 }
+# Every shop that can be chosen next to the family's own.
+SHOPS: dict[str, str] = {REMA_ID: "REMA 1000", **CHAINS}
 # Aviser that are not about food.
 # Parts of a label that make it a catalogue of other things than food ...
 _NONFOOD = (
@@ -391,6 +393,11 @@ def bilka_entry(product: Product) -> dict[str, Any]:
     }
 
 
+def other_shops(planner: ProductMatcher) -> list[str]:
+    """The shops chosen next to the family's own (REMA 1000 too, when it isn't that)."""
+    return [d for d in planner.store.settings["chains"] if d in SHOPS and d != planner.dealer_id]
+
+
 def wants_bilka(planner: ProductMatcher) -> bool:
     """Bilka's prices on every item: when Bilka is among the chains (and not the shop)."""
     return BILKA_ID in planner.store.settings["chains"] and planner.dealer_id != BILKA_ID
@@ -421,7 +428,7 @@ async def async_compare(planner: MealPlanner, plan_id: str) -> dict[str, Any]:
     plan = planner.store.get_plan(plan_id)
     if plan is None:
         raise _invalid("plan_not_found")
-    chosen = [d for d in planner.store.settings["chains"] if d in CHAINS]
+    chosen = other_shops(planner)
     offers: list[dict[str, Any]] = []
     for dealer_id in chosen:
         try:
@@ -463,7 +470,7 @@ async def async_compare_products(
 ) -> dict[str, dict[str, Any]]:
     """REMA products (the family's favourites) that are cheaper in another chain on a day."""
     offers: list[dict[str, Any]] = []
-    for dealer_id in [d for d in planner.store.settings["chains"] if d in CHAINS]:
+    for dealer_id in other_shops(planner):
         try:
             offers += await planner.chains.async_offers(dealer_id)
         except ChainError as err:
@@ -571,7 +578,7 @@ async def async_search_everywhere(planner: MealPlanner, query: str) -> dict[str,
     products.sort(key=lambda p: not fits[id(p)][1])
     now = datetime.now(UTC)
     offers: list[dict[str, Any]] = []
-    for dealer_id in [d for d in planner.store.settings["chains"] if d in CHAINS]:
+    for dealer_id in other_shops(planner):
         try:
             found = await planner.chains.async_offers(dealer_id)
         except ChainError as err:
@@ -694,9 +701,10 @@ async def async_move_line(
     if plan is None:
         raise _invalid("plan_not_found")
     line = _line(plan, line_id)
-    if dealer_id is not None and dealer_id not in CHAINS:
+    if dealer_id is not None and dealer_id not in SHOPS:
         raise _invalid("chain_not_found")
     packages = int(line.get("packages") or 1)
+    line.pop("etilbud", None)  # another shop: the item there is no longer right (etilbud.py)
     if dealer_id:
         line["buy_at"] = dealer_id
         line["chain_price"] = price
@@ -728,7 +736,7 @@ async def async_add_offer(
         raise _invalid("plan_not_found")
     dealer_id = str(offer.get("dealer_id") or "")
     heading = str(offer.get("heading") or "").strip()[:200]
-    if dealer_id not in CHAINS or not heading:
+    if dealer_id not in SHOPS or not heading:
         raise _invalid("chain_not_found")
     try:
         price = float(offer["price"]) if offer.get("price") is not None else None
@@ -741,7 +749,7 @@ async def async_add_offer(
             "amount": 1,
             "unit": "pk",
             "search": heading.lower(),
-            "category": CHAINS[dealer_id],
+            "category": SHOPS[dealer_id],
             "must_have": False,
             "added": True,
             "chain_only": True,  # not a REMA item: deleting it from the shop's list removes it

@@ -30,8 +30,7 @@ from .budget import (
 )
 from .candidates import SORTS as CANDIDATE_SORTS, async_candidates
 from .chains import (
-    CHAINS,
-    REMA_ID,
+    SHOPS,
     ChainError,
     async_add_offer,
     async_add_rema_offer,
@@ -44,6 +43,7 @@ from .chains import (
 )
 from .const import DOMAIN
 from .coordinator import RemaConfigEntry
+from .etilbud import etilbud_list
 from .freezer import async_generate as async_generate_freezer, async_portions
 from .health import plan_health
 from .inventory import inventory, surplus
@@ -282,6 +282,8 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
             "allergies": list(ALLERGY_OPTIONS),
             "frequencies": list(FAVORITE_FREQUENCIES),
         },
+        # The shared list in eTilbudsavis (etilbud.py), never its login.
+        "etilbud": etilbud_list(hass).public(),
         # Digital receipts (REMA only): the list, per-item stats and count.
         "receipts": _receipts_payload(data.receipts) if data.receipts is not None else None,
     }
@@ -483,6 +485,118 @@ async def ws_receipt_login_remove(
         await async_unbook_receipts(entry.runtime_data.store, removed)
         entry.runtime_data.planner._notify()
     connection.send_result(msg["id"], {"logins": coordinator.logins_public()})
+
+
+# ------------------------------------------------------------------ the list in eTilbudsavis
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "middagsro/etilbud/code", ENTRY: str, vol.Required("email"): str}
+)
+@websocket_api.async_response
+@_wrap
+async def ws_etilbud_code(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Have eTilbudsavis send a login code by e-mail."""
+    await etilbud_list(hass).async_send_code(msg["email"])
+    connection.send_result(msg["id"], etilbud_list(hass).public())
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "middagsro/etilbud/login", ENTRY: str, vol.Required("code"): str}
+)
+@websocket_api.async_response
+@_wrap
+async def ws_etilbud_login(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Log in with the code."""
+    await etilbud_list(hass).async_confirm_code(msg["code"])
+    connection.send_result(msg["id"], etilbud_list(hass).public())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "middagsro/etilbud/lists", ENTRY: str})
+@websocket_api.async_response
+@_wrap
+async def ws_etilbud_lists(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Read the account's lists, to choose another."""
+    await etilbud_list(hass).async_load_lists()
+    connection.send_result(msg["id"], etilbud_list(hass).public())
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "middagsro/etilbud/choose", ENTRY: str, vol.Required("list_id"): int}
+)
+@websocket_api.async_response
+@_wrap
+async def ws_etilbud_choose(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Use one of the account's lists."""
+    await etilbud_list(hass).async_choose(msg["list_id"])
+    connection.send_result(msg["id"], etilbud_list(hass).public())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "middagsro/etilbud/logout", ENTRY: str})
+@websocket_api.async_response
+@_wrap
+async def ws_etilbud_logout(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Stop using eTilbudsavis (the list there is left as it is)."""
+    await etilbud_list(hass).async_logout()
+    connection.send_result(msg["id"], etilbud_list(hass).public())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/etilbud/refresh",
+        ENTRY: str,
+        vol.Optional("force", default=False): bool,
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_etilbud_refresh(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Read the list now (not when it has just been read, unless forced)."""
+    await etilbud_list(hass).async_refresh(msg["force"])
+    connection.send_result(msg["id"], etilbud_list(hass).public())
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "middagsro/etilbud/send", ENTRY: str, vol.Required("plan_id"): str}
+)
+@websocket_api.async_response
+@_wrap
+async def ws_etilbud_send(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Put a plan's items on the list, each under its shop."""
+    planner = _entry(hass, msg).runtime_data.planner
+    connection.send_result(msg["id"], await etilbud_list(hass).async_send(planner, msg["plan_id"]))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/etilbud/tick",
+        ENTRY: str,
+        vol.Required("client_id"): str,
+        vol.Required("ticked"): bool,
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_etilbud_tick(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Tick an item on the list on or off."""
+    await etilbud_list(hass).async_tick(msg["client_id"], msg["ticked"])
+    connection.send_result(msg["id"], etilbud_list(hass).public())
 
 
 @websocket_api.websocket_command(
@@ -1647,7 +1761,7 @@ async def ws_chains(
     {
         vol.Required("type"): "middagsro/chains/offers",
         ENTRY: str,
-        vol.Required("dealer_id"): vol.In([REMA_ID, *CHAINS]),
+        vol.Required("dealer_id"): vol.In(list(SHOPS)),
         vol.Optional("force", default=False): bool,
     }
 )
@@ -1704,7 +1818,7 @@ async def ws_chain_products(
         ENTRY: str,
         vol.Required("plan_id"): str,
         vol.Required("line_id"): str,
-        vol.Required("dealer_id"): vol.Any(None, vol.In(list(CHAINS))),
+        vol.Required("dealer_id"): vol.Any(None, vol.In(list(SHOPS))),
         vol.Optional("price"): vol.Any(None, vol.Coerce(float)),
         vol.Optional("heading"): vol.Any(None, str),
     }
@@ -1779,7 +1893,7 @@ async def ws_chain_line(
         vol.Required("type"): "middagsro/chains/clear",
         ENTRY: str,
         vol.Required("plan_id"): str,
-        vol.Required("dealer_id"): vol.In(list(CHAINS)),
+        vol.Required("dealer_id"): vol.In(list(SHOPS)),
     }
 )
 @websocket_api.async_response
@@ -2268,6 +2382,14 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_receipt,
         ws_receipt_login_add,
         ws_receipt_login_remove,
+        ws_etilbud_code,
+        ws_etilbud_login,
+        ws_etilbud_lists,
+        ws_etilbud_choose,
+        ws_etilbud_logout,
+        ws_etilbud_refresh,
+        ws_etilbud_send,
+        ws_etilbud_tick,
         ws_settings,
         ws_store_switch,
         ws_store_ask,
