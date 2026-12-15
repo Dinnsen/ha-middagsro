@@ -450,6 +450,18 @@ class EtilbudList:
             await self._store.async_save(self.data)
         await self.async_refresh(force=True)
 
+    async def async_remove_list(self) -> None:
+        """Take the list out of Middagsro: not shown, sent to or followed any more.
+
+        The login is kept, so a list can be picked again. The list there is left as it is.
+        """
+        async with self._lock:
+            await self._async_drop_refs()
+            self.data.pop("list_id", None)
+            self.data.pop("list_name", None)
+            self.items, self.error = [], None
+            await self._store.async_save(self.data)
+
     async def async_logout(self) -> None:
         """Stop using eTilbudsavis. The list there is left as it is."""
         async with self._lock:

@@ -227,6 +227,7 @@ Under **Indstillinger → eTilbudsavis** you log in with a code sent by e-mail a
 - **Send til eTilbudsavis** under Indkøb puts every shop's items on the list at once, each under its shop, and offers with their price.
 - Ticks and amounts on the other shops' items follow **both ways**. The list is read every 5 minutes and when Indkøb is opened. It is also shown under Indkøb, where everything on it can be ticked off.
 - An item deleted or moved in Middagsro leaves the list. What is bought, and what the family wrote on it themselves, is left alone.
+- **Fjern** on the list takes it out of Middagsro again. The list in eTilbudsavis is left as it is.
 - eTilbudsavis has no official access to the lists, so the connection may stop working.
 
 ### Health (*Sundhed*)

@@ -546,6 +546,7 @@ class NemligClient:
         self._logged_in = False
         self._login_lock = asyncio.Lock()
         self._change = asyncio.Lock()
+        self._settings_lock = asyncio.Lock()
         self._settings: dict[str, Any] = {}
         self._groups: list[tuple[str, str]] = []
         self._settings_at = 0.0
@@ -632,8 +633,9 @@ class NemligClient:
                         if status >= 400:
                             raise NemligError(f"Nemlig.com answered HTTP {status}")
                         return await response.json(content_type=None)
-            except (aiohttp.ClientError, TimeoutError, ValueError):
+            except (aiohttp.ClientError, TimeoutError, ValueError) as err:
                 # Never expose request URLs, credentials or response bodies.
+                _LOGGER.debug("Nemlig.com %s: %s", URL(url).path, type(err).__name__)
                 raise RemaConnectionError("Could not reach Nemlig.com") from None
             if not (status in _REDIRECTS and location and _queue_url(location)):
                 raise NemligError(f"Nemlig.com sendte videre (HTTP {status})")
@@ -759,13 +761,28 @@ class NemligClient:
     # ------------------------------------------------------------ settings and offers
 
     async def _async_settings(self) -> dict[str, Any]:
-        """The account's delivery zone, time slot and the catalogue's stamp."""
-        if self._settings and time.monotonic() - self._settings_at < SETTINGS_TTL:
-            return self._settings
-        page = await self._call("GET", f"{SITE}/tilbud", params={"GetAsJson": 1})
+        """The account's delivery zone, time slot and the catalogue's stamp.
+
+        From the offer page as data; when the webshop only shows it as a page, from the
+        basket, which has the account's own zone and time slot too.
+        """
+        async with self._settings_lock:  # a whole list is searched at once: read it once
+            if self._settings and time.monotonic() - self._settings_at < SETTINGS_TTL:
+                return self._settings
+            return await self._async_read_settings()
+
+    async def _async_read_settings(self) -> dict[str, Any]:
+        page: Any = None
+        try:
+            page = await self._call("GET", f"{SITE}/tilbud", params={"GetAsJson": 1})
+        except (NemligError, RemaConnectionError) as err:
+            _LOGGER.debug("Nemlig.com's offer page could not be read: %s", err)
         settings = page.get("Settings") if isinstance(page, dict) else None
         if not isinstance(settings, dict) or not settings.get("TimeslotUtc"):
-            raise NemligError("Nemlig.com's offer page could not be read")
+            page, settings = {}, await self._async_basket()
+            if not settings.get("TimeslotUtc"):
+                raise NemligError("Nemlig.com's delivery zone could not be read")
+            settings = {key: settings.get(key) for key in ("TimeslotUtc", "DeliveryZoneId")}
         self._settings = settings
         self._groups = offer_groups(page.get("content"))
         self._settings_at = time.monotonic()

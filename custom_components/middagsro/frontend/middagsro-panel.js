@@ -729,7 +729,23 @@ class Rema1000Panel extends HTMLElement {
   _addToRemaList(productId, name) {
     const todo = this._quickTodo();
     if (todo) return this._addToTodo(todo, name);
-    this._run(() => this._ws("middagsro/list/add", { product_id: Number(productId), amount: 1 }), `${name} er sat på ${this._listName()}.`);
+    this._run(() => this._ws("middagsro/list/add", { product_id: Number(productId), name, amount: 1 }), `${name} er sat på ${this._listName()}.`);
+  }
+
+  // Something typed straight on the shop's own list. A webshop's basket only takes products.
+  _takesText() {
+    return !this._state?.shop?.bilka_cart;
+  }
+
+  _addTextToList(name, amount = 1) {
+    const todo = this._quickTodo();
+    if (todo) return this._addToTodo(todo, amount > 1 ? `${amount}× ${name}` : name);
+    return this._run(() => this._ws("middagsro/list/add", { name, amount }), `${name} er sat på ${this._listName()}.`);
+  }
+
+  // Added to the meal plan's items. In a shop without a login they are on the list once sent.
+  _planAdded(name) {
+    return this._hasPrices() ? `${name} er tilføjet til indkøbslisten.` : `${name} er lagt i madplanens kurv – den kommer på indkøbslisten, når I sender.`;
   }
 
   _addToTodo(todo, name) {
@@ -1196,9 +1212,13 @@ class Rema1000Panel extends HTMLElement {
       "et-lists": () => this._run(() => this._ws("middagsro/etilbud/lists")),
       "et-choose": () =>
         this._run(() => this._ws("middagsro/etilbud/choose", { list_id: Number(arg) }), () => `Forbundet med ${this._state.etilbud?.list_name}.`),
+      "et-remove": () => {
+        if (!confirm("Fjern listen fra Middagsro? Listen i eTilbudsavis bliver, som den er.")) return;
+        this._run(() => this._ws("middagsro/etilbud/remove"), "Listen vises ikke længere i Middagsro.");
+      },
       "et-logout": () => {
-        if (!confirm("Afbryd forbindelsen til eTilbudsavis? Listen dér bliver, som den er.")) return;
-        this._run(() => this._ws("middagsro/etilbud/logout"), "Forbindelsen er afbrudt.");
+        if (!confirm("Log ud af eTilbudsavis? Listen dér bliver, som den er.")) return;
+        this._run(() => this._ws("middagsro/etilbud/logout"), "I er logget ud af eTilbudsavis.");
       },
       "et-refresh": () => this._run(() => this._ws("middagsro/etilbud/refresh", { force: true }), "Listen er opdateret."),
       "et-send": () => this._editPlan(
@@ -2099,11 +2119,12 @@ class Rema1000Panel extends HTMLElement {
       "shop-search": () => this._shopSearchRun(arg),
       "shop-offer-add": () => {
         const offer = this._shopSearch.main?.offers?.[Number(arg)];
-        if (!offer || !this._plan) return;
+        if (!offer) return;
+        if (!this._plan) return actions["shop-offer-add-list"]();
         this._shopSearch.main = { query: "", results: [], offers: [], loading: false };
         this._editPlan(
           () => this._ws("middagsro/chains/rema_add", { offer, plan_id: this._plan.id }),
-          `${offer.heading} er tilføjet til indkøbslisten.`
+          this._planAdded(offer.heading)
         );
       },
       "shop-offer-add-list": () => {
@@ -2112,7 +2133,7 @@ class Rema1000Panel extends HTMLElement {
         this._shopSearch.main = { query: "", results: [], offers: [], loading: false };
         const todo = this._quickTodo();
         if (todo) return this._addToTodo(todo, offer.heading);
-        this._run(() => this._ws("middagsro/chains/rema_add", { offer, plan_id: null }), `${offer.heading} er sat på REMA-listen.`);
+        this._run(() => this._ws("middagsro/chains/rema_add", { offer, plan_id: null }), `${offer.heading} er sat på ${this._listName()}.`);
       },
       "shop-add-list": () => {
         const [part, idx] = String(arg).split("|");
@@ -2129,18 +2150,26 @@ class Rema1000Panel extends HTMLElement {
       "shop-add-text": () => {
         const search = this._shopSearch[arg];
         const name = search?.query.trim();
-        if (!name || !this._plan) return;
+        if (!name) return;
         this._shopSearch[arg] = { query: "", results: [], offers: [], loading: false };
+        if (!this._plan) return this._addTextToList(name);
         this._editPlan(
           () => this._ws("middagsro/plan/add", { plan_id: this._plan.id, name, part: arg }),
-          `${name} er tilføjet til indkøbslisten.`
+          this._planAdded(name)
         );
+      },
+      "shop-text-list": () => {
+        const name = this._shopSearch[arg]?.query.trim();
+        if (!name) return;
+        this._shopSearch[arg] = { query: "", results: [], offers: [], loading: false };
+        this._addTextToList(name);
       },
       "shop-add": () => {
         const [part, idx] = String(arg).split("|");
         const product = this._shopSearch[part]?.results[Number(idx)];
-        if (!product || !this._plan) return;
+        if (!product) return;
         this._shopSearch[part] = { query: "", results: [], loading: false };
+        if (!this._plan) return this._addToRemaList(product.id, product.name);
         this._editPlan(
           () => this._ws("middagsro/plan/add", { plan_id: this._plan.id, product_id: product.id, part }),
           `${product.name} er tilføjet til indkøbslisten.`
@@ -4575,7 +4604,8 @@ class Rema1000Panel extends HTMLElement {
     const text = search.query.trim();
     const typed = !this._hasPrices() && text && !search.loading && search.searched
       ? `<div class="result-pair"><button class="result" data-action="shop-add-text" data-arg="${part}" ${this._busy ? "disabled" : ""}>
-          <span><b>${esc(text)}</b><span class="muted">Som fritekst</span></span><span class="add">+ Tilføj</span></button></div>`
+          <span><b>${esc(text)}</b><span class="muted">Som fritekst</span></span><span class="add">+ Tilføj</span></button>
+          ${this._plan ? `<button class="btn small to-rema" data-action="shop-text-list" data-arg="${part}" ${this._busy ? "disabled" : ""} title="Direkte på indkøbslisten, ikke på madplanens">+ Indkøbslisten</button>` : ""}</div>`
       : "";
     const offers = !search.loading && search.offers?.length
       ? `<p class="muted small avis-head">I ${esc(this._shopGen())} avis</p>${search.offers
@@ -4584,7 +4614,7 @@ class Rema1000Panel extends HTMLElement {
               ${o.image ? `<img src="${esc(o.image)}" alt="">` : ""}
               <span><b>${esc(o.heading)}</b><span class="muted">${esc([o.description, o.price != null ? kr(o.price) : ""].filter(Boolean).join(" · "))}</span></span>
               <span class="badge offer">Avis</span><span class="add">+ Tilføj</span></button>
-              ${this._isRema() ? `<button class="btn small to-rema" data-action="shop-offer-add-list" data-arg="${i}" ${this._busy ? "disabled" : ""} title="Direkte på ${esc(this._quickTodo()?.name || "REMA-listen i appen")}, ikke på madplanens liste">${esc(this._quickLabel())}</button>` : ""}</div>`
+              ${this._isRema() || (this._plan && this._takesText()) ? `<button class="btn small to-rema" data-action="shop-offer-add-list" data-arg="${i}" ${this._busy ? "disabled" : ""} title="Direkte på ${esc(this._quickTodo()?.name || (this._isRema() ? "REMA-listen i appen" : "indkøbslisten"))}, ikke på madplanens liste">${this._isRema() ? esc(this._quickLabel()) : "+ Indkøbslisten"}</button>` : ""}</div>`
           )
           .join("")}`
       : "";
@@ -5396,7 +5426,7 @@ class Rema1000Panel extends HTMLElement {
   _shoppingView() {
     const plan = this._plan;
     const rema = this._state.rema_list;
-    let planHtml = `<div class="card">Der er ingen madplan endnu.</div>`;
+    let planHtml = `<div class="card"><p>Der er ingen madplan endnu. I kan stadig sætte varer på ${esc(this._listName())}.</p>${this._shopSearchHtml("main")}</div>`;
     if (plan) {
       const groups = {};
       const compare = this._ensureCompare();
@@ -5848,11 +5878,12 @@ class Rema1000Panel extends HTMLElement {
         .join("");
       return card(`${intro}
         ${et.error ? `<div class="banner warn">${esc(et.error)}</div>` : ""}
-        ${et.ready ? `<p>✓ Forbundet med <b>${esc(et.list_name)}</b> <span class="muted small">· ${esc(et.email)}</span></p>` : lists.length ? "<h3>Vælg en liste</h3>" : '<p class="muted">I har ingen lister i eTilbudsavis endnu. Opret en i appen, og hent listerne igen.</p>'}
+        ${et.ready ? `<p>✓ Forbundet med <b>${esc(et.list_name)}</b> <span class="muted small">· ${esc(et.email)}</span></p>` : lists.length ? "<h3>Vælg en liste</h3>" : '<p class="muted">I er logget ind, men har ikke valgt en liste. Hent listerne, og vælg en – eller opret en i eTilbudsavis først.</p>'}
         ${!et.ready || lists.length > 1 ? `<div class="checks et-lists">${pick}</div>` : ""}
         <div class="row wrap actions">
-          <button class="btn small" data-action="et-lists" ${busy}>${et.ready ? "Vælg en anden liste" : "Hent listerne igen"}</button>
-          <button class="btn small danger" data-action="et-logout" ${busy}>Afbryd</button>
+          <button class="btn small" data-action="et-lists" ${busy}>${et.ready ? "Vælg en anden liste" : "Hent listerne"}</button>
+          ${et.ready ? `<button class="btn small" data-action="et-remove" ${busy}>Fjern listen</button>` : ""}
+          <button class="btn small danger" data-action="et-logout" ${busy}>Log ud</button>
         </div>
         ${note}`);
     }
@@ -5875,10 +5906,11 @@ class Rema1000Panel extends HTMLElement {
   // What is on the list in eTilbudsavis now, under its shops, to tick off here too.
   _etListHtml() {
     const et = this._state.etilbud;
-    if (!et?.ready && !et?.expired) return "";
+    if (!et?.ready && !(et?.expired && et.list_id)) return "";
     if (et.expired) {
       return `<div class="card"><div class="row between wrap"><div><div class="kicker">eTilbudsavis</div><h2>Log ind igen</h2></div>
-        <button class="btn small" data-action="settings-open" data-arg="etilbud">Log ind</button></div></div>`;
+        <div class="row"><button class="btn small" data-action="settings-open" data-arg="etilbud">Log ind</button>
+        <button class="btn small" data-action="et-remove" ${this._busy ? "disabled" : ""}>Fjern</button></div></div></div>`;
     }
     const shops = new Map();
     for (const item of et.items) {
@@ -5896,7 +5928,8 @@ class Rema1000Panel extends HTMLElement {
     return `<div class="card et-card">
       <div class="row between wrap">
         <div><div class="kicker">eTilbudsavis · ${esc(et.list_name)}</div><h2>${left} ${left === 1 ? "vare" : "varer"} mangler</h2></div>
-        <button class="btn small" data-action="et-refresh" ${this._busy ? "disabled" : ""}>Opdatér</button>
+        <div class="row"><button class="btn small" data-action="et-refresh" ${this._busy ? "disabled" : ""}>Opdatér</button>
+        <button class="btn small" data-action="et-remove" ${this._busy ? "disabled" : ""} title="Vis ikke listen i Middagsro">Fjern</button></div>
       </div>
       ${et.error ? `<div class="banner warn">${esc(et.error)}</div>` : ""}
       ${groups.length
@@ -8810,21 +8843,25 @@ Object.assign(V3_METHODS, {
     if (!shops.length) return info;
     const opts = [
       { key: "own", name: own.name, sub: "Madplanens butik", goods: own.total, fee: 0, feeText: "Ingen gebyrer", color: "var(--g-mejeri)", count: own.priced, of: own.count },
-      ...shops.map((x, i) => { const f = this._v3Fees(x, x.total); return { key: x.entry_id, shop: x, name: x.name, sub: f.sub, goods: x.total, fee: x.items.length ? f.fee : 0, feeText: f.text, warn: f.warn, real: f.real, color: ["var(--g-kolonial)", "var(--g-drikke)"][i % 2], count: x.items.length, of: own.count }; }),
+      ...shops.map((x, i) => { const f = this._v3Fees(x, x.total); return { key: x.entry_id, shop: x, name: x.name, sub: f.sub, goods: x.total, fee: x.items.length ? f.fee : 0, feeText: f.text, warn: f.warn, real: f.real, color: ["var(--g-kolonial)", "var(--g-drikke)"][i % 2], count: x.items.length, of: own.count, error: x.error }; }),
     ];
+    const open = opts.filter((o) => !o.error);
     const max = Math.max(...opts.map((o) => o.goods + o.fee), 1);
     const full = opts.filter((o) => (o.key === "own" || o.count === o.of) && o.goods > 0);
-    const best = (full.length ? full : opts).reduce((a, o) => (o.goods + o.fee < a.goods + a.fee ? o : a));
+    const best = (full.length ? full : open).reduce((a, o) => (o.goods + o.fee < a.goods + a.fee ? o : a));
     const f = s.fees;
     const anim = this._v3Anim("cmp", `${key}|${f.bilka}|${f.nemlig}|${f.zones}`);
     return `<div class="card compare${anim}">
       <div class="row between wrap"><div><div class="kicker">Hvad koster kurven andre steder?</div><h2>${esc(opts.map((o) => o.name).join(", ").replace(/, ([^,]*)$/, " og $1"))}</h2>
         <p class="sub">De samme ${own.count} varer, søgt med jeres egne priser – med levering og gebyrer. Middagsro lægger kun varerne i kurven; I vælger selv tid og bestiller.</p></div>
         <span class="pill good">Billigst: ${esc(best.name)}</span></div>
-      <div class="race">${opts.map((o, i) => { const tot = o.goods + o.fee, diff = tot - opts[0].goods; return `<div class="lane" style="animation-delay:${i * 0.1}s">
+      <div class="race">${opts.map((o, i) => { if (o.error) return `<div class="lane" style="animation-delay:${i * 0.1}s">
+        <div class="ln-head"><span class="mono big" style="background:${o.color}">${esc(o.name[0])}</span><div><b>${esc(o.name)}</b><small>Kunne ikke søges lige nu</small></div></div>
+        <div class="ln-foot"><span>Prisen kendes ikke, fordi ${esc(o.name)} ikke svarede på søgningen.</span></div>
+        <button class="btn xfer" data-action="v3-cmp-retry">Prøv igen</button></div>`; const tot = o.goods + o.fee, diff = tot - opts[0].goods; return `<div class="lane" style="animation-delay:${i * 0.1}s">
         <div class="ln-head"><span class="mono big" style="background:${o.color}">${esc(o.name[0])}</span><div><b>${esc(o.name)}</b><small>${esc(o.sub)}</small></div><span class="ln-tot num">${V3.krd(tot, 2)}</span></div>
         <div class="ln-bar"><i class="goods" style="width:${((o.goods / max) * 100).toFixed(1)}%;background:${o.color}"></i><i class="fee" style="width:${((o.fee / max) * 100).toFixed(1)}%"></i></div>
-        <div class="ln-foot"><span>Varer ${V3.krd(o.goods, 2)}${o.count < o.of ? ` · ${o.count} af ${o.of} fundet` : ""}</span><span>${esc(o.feeText)}</span>${o.warn ? `<span class="up">${esc(o.warn)}</span>` : ""}${o.key === "own" ? "" : `<span class="${diff > 0 ? "up" : "down"}">${diff > 0 ? "+" : "−"}${V3.krd(Math.abs(diff), 2)} mod ${esc(opts[0].name)}</span>`}</div>
+        <div class="ln-foot"><span>Varer ${V3.krd(o.goods, 2)}${o.count < o.of ? ` · ${o.count} af ${o.of} fundet` : ""}${o.shop?.failed ? ` · ${o.shop.failed} kunne ikke søges` : ""}</span><span>${esc(o.feeText)}</span>${o.warn ? `<span class="up">${esc(o.warn)}</span>` : ""}${o.key === "own" ? "" : `<span class="${diff > 0 ? "up" : "down"}">${diff > 0 ? "+" : "−"}${V3.krd(Math.abs(diff), 2)} mod ${esc(opts[0].name)}</span>`}</div>
         ${o.key === "own" ? "" : o.shop.basket ? `<button class="btn ${o === best ? "primary" : ""} xfer" data-action="v3-xfer" data-arg="${esc(o.key)}" ${o.count ? "" : "disabled"}>${V3.ic("truck", 16)} Læg i kurven hos ${esc(o.name)}</button>` : `<span class="sub">Log ind på ${esc(o.name)} i Middagsro for at lægge varerne i kurven.</span>`}</div>`; }).join("")}</div>
       <details class="fees"${s.feesOpen ? " open" : ""} data-fold="v3fees"><summary>Gebyrer og levering</summary>
         <div class="fee-grid">
@@ -9020,13 +9057,20 @@ Object.assign(V3_METHODS, {
     this._addToRemaList(p.id, p.name);
   },
 
+  // Typed text goes where the shop's products go: straight on the list when the shop has no
+  // products of its own, or there is no plan to put it in.
+  _textDirect() {
+    return this._takesText() && (!this._hasPrices() || !this._plan);
+  },
+
   _v3QuickText(from) {
     const s = this._v3s();
     const name = s.q.trim();
-    if (!name || !this._plan) return;
+    if (!name || !(this._plan || this._takesText())) return;
     this._v3Fly(from, name.split(" ")[0]);
     s.q = ""; s.hits = []; s.hitsQ = "";
-    this._editPlan(() => this._ws("middagsro/plan/add", { plan_id: this._plan.id, name, part: "main" }), `${name} er tilføjet til indkøbslisten.`);
+    if (this._textDirect()) return this._addTextToList(name);
+    this._editPlan(() => this._ws("middagsro/plan/add", { plan_id: this._plan.id, name, part: "main" }), this._planAdded(name));
   },
 
   /* ------------------------------------------------------------------ events */
@@ -9692,7 +9736,7 @@ Object.assign(V3_METHODS, {
       if (k.searching && !hits.length) html = [0, 1, 2].map(() => '<div class="qk-skel"><i></i><span></span></div>').join("");
       html += hits.map((h, i) => `<button class="qk-row${i === k.sel ? " sel" : ""}" data-action="v3-qk-pick" data-arg="${i}" style="--i:${i}"><span class="qimg">${V3.pic(h.image, V3.groupOf(h.name))}</span>
         <span class="qk-t"><b>${esc(V3.clean(h.name))}</b><small>${esc(h.underline || "")}${h.price ? ` · ${V3.fmt(h.price, 2)} kr.` : ""}</small></span>${i === k.sel ? `${qty}<kbd>${V3.ic("enter", 16)}</kbd>` : `<span class="qk-plus">${V3.ic("plus", 16)}</span>`}</button>`).join("");
-      if (this._plan && !k.searching) html += `<button class="qk-row qk-free${hits.length ? "" : " sel"}" data-action="v3-qk-text" style="--i:${hits.length}"><span class="qk-ic" style="--qc:var(--secondary-text-color)">${V3.ic("pen", 18)}</span><span class="qk-t"><b>“${esc(p.name)}”</b><small>som fri tekst på madplanens liste</small></span></button>`;
+      if ((this._plan || this._takesText()) && !k.searching) html += `<button class="qk-row qk-free${hits.length ? "" : " sel"}" data-action="v3-qk-text" style="--i:${hits.length}"><span class="qk-ic" style="--qc:var(--secondary-text-color)">${V3.ic("pen", 18)}</span><span class="qk-t"><b>“${esc(p.name)}”</b><small>som fri tekst på ${this._textDirect() ? esc(this._listName()) : "madplanens liste"}</small></span></button>`;
       if (!html) html = '<p class="qk-empty">Skriv lidt mere …</p>';
     } else {
       const often = k.often || [];
@@ -9744,7 +9788,7 @@ Object.assign(V3_METHODS, {
     for (let i = 0; i < qty; i++) k.added.push(label);
     this._v3QkDone("check");
     if (todo) return this._run(() => this._hass.callService("todo", "add_item", { item: qty > 1 ? `${qty}× ${product.name}` : product.name }, { entity_id: todo.id }), "");
-    return this._run(() => this._ws("middagsro/list/add", { product_id: Number(product.id), amount: qty }), "");
+    return this._run(() => this._ws("middagsro/list/add", { product_id: Number(product.id), name: product.name, amount: qty }), "");
   },
 
   _v3QkPick(i) {
@@ -9759,7 +9803,13 @@ Object.assign(V3_METHODS, {
   _v3QkText() {
     const k = this._v3Qk();
     const p = this._v3QkParse(k.q);
-    if (p.kind !== "item" || !this._plan) return;
+    if (p.kind !== "item" || !(this._plan || this._takesText())) return;
+    if (this._textDirect()) {
+      k.added.push(p.name);
+      this._v3QkDone("check");
+      this._addTextToList(p.name, p.qty || 1);
+      return this._v3QkReset();
+    }
     const name = p.qty > 1 ? `${p.qty} ${p.name}` : p.name;
     k.added.push(p.name);
     this._v3QkDone("check");

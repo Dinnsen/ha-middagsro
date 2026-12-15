@@ -364,6 +364,7 @@ async def test_session_ended_logs_in_again(
     aioclient_mock.clear_requests()
     login_mocks(aioclient_mock)
     aioclient_mock.get(f"{SITE}/tilbud", json={"Settings": {}})
+    aioclient_mock.get(f"{SITE}/webapi/basket/GetBasket", json=basket(1))
     with pytest.raises(NemligError):
         await nemlig.async_search("mælk")
     aioclient_mock.clear_requests()
@@ -788,3 +789,19 @@ async def test_setup_keeps_the_session_in_place_of_the_password(
     assert CONF_PASSWORD not in entry.data
     assert entry.data["session"] == {AUTH_COOKIE: "cookie"}
     assert entry.data[CONF_EMAIL] == EMAIL
+
+
+async def test_search_without_the_page_as_data(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The offer page answers as a web page: zone and time slot come from the basket."""
+    login_mocks(aioclient_mock)
+    aioclient_mock.get(f"{SITE}/tilbud?GetAsJson=1", text="<!doctype html><title>Tilbud</title>")
+    aioclient_mock.get(
+        f"{SITE}/webapi/basket/GetBasket",
+        json={**basket(), "TimeslotUtc": "2026121614-120-900", "DeliveryZoneId": 44},
+    )
+    aioclient_mock.get(SEARCH, json={"Products": {"Products": [MILK]}})
+    assert [p.id for p in await client(hass).async_search("mælk")] == [701012]
+    url = next(c[1] for c in aioclient_mock.mock_calls if str(c[1]).startswith(SEARCH))
+    assert (url.query["timeslotUtc"], url.query["deliveryZoneId"]) == ("2026121614-120-900", "44")

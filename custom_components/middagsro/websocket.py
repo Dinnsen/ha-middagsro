@@ -540,6 +540,17 @@ async def ws_etilbud_choose(
     connection.send_result(msg["id"], etilbud_list(hass).public())
 
 
+@websocket_api.websocket_command({vol.Required("type"): "middagsro/etilbud/remove", ENTRY: str})
+@websocket_api.async_response
+@_wrap
+async def ws_etilbud_remove(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Stop showing the list here, still logged in (the list there is left as it is)."""
+    await etilbud_list(hass).async_remove_list()
+    connection.send_result(msg["id"], etilbud_list(hass).public())
+
+
 @websocket_api.websocket_command({vol.Required("type"): "middagsro/etilbud/logout", ENTRY: str})
 @websocket_api.async_response
 @_wrap
@@ -968,7 +979,8 @@ async def ws_favorites(
     {
         vol.Required("type"): "middagsro/list/add",
         ENTRY: str,
-        vol.Required("product_id"): int,
+        vol.Optional("product_id"): int,
+        vol.Optional("name"): str,
         vol.Optional("amount", default=1): int,
     }
 )
@@ -977,11 +989,20 @@ async def ws_favorites(
 async def ws_list_add(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Add one product to the primary REMA list."""
-    coordinator = _entry(hass, msg).runtime_data.shopping_list
-    await coordinator.async_add_items(
-        [{"product_id": msg["product_id"], "amount": max(1, min(99, msg["amount"]))}]
-    )
+    """Add one thing to the shop's list: a product, or a name.
+
+    A shop without a login has no products: its list takes the name.
+    """
+    data = _entry(hass, msg).runtime_data
+    item: dict[str, Any] = {"amount": max(1, min(99, msg["amount"]))}
+    name = " ".join(msg.get("name", "").split())[:200]
+    if "product_id" in msg and (data.client.has_prices or not name):
+        item["product_id"] = msg["product_id"]
+    elif name:
+        item["name"] = name
+    else:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="empty_quick_add")
+    await data.shopping_list.async_add_items([item])
     connection.send_result(msg["id"], True)
 
 
@@ -2387,6 +2408,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_etilbud_lists,
         ws_etilbud_choose,
         ws_etilbud_logout,
+        ws_etilbud_remove,
         ws_etilbud_refresh,
         ws_etilbud_send,
         ws_etilbud_tick,

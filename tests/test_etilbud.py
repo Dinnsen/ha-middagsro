@@ -645,6 +645,25 @@ async def test_another_list(hass: HomeAssistant, lidl: MockConfigEntry, site: We
     assert site.names(8) == ["Persille i potte"]
 
 
+async def test_remove_the_list(
+    hass: HomeAssistant, lidl: MockConfigEntry, site: Website, hass_ws_client: WebSocketGenerator
+) -> None:
+    """Taken out of Middagsro: not shown or followed, but still there and still logged in."""
+    shared = await log_in(hass)
+    await shared.async_send(lidl.runtime_data.planner, "p")
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "middagsro/etilbud/remove"})
+    state = (await client.receive_json())["result"]
+    assert (state["ready"], state["logged_in"], state["items"]) == (False, True, [])
+    assert (state["list_id"], state["list_name"]) == (None, None)
+    assert len(site.rows[7]) == 3
+    assert not any(line.get("etilbud") for line in lines(lidl))
+    with pytest.raises(HomeAssistantError, match="Forbind først"):
+        await shared.async_send(lidl.runtime_data.planner, "p")
+    await shared.async_choose(7)
+    assert shared.ready
+
+
 async def test_shop_switch_keeps_what_was_sent(
     hass: HomeAssistant, lidl: MockConfigEntry, site: Website
 ) -> None:
