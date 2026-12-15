@@ -223,6 +223,7 @@ Under **Indstillinger → eTilbudsavis** logger I ind med en kode på e-mail og 
 - **Send til eTilbudsavis** under Indkøb lægger alle butikkers varer på listen på én gang, hver under sin butik og tilbud med deres pris.
 - Flueben og antal på de andre butikkers varer følger med **begge veje**. Listen læses hvert 5. minut, og når Indkøb åbnes. Den vises også under Indkøb, hvor alt på den kan krydses af.
 - Slettes eller flyttes en vare i Middagsro, forsvinder den fra listen. Købte varer og det, familien selv har skrevet på, røres ikke.
+- **Fjern** på listen tager den ud af Middagsro igen. Listen i eTilbudsavis bliver, som den er.
 - eTilbudsavis har ingen officiel adgang til listerne, så forbindelsen kan holde op med at virke.
 
 ### Sundhed

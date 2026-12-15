@@ -294,6 +294,23 @@ async def test_watch_looks_in_the_shop(hass: HomeAssistant, netto: MockConfigEnt
     assert deals[0]["deals"] == []
 
 
+async def test_add_straight_to_the_list(
+    hass: HomeAssistant, netto: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """#107: the list of a shop without a login takes a name, with or without a product."""
+    client = await hass_ws_client(hass)
+    for n, what in enumerate(
+        ({"name": "  Kaffe  bønner ", "amount": 2}, {"product_id": 5, "name": "Te"}), 1
+    ):
+        await client.send_json({"id": n, "type": "middagsro/list/add", **what})
+        msg = await client.receive_json()
+        assert msg["success"], msg
+    shopping = await netto.runtime_data.client.async_get_primary_list()
+    assert [(i.name, i.amount) for i in shopping.items] == [("Kaffe bønner", 2), ("Te", 1)]
+    await client.send_json({"id": 3, "type": "middagsro/list/add", "name": " "})
+    assert not (await client.receive_json())["success"]
+
+
 async def test_add_text_to_the_plan(
     hass: HomeAssistant, netto: MockConfigEntry, hass_ws_client: WebSocketGenerator
 ) -> None:

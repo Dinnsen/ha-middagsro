@@ -149,6 +149,19 @@ async def test_compare_searches_the_other_webshops() -> None:
     assert result["shops"][1]["basket"] is False and result["shops"][1]["total"] == 0
 
 
+async def test_a_shop_that_cannot_be_searched() -> None:
+    """Every search failed: an error, not a basket for 0 kr."""
+    rema = _entry("rema", "rema", MagicMock())
+    down = _webshop({}, FakeCart())
+    down.async_search_products = AsyncMock(side_effect=RemaError("nede"))
+    result = await baskets.async_compare(_hass(rema, _entry("nem", NEMLIG_ID, down)), rema, PLAN)
+    shop = result["shops"][0]
+    assert (shop["error"], shop["failed"], shop["items"]) == (True, 3, [])
+    some = _webshop({"mælk": [_product(2, "Minimælk", 11.0)]}, FakeCart())
+    result = await baskets.async_compare(_hass(rema, _entry("nem", NEMLIG_ID, some)), rema, PLAN)
+    assert (result["shops"][0]["error"], result["shops"][0]["failed"]) == (False, 1)
+
+
 def test_cost_counts_the_offer_limit() -> None:
     """Over an offer's limit per order the shop charges the price without the offer."""
     product = _product(1, "Smør", 15.0)

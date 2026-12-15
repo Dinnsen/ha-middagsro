@@ -82,6 +82,7 @@ async def _search_shop(other: RemaConfigEntry, lines: list[dict[str, Any]]) -> d
     client = other.runtime_data.client
     cart = getattr(client, "cart", None)
     gate = asyncio.Semaphore(_CONCURRENCY)
+    failed: list[Any] = []  # the lines whose search went wrong (not: found nothing)
 
     async def one(line: dict[str, Any]) -> dict[str, Any] | None:
         query = _query(line)
@@ -90,7 +91,9 @@ async def _search_shop(other: RemaConfigEntry, lines: list[dict[str, Any]]) -> d
         async with gate:
             try:
                 products = await client.async_search_products(query, 3)
-            except Exception:
+            except Exception as err:
+                _LOGGER.debug("%s could not be searched: %s", store_of(other.data), err)
+                failed.append(line.get("id"))
                 return None
         product = next((p for p in products if p.price), None)
         if product is None or product.price is None:
@@ -134,6 +137,9 @@ async def _search_shop(other: RemaConfigEntry, lines: list[dict[str, Any]]) -> d
         "basket": cart is not None,
         "pickup": getattr(cart, "pickup_name", "") or "",
         "items": items,
+        # Nothing could be searched: that is no price of 0 kr.
+        "error": bool(failed) and len(failed) == sum(1 for line in lines if _query(line)),
+        "failed": len(failed),
         "missing": [line.get("name") for line in lines if line.get("id") not in found],
         "total": money(sum(item["cost"] for item in items)),
         "terms": shop_terms,

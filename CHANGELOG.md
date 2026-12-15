@@ -2,6 +2,20 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.1b2] - 2026-12-15
+
+### Added
+- **eTilbudsavis: fjern listen.** *Fjern* på listen under Indkøb (og *Fjern listen* under Indstillinger › eTilbudsavis) tager den ud af Middagsro, så den ikke vises eller sendes til. Listen i eTilbudsavis bliver, som den er, og I kan vælge en igen senere. *Afbryd* hedder nu *Log ud*.
+
+### Fixed
+- **Nemlig.com fandt ingen varer.** Søgningen læste leveringszone og tidspunkt fra en side, der nu kan svare med en almindelig webside. Kan den ikke læses, bruges jeres egen kurv hos Nemlig.com.
+- **"Hvad koster kurven andre steder?"** viste 0,00 kr. og en besparelse, når en butik slet ikke kunne søges. Nu står der, at butikken ikke svarede, med *Prøv igen*.
+- **Butik uden login (#107):** en vare fra søgningen kan sættes **direkte på indkøbslisten** med *+ Indkøbslisten*, og Hurtig-knappen sætter den dér med det samme. Beskeden siger nu, når en vare kun er lagt i madplanens kurv.
+- **Uden madplan** kan varer stadig søges frem og sættes på indkøbslisten.
+
+### Notes
+- Beta.
+
 ## [3.1.1b1] - 2026-12-15
 
 ### Added
