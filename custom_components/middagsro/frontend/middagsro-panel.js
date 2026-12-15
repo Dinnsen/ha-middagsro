@@ -403,6 +403,7 @@ class Rema1000Panel extends HTMLElement {
     this._chains = null; // the chains that can be chosen, with logos
     this._chainOffers = {}; // dealer id -> {offers, loading, error}
     this._compare = null; // {key, lines, chains, loading}: plan items cheaper elsewhere
+    this._shopSearch = { main: { query: "", results: [], loading: false }, late: { query: "", results: [], loading: false } };
     this._favCompare = {}; // week -> {product id: cheaper offer}
     this._everywhere = { query: "", loading: false, data: null, error: null }; // one search, every shop
     this._newFav = { text: "", frequency: "weekly" };
@@ -706,7 +707,8 @@ class Rema1000Panel extends HTMLElement {
       s.status, s.latest_plan?.id, s.latest_plan?.total, s.plans?.length, s.note, s.freezer_plans,
       s.timeline?.length, s.recipes?.length, s.favorites?.length, s.rema_list?.items?.map((i) => [i.id, i.amount, i.bought]),
       s.etilbud?.items?.map((i) => [i.client_id, i.count, i.ticked]), s.etilbud?.ready, s.etilbud?.error,
-      s.latest_plan?.shopping?.map((l) => [l.id, l.packages, l.sent, l.bought, l.done, l.cleared, l.skipped, l.buy_at, l.cart, l.etilbud?.on]),
+      s.latest_plan?.shopping?.map((l) => [l.id, l.packages, l.sent, l.bought, l.done, l.cleared, l.skipped, l.buy_at, l.cart, l.etilbud?.on, l.listed]),
+      s.lists?.weeks, s.lists?.lines?.map((l) => [l.id, l.packages, l.sent, l.bought, l.skipped, l.buy_at, l.cart, l.etilbud?.on]), s.etilbud?.read_at,
       s.watch?.length, s.own_favorites?.length,
     ]);
   }
@@ -743,8 +745,69 @@ class Rema1000Panel extends HTMLElement {
   }
 
   // Added to the meal plan's items. In a shop without a login they are on the list once sent.
+  _shopSearchHtml(part) {
+    const search = this._shopSearch[part];
+    const results = search.loading
+      ? '<p class="muted"><span class="spinner small"></span> Søger …</p>'
+      : search.results
+          .map(
+            (p, i) => `<div class="result-pair"><button class="result" data-action="shop-add" data-arg="${part}|${i}" ${this._busy ? "disabled" : ""}>
+              ${p.image ? `<img src="${esc(p.image)}" alt="">` : ""}
+              <span><b>${esc(p.name)}</b><span class="muted">${esc(p.underline || "")} · ${kr(p.price)}</span></span>
+              ${p.is_organic ? '<span class="badge eco">Øko</span>' : ""}<span class="add">+ Tilføj</span></button></div>`
+          )
+          .join("");
+    const text = search.query.trim();
+    const typed = !this._hasPrices() && text && !search.loading && search.searched
+      ? `<div class="result-pair"><button class="result" data-action="shop-add-text" data-arg="${part}" ${this._busy ? "disabled" : ""}>
+          <span><b>${esc(text)}</b><span class="muted">Som fritekst</span></span><span class="add">+ Tilføj</span></button></div>`
+      : "";
+    const offers = !search.loading && search.offers?.length
+      ? `<p class="muted small avis-head">I ${esc(this._shopGen())} avis</p>${search.offers
+          .map(
+            (o, i) => `<div class="result-pair"><button class="result" data-action="shop-offer-add" data-arg="${i}" ${this._busy ? "disabled" : ""}>
+              ${o.image ? `<img src="${esc(o.image)}" alt="">` : ""}
+              <span><b>${esc(o.heading)}</b><span class="muted">${esc([o.description, o.price != null ? kr(o.price) : ""].filter(Boolean).join(" · "))}</span></span>
+              <span class="badge offer">Avis</span><span class="add">+ Tilføj</span></button></div>`
+          )
+          .join("")}`
+      : "";
+    return `<div class="shop-search">
+        <div class="row wrap">
+          <input class="grow" type="search" data-bind="shopsearch" data-part="${part}" value="${esc(search.query)}"
+            placeholder="${this._hasPrices() ? `Tilføj en vare – søg i ${esc(this._shopName())}, fx kaffe` : "Tilføj en vare, fx kaffe"}">
+          <button class="btn small" data-action="shop-search" data-arg="${part}">Søg</button>
+          ${clearBtn(`shopsearch|${part}`)}
+        </div>
+        <div class="results">${typed}${results}${offers}</div>
+      </div>`;
+  }
+
+  async _shopSearchRun(part) {
+    const search = this._shopSearch[part];
+    const query = search?.query.trim();
+    if (!query) return;
+    search.loading = true;
+    search.searched = true;
+    search.offers = [];
+    this._render();
+    // REMA's avis too: partivarer are only sold in the shops, so the product search misses them.
+    const avis = part === "main" ? this._remaAvisMatches(query) : Promise.resolve([]);
+    try {
+      // Another shop has no products online: the avis, and the text as it is typed.
+      search.results = this._hasPrices() ? await this._ws("middagsro/search", { query }) : [];
+    } catch (err) {
+      search.results = [];
+      this._say(`Søgningen fejlede: ${err?.message || err}`);
+    }
+    search.offers = await avis;
+    if (this._hasPrices() && !search.results.length && !search.offers.length) this._say(`Ingen varer fundet for "${query}".`);
+    search.loading = false;
+    this._render();
+  }
+
   _planAdded(name) {
-    return this._hasPrices() ? `${name} er tilføjet til indkøbslisten.` : `${name} er lagt i madplanens kurv – den kommer på indkøbslisten, når I sender.`;
+    return this._hasPrices() ? `${name} er lagt i madplanens kurv.` : `${name} er lagt i madplanens kurv. Den kommer på butikkens liste, når I sender.`;
   }
 
   _addToTodo(todo, name) {
@@ -1015,6 +1078,7 @@ class Rema1000Panel extends HTMLElement {
         const [bind, part] = String(arg).split("|");
         const m = this._modal;
         if (bind === "linesearch" && m) Object.assign(m, { query: "", results: [], error: null });
+        if (bind === "shopsearch") this._shopSearch[part] = { query: "", results: [], offers: [], loading: false };
         if (bind === "rc") this._rc.query = "";
         if (bind === "favfilter") this._favFilter = "";
         if (bind === "itemfilter") this._itemFilter = "";
@@ -2001,6 +2065,36 @@ class Rema1000Panel extends HTMLElement {
         if (!dish) return this._say("Skriv navnet på retten, fx Tacos.");
         this._swapPick(-1, { dish });
       },
+      "shop-search": () => this._shopSearchRun(arg),
+      "shop-offer-add": () => {
+        const offer = this._shopSearch.main?.offers?.[Number(arg)];
+        if (!offer || !this._plan) return;
+        this._shopSearch.main = { query: "", results: [], offers: [], loading: false };
+        this._editPlan(
+          () => this._ws("middagsro/chains/rema_add", { offer, plan_id: this._plan.id }),
+          this._planAdded(offer.heading)
+        );
+      },
+      "shop-add-text": () => {
+        const search = this._shopSearch[arg];
+        const name = search?.query.trim();
+        if (!name || !this._plan) return;
+        this._shopSearch[arg] = { query: "", results: [], offers: [], loading: false };
+        this._editPlan(
+          () => this._ws("middagsro/plan/add", { plan_id: this._plan.id, name, part: arg }),
+          this._planAdded(name)
+        );
+      },
+      "shop-add": () => {
+        const [part, idx] = String(arg).split("|");
+        const product = this._shopSearch[part]?.results[Number(idx)];
+        if (!product || !this._plan) return;
+        this._shopSearch[part] = { query: "", results: [], loading: false };
+        this._editPlan(
+          () => this._ws("middagsro/plan/add", { plan_id: this._plan.id, product_id: product.id, part }),
+          `${product.name} er lagt i madplanens kurv.`
+        );
+      },
       "pantry-open": () => this._pantryOpen(),
       "plan-rematch": () =>
         this._editPlan(
@@ -2247,6 +2341,11 @@ class Rema1000Panel extends HTMLElement {
     }
     if (ds.bind === "line-left") {
       if (this._modal) this._modal.left = el.value;
+      return;
+    }
+    if (ds.bind === "shopsearch") {
+      this._shopSearch[ds.part].query = el.value;
+      if (ev.type === "change") this._shopSearchRun(ds.part);
       return;
     }
     if (ds.bind === "linesearch") {
@@ -2935,10 +3034,9 @@ class Rema1000Panel extends HTMLElement {
           ${clearBtn("linesearch")}
         </div>
         <div class="results">${results}</div>` : ""}
-        ${!line.skipped && !line.sent && this._slOrder([]).length > 2 ? `<div class="sl">${this._slMoveHtml(line)}</div>` : ""}
+        ${!line.skipped && this._slBasketLines(this._plan).includes(line) ? `<div class="sl"><p class="sl-lbl">Send kun denne vare til</p><div class="sl-chips wrap">${this._slOrder([]).filter(Boolean).map((id) => `<button class="sl-chip" data-action="sl-do" data-arg="sl-shipto|${esc(line.id)}|${esc(id)}" ${busy ? "disabled" : ""}>${this._slLogo(id)}${esc(this._slShop(id))}</button>`).join("")}</div></div>` : ""}
         <div class="row wrap dialog-actions">
           <button class="btn danger" data-action="line-delete" ${busy ? "disabled" : ""}>Slet varen</button>
-          ${this._isRema() && !line.skipped && !line.sent ? `<button class="btn" data-action="sl-do" data-arg="send-line|${esc(line.id)}" ${busy ? "disabled" : ""}>Læg i REMA-appen nu</button>` : ""}
           <span class="spacer"></span>
           <button class="btn" data-action="modal-close" ${busy ? "disabled" : ""}>Luk</button>
         </div>
@@ -4626,9 +4724,9 @@ class Rema1000Panel extends HTMLElement {
         ${checklist || plan.deviations ? `<details class="plan-checks"><summary>Krav-tjekliste</summary><ul class="checklist">${checklist}</ul>${plan.deviations ? `<p class="muted">${esc(plan.deviations)}</p>` : ""}</details>` : ""}
         <div class="plan-actions">
           ${(() => {
-            const left = plan.shopping.filter((line) => !line.buy_from && !line.buy_at && !line.sent && !line.bought && !line.cleared).length;
-            return `<button class="btn primary send-main" data-action="send" ${this._busy || !left ? "disabled" : ""}>
-              ${left ? (plan.status === "sent" ? `Send ${left} nye varer til ${this._listName()}` : `Send til ${this._listName()}`) : "Sendt ✓"}</button>`;
+            const left = plan.shopping.filter((line) => !line.buy_from && !line.buy_at && !line.sent && !line.bought && !line.cleared && !line.listed && !line.skipped).length;
+            return `<button class="btn primary send-main" data-action="sl-ship" ${this._busy || !left ? "disabled" : ""}>
+              ${left ? `Send ${slVarer(left)} til butik` : "Sendt ✓"}</button>`;
           })()}
           ${plan.shopping.some((line) => line.buy_from)
             ? `<p class="muted small later">+ ${plan.shopping.filter((line) => line.buy_from).length} varer købes senere – se Indkøb</p>`
@@ -7517,7 +7615,11 @@ const V3_METHODS = {
     const sub = {
       plan: () => (plan ? `Uge ${plan.week || V3.weekNo(V3.sundayOf(plan.start_date))} · ${V3.span(V3.sundayOf(plan.start_date))}` : "Ingen madplan endnu"),
       recipes: () => (this._recipesSub === "collection" ? `${(st.recipes || []).length} retter i samlingen` : "Ugens opskrifter"),
-      shopping: () => { const open = this._slOpen(this._slItems()), sum = this._slSum(open); return open.length ? `${slVarer(open.length)} mangler${sum ? ` · ${kr0(sum)}` : ""}` : "Ingen varer mangler"; },
+      shopping: () => {
+        if (this._sls().tab === "plan") { const n = this._slBasketLines(this._plan).filter((l) => !l.skipped).length; return this._plan ? `${esc(this._plan.title || "Madplan")} · ${n ? `${slVarer(n)} ikke sendt` : "alt er sendt"}` : "Ingen madplan endnu"; }
+        const open = this._slOpen(this._slItems()), sum = this._slSum(open);
+        return open.length ? `${slVarer(open.length)} i Lister${sum ? ` · ${kr0(sum)}` : ""}` : "Ingen varer i Lister";
+      },
       favorites: () => (this._isRema() ? `${this._favCache?.current?.products?.length ?? ""} varer fra REMA 1000 · overvågning af tilbud`.trim() : "Overvågning af tilbud"),
       budget: () => (b ? `Uge ${b.week.week} · ${kr0(Math.abs(b.week.remaining))} ${b.week.remaining < 0 ? "over" : "tilbage"}` : "Madbudget og forbrug"),
       health: () => "Det, I køber, og det, I spiser",
@@ -7642,7 +7744,7 @@ const V3_METHODS = {
     const dinners = (w?.entries || []).filter((e) => e.day && e.day.dish && !["rester", "egen", "tom"].includes(e.day.type)).length;
     const rest = (w?.entries || []).filter((e) => e.day && (e.day.type === "rester" || e.day.uses_leftovers_from)).length;
     const owner = (shown[0] || w?.entries?.[0] || { plan }).plan;
-    const left = owner.shopping.filter((l) => !l.buy_from && !l.buy_at && !l.sent && !l.bought && !l.cleared).length;
+    const left = owner.shopping.filter((l) => !l.buy_from && !l.buy_at && !l.sent && !l.bought && !l.cleared && !l.listed && !l.skipped).length;
     return `<div class="card plan-home">
       <div class="row between wrap"><div><div class="kicker">${esc(w ? `Madplan uge ${w.week}` : plan.title || "Madplan")}</div><h2>${idx === 0 ? "Denne uges aftensmad" : "Næste uges aftensmad"}</h2>
         <p class="sub">${owner.summary ? `${esc(owner.summary)} ` : ""}Tryk på en dag for at se opskriften eller skifte retten.</p></div>
@@ -8311,6 +8413,7 @@ Object.assign(V3_METHODS, {
   },
 
   _v3CompareKey(plan) {
+    if (plan.list != null) return `list|${plan.list}`;
     return `${plan.id}|${plan.shopping.length}|${plan.total}`;
   },
 
@@ -8325,8 +8428,9 @@ Object.assign(V3_METHODS, {
       .finally(() => { if (s.cmpLoading === key) s.cmpLoading = null; if (this._tab === "shopping") this._render(); });
   },
 
-  _v3Compare() {
-    const plan = this._plan;
+  // For what is on the lists ({id: null, list: what it was asked for}).
+  _v3Compare(plan) {
+    this._v3s().cmpOf = plan;
     if (!plan || plan.kind === "freezer") return "";
     const stores = this._state?.stores || [];
     const s = this._v3s();
@@ -8378,7 +8482,7 @@ Object.assign(V3_METHODS, {
   },
 
   _v3OpenTransfer(entryId) {
-    const plan = this._plan;
+    const plan = this._v3s().cmpOf;
     const got = plan && this._v3s().cmp[this._v3CompareKey(plan)];
     const shop = got?.data?.shops?.find((x) => x.entry_id === entryId);
     if (!shop) return;
@@ -8762,7 +8866,7 @@ Object.assign(V3_METHODS, {
     const past = upcoming.length && earlier.length
       ? `<details class="pr-past" data-fold="pastdays"${this._folds?.has("pastdays") ? " open" : ""}><summary>Tidligere i ugen · ${earlier.length} ${earlier.length === 1 ? "dag" : "dage"}</summary><div class="prows">${earlier.map((e, i) => this._v3Prow(e, i)).join("")}</div></details>`
       : "";
-    const left = owner.shopping.filter((l) => !l.buy_from && !l.buy_at && !l.sent && !l.bought && !l.cleared).length;
+    const left = owner.shopping.filter((l) => !l.buy_from && !l.buy_at && !l.sent && !l.bought && !l.cleared && !l.listed && !l.skipped).length;
     const lines = owner.shopping.filter((l) => !l.skipped).length;
     const pill = owner.status === "generating" ? ["acc", "Laves …"] : owner.status === "sent" ? (left ? ["acc", `Sendt · ${left} nye varer`] : ["good", "Sendt til listen"]) : ["acc", "Kladde – ikke sendt endnu"];
     const title = timeline ? `Madplan uge ${w.week}` : owner.title;
@@ -8775,7 +8879,7 @@ Object.assign(V3_METHODS, {
     const checklist = (plan.checklist || []).map((c) => `<li class="${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✗"} ${esc(c.requirement)}</li>`).join("");
     const mealie = this._state.mealie?.available ? `<button class="btn" data-action="mealie-sync" ${this._busy ? "disabled" : ""}>Sæt ugen i Mealie</button>` : "";
     const actions = latest
-      ? `<button class="btn primary big" data-action="send" ${this._busy || !left ? "disabled" : ""}>${V3.ic("send", 18)} ${left ? (plan.status === "sent" ? `Send ${left} nye varer til ${this._listName()}` : `Send ${left} varer til ${this._listName()}`) : "Sendt ✓"}</button>
+      ? `<button class="btn primary big" data-action="sl-ship" ${this._busy || !left ? "disabled" : ""}>${V3.ic("send", 18)} ${left ? `Send ${slVarer(left)} til butik` : "Sendt ✓"}</button>
         ${plan.shopping.some((l) => l.buy_from) ? `<p class="sub later">+ ${plan.shopping.filter((l) => l.buy_from).length} varer købes senere – se Indkøb</p>` : ""}
         <button class="btn" data-action="tab" data-arg="shopping">Se indkøbslisten</button><button class="btn" data-action="open-day" data-arg="">Start madlavning</button>${mealie}`
       : `<button class="btn" data-action="tab" data-arg="shopping">Se indkøbslisten</button><button class="btn" data-action="open-day" data-arg="">Start madlavning</button>${mealie}`;
@@ -9346,11 +9450,13 @@ V3_METHODS._v3QkHotkey = function (ev) {
   this._v3QkOpen();
 };
 
-/* ------------------------------------------------------------------ Indkøb: one list, every shop
-   The plan's items, the shop's own list (REMA's app, a webshop's basket or the list in Home
-   Assistant) and the list in eTilbudsavis are shown as one list under its shops. What a row
-   is ("line", "chain", "app" or "et") only decides which command changes it. */
+/* ------------------------------------------------------------------ Indkøb: Madplan, Lister, Spar, Tilbud
+   A plan has a basket ("Madplan"). From there its items are put on the shops' lists
+   ("Lister"), where every shop's list is what is kept here, on the shop's own list (REMA's
+   app, a webshop's basket or the list in Home Assistant) and in eTilbudsavis. What a row is
+   ("line", "chain", "app" or "et") only decides which command changes it. */
 const SL_DEST = "middagsro.send.v1";
+const SL_KEEP = "middagsro.keep.v1";
 const SL_DEP = [["frugt", "Frugt og grønt"], ["brod", "Brød og morgenmad"], ["kod", "Kød og fisk"], ["mejeri", "Mejeri og æg"],
   ["kolonial", "Kolonial"], ["drikke", "Drikke og kaffe"], ["snacks", "Snacks"], ["hjem", "Hjem og andet"]];
 const SL_CATEGORY = { "Fisk": "kod", "Kød": "kod", "Frugt & grønt": "frugt", "Mejeri": "mejeri", "Brød": "brod", "Kolonial": "kolonial", "Drikkevarer": "drikke" };
@@ -9361,9 +9467,12 @@ const slAnd = (list) => list.join(", ").replace(/, ([^,]*)$/, " og $1");
 const SL_METHODS = {
   _sls() {
     if (!this._sl) {
-      let dest = {};
-      try { dest = JSON.parse(localStorage.getItem(SL_DEST) || "null") || {}; } catch { /* a browser without storage */ }
-      this._sl = { tab: "list", shop: "all", fold: new Set(), show: new Set(), q: "", found: null, loading: false, only: "all", added: new Set(), off: null, offq: "", offn: 60, dest, opt: new Map() };
+      let dest = {}, keep = [];
+      try {
+        dest = JSON.parse(localStorage.getItem(SL_DEST) || "null") || {};
+        keep = JSON.parse(localStorage.getItem(SL_KEEP) || "null") || [];
+      } catch { /* a browser without storage */ }
+      this._sl = { tab: "plan", keep, cmp: null, shop: "all", fold: new Set(), show: new Set(), q: "", found: null, loading: false, only: "all", added: new Set(), off: null, offq: "", offn: 60, dest, opt: new Map() };
       matchMedia("(min-width: 901px)").addEventListener("change", () => this._tab === "shopping" && this._state && this._render());
     }
     return this._sl;
@@ -9391,7 +9500,7 @@ const SL_METHODS = {
   _slStoreName(store) { return store.cart_name ? `${store.cart_name}-kurven` : "REMA-appen"; },
 
   _slItems() {
-    const st = this._state, s = this._sls(), main = this._storeId(), plan = this._plan;
+    const st = this._state, s = this._sls(), main = this._storeId(), lists = st.lists || { lines: [], weeks: [] };
     const et = st.etilbud?.ready ? st.etilbud.items || [] : [];
     const out = [];
     const group = (line, name) => SL_CATEGORY[line?.category] || V3.groupOf(name);
@@ -9399,60 +9508,74 @@ const SL_METHODS = {
     const about = (p, name) => [V3.clean(p.name).toLowerCase() === String(name).toLowerCase() ? "" : V3.clean(p.name), slSize(p.underline)].filter(Boolean).join(", ");
     const push = (row) => {
       if (s.opt.has(row.key)) row.done = s.opt.get(row.key);
+      const c = row.came;
+      row.own = !c || c.must_have || c.chain_only || (c.added && !c.pantry);
       out.push(row);
     };
-    const bySent = {}, byProduct = {};
-    for (const line of plan?.shopping || []) {
-      if (line.etilbud?.id) bySent[line.etilbud.id] = line;
-      if (line.done || line.cleared) continue;
-      const p = line.product || line.avis_item;
+    const chains = new Set();
+    for (const line of lists.lines) {
+      const p = line.product || line.avis_item, plan = line.came.plan_id;
+      const came = { ...line.came, must_have: line.must_have, added: line.added, chain_only: line.chain_only, pantry: line.pantry };
       const need = line.amount && line.unit && line.unit !== "pk" ? `${String(line.amount).replace(".", ",")} ${line.unit}` : "";
       if (line.buy_at) {
+        if (line.etilbud?.id) chains.add(line.etilbud.id);
         const own = line.name && !line.chain_only && line.chain_heading !== line.name ? line.name : "";
         const name = line.chain_heading || V3.clean(line.product?.name || line.name);
-        push({ key: `c${line.id}`, kind: "chain", line, shop: line.buy_at, name, sub: [own ? `til ${own}` : "", line.chain_only ? line.note : need].filter(Boolean).join(" · "),
+        push({ key: `c${line.id}`, kind: "chain", line, plan, came, shop: line.buy_at, name, sub: [own && own !== name ? `til ${own}` : "", line.chain_only ? line.note : need].filter(Boolean).join(" · "),
           qty: line.packages || 1, price: line.cost || null, about: line.chain_price == null && !line.chain_only, done: !!line.bought, skipped: !!line.skipped,
-          sent: line.cart ? this._slStoreName(this._slStore(line.buy_at) || {}) : line.etilbud?.on ? "eTilbudsavis" : "", g: group(null, own || name), img: line.chain_only ? null : line.product?.image });
+          at: line.cart ? "shop" : line.etilbud?.on ? "et" : "", g: group(null, own || name), img: line.chain_only ? null : line.product?.image });
       } else if (line.sent) {
-        if (line.product?.id) byProduct[line.product.id] = line;
         // Sent to eTilbudsavis, whose list isn't read yet (Home Assistant has just started).
         if (line.etilbud?.on && st.etilbud?.ready && st.etilbud.read === false) {
-          push({ key: `w${line.id}`, kind: "line", line, shop: main, name: line.name, sub: p ? about(p, line.name) : need, qty: line.packages || 1, price: line.cost || null, done: false, noTick: true, sent: "eTilbudsavis", g: group(line, line.name), img: p?.image });
+          push({ key: `w${line.id}`, kind: "line", line, plan, came, shop: main, name: line.name, sub: p ? about(p, line.name) : need, qty: line.packages || 1, price: line.cost || null, done: false, noTick: true, at: "et", g: group(line, line.name), img: p?.image });
         }
       } else {
         const called = line.must_have || line.added || !line.name;
         const name = called && p ? V3.clean(p.name) : line.name || "";
-        push({ key: `l${line.id}`, kind: "line", line, shop: main, late: line.buy_from || "", name,
+        push({ key: `l${line.id}`, kind: "line", line, plan, came, shop: main, late: line.buy_from || "", name,
           sub: p ? about(p, name) : need, qty: line.packages || 1, price: line.cost || null,
-          done: !!line.bought, skipped: !!line.skipped, sent: "", g: group(line, name), img: p?.image });
+          done: !!line.bought, skipped: !!line.skipped, at: "", g: group(line, name), img: p?.image });
       }
     }
     const cart = !!st.shop?.bilka_cart;
     for (const i of st.rema_list?.items || []) {
-      const line = byProduct[i.product_id];
-      const name = line && !line.must_have && !line.added ? line.name : V3.clean(i.name);
-      push({ key: `a${i.id}`, kind: "app", item: i, shop: main, name, sub: about(i, name),
-        qty: i.amount || 1, price: i.price ?? null, done: !!i.bought, noTick: cart, sent: this._slAppName(), g: group(line, name), img: line?.product?.image });
+      const c = i.came;
+      const name = c && !c.must_have && !c.added ? c.name : V3.clean(i.name);
+      push({ key: `a${i.id}`, kind: "app", item: i, came: c, shop: main, name, sub: about(i, name),
+        qty: i.amount || 1, price: i.price ?? null, done: !!i.bought, noTick: cart, at: "app", g: group(c, name), img: c?.product?.image });
     }
     for (const i of et) {
-      const line = bySent[i.client_id];
-      if (line?.buy_at && !line.done && !line.cleared) continue; // shown as the plan's own row
-      const [first, ...rest] = i.name.split(" · ");
-      const p = line?.product || line?.avis_item;
-      push({ key: `e${i.client_id}`, kind: "et", item: i, shop: i.shop || "", name: line ? line.name : V3.clean(first),
-        sub: p ? about(p, line.name) : [...rest, i.note].filter(Boolean).join(" · "),
+      if (chains.has(i.client_id)) continue; // shown as the plan's own row
+      const [first, ...rest] = i.name.split(" · "), c = i.came, p = c?.product;
+      push({ key: `e${i.client_id}`, kind: "et", item: i, came: c, shop: i.shop || "", name: c ? c.name : V3.clean(first),
+        sub: p ? about(p, c.name) : [...rest, i.note].filter(Boolean).join(" · "),
         qty: i.count || 1, price: p?.price != null ? p.price * (i.count || 1) : i.price != null ? i.price * (i.count || 1) : null,
-        done: !!i.ticked, noTick: !i.client_id, sent: "eTilbudsavis", g: group(line, line ? line.name : first), img: p?.image || i.image });
+        done: !!i.ticked, noTick: !i.client_id, at: "et", g: group(c, c ? c.name : first), img: p?.image || i.image });
     }
     const order = (g) => { const n = SL_DEP.findIndex(([k]) => k === g); return n < 0 ? 99 : n; };
     return out.map((row, n) => ({ ...row, n })).sort((a, b) => a.skipped - b.skipped || order(a.g) - order(b.g) || a.n - b.n);
   },
 
-  _slOrder(items) {
-    const main = this._storeId();
-    const known = [main, ...(this._state.settings.chains || []).filter((id) => id !== main)];
-    return [...known, ...new Set(items.map((i) => i.shop).filter((x) => x && !known.includes(x))), ""].filter((x, i, all) => all.indexOf(x) === i);
+  // What an item is on the list for: the week of its plan.
+  _slSource(i) {
+    if (i.own) return i.came?.must_have ? "Fast vare" : "";
+    const week = (this._state.plans || []).find((p) => p.id === i.came.plan_id)?.week;
+    return `${i.came.replaced ? "Tidligere madplan" : "Madplan"}${week ? ` uge ${week}` : ""}`;
   },
+
+  // Where an item is: "REMA-appen", "eTilbudsavis", a shop's basket, or only here ("").
+  _slPlace(at, shop) {
+    return at === "et" ? "eTilbudsavis" : at === "app" ? this._slAppName() : at === "shop" ? this._slStoreName(this._slStore(shop) || {}) : "";
+  },
+
+
+  _slOrder(items) {
+    const main = this._storeId(), st = this._state;
+    const webshops = (st.stores || []).filter((x) => x.takes_items).map((x) => x.dealer_id);
+    const known = [main, ...(st.settings.chains || []), ...webshops];
+    return [...known, ...items.map((i) => i.shop).filter(Boolean), ""].filter((x, i, all) => all.indexOf(x) === i);
+  },
+
 
   _slOpen(items) { return items.filter((i) => !i.done && !i.skipped); },
 
@@ -9472,32 +9595,204 @@ const SL_METHODS = {
   },
 
   _slDest(key, shop) {
-    const all = this._slDests(shop).map(([id]) => id);
-    const kept = this._sls().dest[key];
-    return kept === "no" || all.includes(kept) ? kept : all[0] || "no";
+    const all = this._slDests(shop).map(([id]) => id), kept = this._sls().dest[key];
+    return all.includes(kept) ? kept : all[0] || "";
   },
+
 
   _slCan(shop) { return this._slDests(shop).length > 0; },
 
-  _slUnsent(items) { return this._slOpen(items).filter((i) => !i.sent && (i.kind === "line" || i.kind === "chain") && this._slCan(i.shop)); },
+  _slUnsent(items) { return this._slOpen(items).filter((i) => !i.at && this._slCan(i.shop)); },
 
   /* ---------------------------------------------------------------- the page */
   _shoppingView() {
     if (!this._chains && !this._chainsLoading) queueMicrotask(() => this._loadChains());
-    const s = this._sls(), items = this._slItems(), wide = this._slWide();
-    const compare = this._ensureCompare();
-    const tab = wide && s.tab === "list" ? "spar" : s.tab;
-    const save = this._slCheaper().reduce((t, x) => t + (x.saving || 0), 0);
-    const seg = `<div class="sl-seg" role="tablist">${[["list", "Listen", ""], ["spar", "Spar", save >= 1 ? `<em>${kr0(save)}</em>` : ""], ["off", "Tilbud", ""]].filter(([k]) => !wide || k !== "list")
-      .map(([k, n, e]) => `<button role="tab" data-action="sl-tab" data-arg="${k}" aria-selected="${tab === k}">${n}${e}</button>`).join("")}</div>`;
-    const side = tab === "off" ? this._slOffers() : tab === "spar" ? this._slSave(compare) : "";
-    const open = this._slOpen(items), unsent = this._slUnsent(items).filter((i) => !i.late);
-    const go = open.some((i) => !i.noTick);
-    const act = (wide || tab === "list") && (go || unsent.length)
-      ? `<div class="sl-act"><div>${go ? `<button class="sl-btn${unsent.length ? "" : " p"}" data-action="sl-go">${V3.ic("bag", 20)}Handl nu</button>` : ""}${unsent.length ? `<button class="sl-btn p" data-action="sl-send" data-arg="all" ${this._busy ? "disabled" : ""}>${V3.ic("send", 19)}Send ${slVarer(unsent.length)}</button>` : ""}</div></div>` : "";
-    const list = `<div class="sl-main">${this._slAdd()}${this._slList(items)}</div>`;
-    return `<div class="sl">${this._olderBanner()}${wide ? `<div class="sl-cols">${list}<div class="sl-side">${seg}${side}</div></div>` : `${seg}${tab === "list" ? list : side}`}${act}</div>`;
+    const s = this._sls(), items = this._slItems(), open = this._slOpen(items);
+    const compare = s.tab === "list" || s.tab === "spar" ? this._slCompare(items) : s.cmp;
+    const save = Object.entries(compare?.lines || {}).reduce((t, [key, x]) => t + (open.some((i) => i.key === key) ? x.saving || 0 : 0), 0);
+    const seg = `<div class="sl-seg" role="tablist">${[["plan", "Madplan", ""], ["list", "Lister", ""], ["spar", "Spar", save >= 1 ? `<em>${kr0(save)}</em>` : ""], ["off", "Tilbud", ""]]
+      .map(([k, n, e]) => `<button role="tab" data-action="sl-tab" data-arg="${k}" aria-selected="${s.tab === k}">${n}${e}</button>`).join("")}</div>`;
+    if (s.tab === "plan") return `<div class="sl sl-page">${seg}</div>${this._slBasket()}`;
+    const go = open.some((i) => !i.noTick), can = open.some((i) => this._slCan(i.shop));
+    const act = s.tab === "list" && (go || can)
+      ? `<div class="sl-act"><div>${go ? `<button class="sl-btn${can ? "" : " p"}" data-action="sl-go">${V3.ic("bag", 20)}Handl nu</button>` : ""}${can ? `<button class="sl-btn p" data-action="sl-send" data-arg="${esc(s.shop)}" ${this._busy ? "disabled" : ""}>${V3.ic("send", 19)}Send varer</button>` : ""}</div></div>` : "";
+    return `<div class="sl sl-page">${seg}${s.tab === "off" ? this._slOffers() : s.tab === "spar" ? this._slSave(items, compare) : `${this._slAdd()}${this._slList(items)}`}${act}</div>`;
   },
+
+  // Which items on the lists are cheaper in another shop, asked again when the lists change.
+  _slCompare(items) {
+    const s = this._sls(), open = this._slOpen(items);
+    if (!open.length) return null;
+    const key = open.map((i) => `${i.key}:${i.qty}:${i.shop}`).sort().join(",");
+    if (s.cmp?.key === key) return s.cmp;
+    const now = { key, sig: `${open.length}|${key}`, loading: true, lines: s.cmp?.lines || {} };
+    s.cmp = now;
+    const chains = (this._state.settings.chains || []).length;
+    (chains ? this._ws("middagsro/list/compare") : Promise.resolve({ lines: {} })).catch(() => ({ lines: {} })).then((data) => {
+      if (s.cmp !== now) return;
+      Object.assign(now, { loading: false, lines: data.lines });
+      if (this._tab === "shopping") this._render();
+    });
+    return now;
+  },
+
+  /* ---------------------------------------------------------------- Madplan: the plan's basket */
+  _slBasketLines(plan) {
+    return (plan?.shopping || []).filter((l) => !["listed", "sent", "buy_at", "cart", "bought", "done", "cleared"].some((k) => l[k]));
+  },
+
+  _slBasket() {
+    const plan = this._plan, main = this._storeId(), weeks = this._state.lists?.weeks || [], today = localToday();
+    const busy = this._busy ? "disabled" : "";
+    const span = (w) => { const a = new Date(`${w.start}T12:00:00`), b = new Date(`${w.end}T12:00:00`); return a.getMonth() === b.getMonth() ? `${a.getDate()}.–${b.getDate()}. ${V3.MONTHS[b.getMonth()]}` : `${a.getDate()}. ${V3.MONTHS[a.getMonth()]}–${b.getDate()}. ${V3.MONTHS[b.getMonth()]}`; };
+    const pick = weeks.length > 1 ? `<div class="sl sl-page"><div class="sl-wk">${weeks.map((w) => `<button data-action="sl-week" data-arg="${esc(w.plan_id)}" aria-pressed="${plan?.id === w.plan_id}" ${busy}><b>${w.start <= today ? "Denne uge" : weeks.filter((x) => x.start > today)[0] === w ? "Næste uge" : `Uge ${w.week || ""}`}</b><span class="sl-sm">${w.week ? `Uge ${w.week} · ` : ""}${span(w)}</span></button>`).join("")}</div></div>` : "";
+    const older = plan && !weeks.some((w) => w.plan_id === plan.id) ? this._olderBanner() : "";
+    if (!plan) return `${pick}<div class="shopv"><div class="card"><h1>Der er ingen madplan endnu</h1><p class="muted">Lav en madplan, så kommer dens varer her. Andre varer tilføjer I under Lister.</p><div class="row wrap actions"><button class="btn primary" data-action="tab" data-arg="plan">Til madplanen</button></div></div></div>`;
+    const compare = this._ensureCompare(), waiting = this._slBasketLines(plan), groups = {};
+    const lateLines = waiting.filter((line) => line.buy_from), mainLines = waiting.filter((line) => !line.buy_from);
+    mainLines.forEach((line) => (groups[line.category || "Andet"] ||= []).push(line));
+    const sum = (lines) => lines.reduce((t, line) => t + (line.skipped ? 0 : line.cost || 0), 0);
+    const ready = mainLines.filter((line) => !line.skipped), gone = plan.shopping.length - waiting.length - plan.shopping.filter((l) => l.cleared).length;
+    const cleared = plan.shopping.filter((l) => l.cleared === "list").length;
+    const basketSavings = {};
+    for (const line of ready) {
+      const found = compare?.lines?.[line.id];
+      if (!found) continue;
+      const t = (basketSavings[found.dealer_id] ||= { count: 0, saving: 0 });
+      t.count += 1;
+      t.saving = Math.round((t.saving + (found.saving || 0)) * 100) / 100;
+    }
+    const row = (line) => {
+            // An offer only sold in the shops (partivare) has the avis's name and price.
+            const p = line.product || line.avis_item;
+            const badges = [
+              p?.is_advertised || p?.is_campaign ? '<span class="badge offer">Tilbud</span>' : "",
+              p?.is_organic ? '<span class="badge eco">Øko</span>' : "",
+              line.skipped ? `<span class="badge skipped">${line.have ? "Har det" : "Udeladt"}</span>` : this._needsReview(line) ? `<span class="badge doubt">${line.confidence === "low" ? "Tjek" : "Usikker"}</span>` : "",
+              line.remembered ? '<span class="badge remembered" title="Den vare I valgte til ingrediensen sidst">Jeres valg</span>' : "",
+              line.must_have ? `<span class="badge">${line.use_mode === "lunch" ? "Madpakker" : "Fast vare"}</span>` : "",
+              line.buy_from ? `<span class="badge from">Købes ${esc(dayShort(line.buy_from))}</span>` : "",
+              line.price_source === "avis" ? '<span class="badge">Avispris</span>' : "",
+            ].join("");
+            const need = line.amount && line.unit && line.unit !== "pk" ? `${line.amount} ${line.unit}` : "";
+            return `<li class="line tappable ${line.id && !line.skipped ? "has-send" : ""} ${line.skipped ? "is-skipped" : ""}" data-action="line-menu" data-arg="${esc(line.id || "")}">
+              <span class="limg">${V3.pic(p?.image, V3.groupOf(line.name))}</span>
+              <div class="what">
+                <span class="title"><b>${esc(line.must_have || line.added || !line.name ? (p ? V3.clean(p.name) : line.name) : line.name)}</b> ${badges}</span>
+                <span class="muted">${need ? `${esc(need)} · ` : ""}${esc(p ? `${V3.clean(p.name)}${p.underline ? ` · ${p.underline.toLowerCase()}` : ""}` : this._state?.shop?.bilka_cart ? "Vælg en vare" : "Tilføjes som fritekst")}</span>
+                ${line.offer_name ? `<span class="muted">Avisvare: ${esc(line.offer_name)}${line.swapped_from ? ` – i stedet for ${esc(line.swapped_from)}` : ""}</span>` : ""}
+                ${line.note ? `<span class="note">${esc(line.note)}</span>` : ""}
+                ${line.use_note ? `<span class="muted">${esc(line.use_note)}${!line.use_mode ? "" : line.left ? ` – har ${esc(String(line.left).replace(".", ","))} ${esc(line.unit)} tilbage` : line.sent ? "" : " – tryk for at skrive, hvad I har tilbage"}</span>` : ""}
+                ${compare?.lines?.[line.id] && !line.skipped
+                  ? `<button class="cheaper" data-action="sl-shipto" data-arg="${esc(line.id)}|best"
+                      title="Læg på listen til ${esc(this._chainName(compare.lines[line.id].dealer_id))}">${this._chainLogo(compare.lines[line.id].dealer_id, "tiny")}
+                      <span>${esc(compare.lines[line.id].heading)}: spar ${kr(compare.lines[line.id].saving)}</span></button>`
+                  : ""}
+              </div>
+              <div class="cost">${p && p.price != null ? `${line.packages > 1 ? `${line.packages} × ${kr(p.price)}` : ""}<b>${kr(line.cost)}</b>` : line.packages > 1 ? `${line.packages} stk.` : "–"}</div>
+              ${line.id && !line.skipped
+                ? `<button class="icon-btn to-rema-line" data-action="sl-shipto" data-arg="${esc(line.id)}|${esc(main)}" ${this._busy ? "disabled" : ""}
+                    title="Læg varen på listen til ${esc(this._slShop(main))}" aria-label="Læg ${esc(p ? p.name : line.name)} på listen til ${esc(this._slShop(main))}">${this._chainLogo(main, "tiny")}<span class="plus">+</span></button>`
+                : ""}
+            </li>`;
+    };
+    const sections = Object.entries(groups).map(([category, lines]) => `<h2>${esc(category)}</h2><ul class="lines">${lines.map(row).join("")}</ul>`).join("");
+    const lateDay = lateLines[0]?.buy_from, lateReady = lateLines.filter((line) => !line.skipped);
+    const late = lateLines.length ? `<div class="card">
+        <div class="row between wrap"><div><h1>Indkøb ${esc(dayShort(lateDay))}</h1><p class="muted">Tilbud, der først gælder fra ${esc(dayShort(lateDay))}.</p></div><div class="price"><span class="big">${kr(sum(lateLines))}</span></div></div>
+        <ul class="lines">${lateLines.map(row).join("")}</ul>${this._shopSearchHtml("late")}
+        <div class="row wrap actions"><button class="btn primary" data-action="sl-ship" data-arg="late" ${busy || (lateReady.length ? "" : "disabled")}>Send ${slVarer(lateReady.length)} til butik</button></div></div>` : "";
+    const last = plan.last_listed;
+    return `${pick}<div class="shopv">${older}${this._inventoryUsage(plan, null, true)}<div class="card shop-card">
+      <div class="row between wrap">
+        <div><div class="kicker">Indkøbsliste · ${esc(plan.title || "Madplan")}</div><h1>${ready.length ? slVarer(ready.length) : gone ? "Alt er sendt" : "Ingen varer"}</h1>${lateLines.length ? `<p class="muted">plus ${slVarer(lateLines.length)} ${esc(dayShort(lateDay))}</p>` : ""}</div>
+        <div class="row shop-head"><div class="price ${plan.budget && plan.total > plan.budget ? "over" : ""}"><span class="big">${kr(gone ? sum(mainLines) : plan.total)}</span>
+          <span class="muted">${!this._hasPrices() ? "tilbudsvarerne" : gone ? `hele planen ${kr(plan.total)}` : plan.budget ? `budget ${kr(plan.budget)}` : ""}</span></div>
+          <span class="store-badge" title="Butik: ${esc(this._slShop(main))}">${this._chainLogo(main, "big")}</span></div>
+      </div>
+      ${gone ? `<div class="banner info sent-banner"><span>✓ ${gone === 1 ? "1 vare er" : `${gone} varer er`} sendt til Lister${last?.at ? ` ${esc(sentWhen(last.at))}` : ""}. Kurven her har kun det, der ikke er sendt endnu.</span>${last ? `<button class="btn small" data-action="sl-takeback" ${busy}>Genskab seneste kurv</button>` : ""}</div>` : ""}
+      ${cleared ? `<div class="banner info"><span>${cleared === 1 ? "1 vare blev fjernet" : `${cleared} varer blev fjernet`}, da I ryddede listen.</span><button class="btn small" data-action="sl-refill" ${busy}>Læg tilbage her</button></div>` : ""}
+      ${this._reviewHtml(plan, mainLines)}
+      ${mainLines.length ? '<p class="muted small">Tryk på en vare for at rette antal, skifte den ud eller slette den.</p>' : '<p class="muted">Kurven er tom. Søg en vare frem nedenfor for at tilføje den.</p>'}
+      ${Object.entries(basketSavings).map(([id, t]) => `<div class="banner info chain-save">${this._chainLogo(id)}
+        <span><b>${t.count} ${t.count === 1 ? "vare er" : "varer er"} billigere i ${esc(this._chainName(id))}</b> – spar ${kr(t.saving)} Tryk på logoet ved en vare for at købe den der.</span>
+        <button class="btn small" data-action="sl-shipall" data-arg="${esc(id)}" ${busy}>Lav ${esc(this._chainName(id))}-liste</button></div>`).join("")}
+      ${compare?.loading ? '<p class="muted small"><span class="spinner small"></span> Sammenligner med de andre butikkers tilbud …</p>' : ""}
+      ${sections}
+      ${this._shopSearchHtml("main")}
+      <div class="row wrap actions"><button class="btn primary sl-shipbtn" data-action="sl-ship" data-arg="main" ${busy || (ready.length ? "" : "disabled")}>${ready.length ? `Send ${slVarer(ready.length)} til butik` : "Alt er sendt ✓"}</button></div>
+      <details class="shopping-tools" data-fold="sltools"${this._folds?.has("sltools") ? " open" : ""}><summary>Flere muligheder</summary><div class="row wrap">${this._slMenu().map(([action, arg, name, text]) => `<button class="btn small" data-action="${action}" data-arg="${arg}" title="${esc(text)}" ${busy}>${name}</button>`).join("")}</div></details>
+    </div>${late}</div>`;
+  },
+
+  // What buying some of the basket in a shop means: one pick for each item it can be bought for.
+  _slPicks(lines, to) {
+    const cheaper = this._compare?.lines || {}, store = to === "best" ? null : this._slStore(to);
+    const hit = (l) => { const f = cheaper[l.id]; return { line_id: l.id, dealer_id: f.dealer_id, price: f.per_package, heading: f.heading, offer_id: f.offer_id, cost: f.per_package * (l.packages || 1) }; };
+    const home = (l) => ({ line_id: l.id, dealer_id: null, cost: l.cost || 0 });
+    if (to === "best") return lines.map((l) => (cheaper[l.id] ? hit(l) : home(l)));
+    if (to === this._storeId()) return lines.map(home);
+    if (store) {
+      const found = this._slShopPrices(to)?.items || [];
+      return lines.map((l) => {
+        const x = found.find((i) => i.line_id === l.id && !i.unsure);
+        return x && { line_id: l.id, dealer_id: to, price: x.cost / x.packages, heading: [V3.clean(x.product.name), slSize(x.product.underline)].filter(Boolean).join(", "), offer_id: `${x.product.id ? (store.dealer_id === "nemlig" ? "nemlig" : "bilka") : "x"}-${x.product.id}`, packages: x.packages, cost: x.cost };
+      }).filter(Boolean);
+    }
+    return lines.map((l) => (cheaper[l.id]?.dealer_id === to ? hit(l) : { line_id: l.id, dealer_id: to, cost: null }));
+  },
+
+  // A webshop's prices on the plan's items (searched when they are asked for).
+  _slShopPrices(dealer) {
+    const plan = this._plan, store = this._slStore(dealer);
+    if (!plan || !store) return null;
+    const got = this._v3s().cmp[this._v3CompareKey(plan)];
+    if (!got) { this._v3LoadCompare(plan); return null; }
+    return got.data?.shops?.find((x) => x.entry_id === store.entry_id && !x.error) || { items: [], failed: true };
+  },
+
+  _slShipSheet(m) {
+    const plan = this._plan, all = this._slBasketLines(plan).filter((l) => !l.skipped && (m.arg === "late") === !!l.buy_from);
+    if (!all.length) return "";
+    const main = this._storeId(), prices = this._hasPrices(), best = this._slPicks(all, "best"), sum = (p) => p.reduce((t, x) => t + (x.cost || 0), 0);
+    const saving = prices ? sum(this._slPicks(all, main)) - sum(best) : 0;
+    const split = this._slOrder([]).map((id) => [id, best.filter((x) => (x.dealer_id || main) === id).length]).filter(([, n]) => n);
+    if (!m.to) m.to = saving > 0.5 ? "best" : main;
+    if (m.to === "best" && saving <= 0.5) m.to = main;
+    const opt = (id, name, text, price) => `<button class="sl-op" role="radio" data-action="sl-shipsel" data-arg="${esc(id)}" aria-checked="${m.to === id}" ${m.busy ? "disabled" : ""}><i></i><span><b>${name}</b><span class="sl-sm">${text}</span></span><span class="r sl-num">${price}</span></button>`;
+    const options = [];
+    if (saving > 0.5) options.push(opt("best", `Hvor det er billigst <span class="sl-tag">−${kr(saving)}</span>`, split.map(([id, n]) => `${esc(this._slShop(id))} ${n}`).join(" · "), kr(sum(best))));
+    options.push(opt(main, esc(this._slShop(main)), `Alle ${slVarer(all.length)}`, prices ? kr(sum(this._slPicks(all, main))) : ""));
+    for (const id of this._slOrder([]).filter((x) => x && x !== main)) {
+      const store = this._slStore(id);
+      if (!store) { options.push(opt(id, esc(this._slShop(id)), "Kender kun tilbudspriser", "")); continue; }
+      const got = this._slShopPrices(id), picks = got ? this._slPicks(all, id) : [];
+      const lack = all.filter((l) => !picks.some((x) => x.line_id === l.id)).map((l) => l.name);
+      options.push(opt(id, esc(this._slShop(id)), !got ? '<span class="spinner small"></span> Finder priserne …' : got.failed ? "Svarer ikke lige nu" : lack.length
+        ? `${picks.length} af ${slVarer(all.length)}. ${esc(slAnd(lack.slice(0, 2)))}${lack.length > 2 ? " m.fl." : ""} bliver her` : `Alle ${slVarer(all.length)}`, picks.length ? kr(sum(picks)) : ""));
+    }
+    const picks = this._slPicks(all, m.to), week = this._state.budget?.week, over = week && prices ? Math.round(sum(picks) - week.remaining) : 0;
+    const now = plan.start_date <= localToday();
+    return this._slSheet(`Send ${slVarer(all.length)} til butik`, `<p class="sl-mut">Varerne kommer på butikkens liste under Lister.</p><div role="radiogroup" aria-label="Butik">${options.join("")}</div>
+      ${m.error ? `<div class="banner error">${esc(m.error)}</div>` : ""}${over > 0 && now ? `<p class="sl-sm">De bringer ugen ca. ${kr0(over)} over madbudgettet.</p>` : ""}
+      <button class="sl-btn p w" data-action="sl-doship" ${m.busy || !picks.length ? "disabled" : ""}>${m.busy ? '<span class="spinner small"></span> Sender …' : picks.length ? `Send ${slVarer(picks.length)}` : "Intet at sende"}</button>`);
+  },
+
+  // Put picks on the shops' lists, and say where they went.
+  _slShip(picks) {
+    const plan = this._plan, main = this._storeId();
+    if (!plan || !picks.length) return;
+    const shops = this._slOrder([]).filter((id) => picks.some((x) => (x.dealer_id || main) === id));
+    let count = 0;
+    this._compare = null;
+    this._editPlan(async () => {
+      count = (await this._ws("middagsro/list/put", { plan_id: plan.id, picks: picks.map(({ cost, ...pick }) => pick) })).count;
+    }, () => {
+      this._toastAction = { label: "Se lister", action: "sl-tolist", arg: "" };
+      return `${slVarer(count)} er på listen til ${slAnd(shops.map((id) => this._slShop(id)))}.`;
+    });
+  },
+
 
   _slAdd() {
     const s = this._sls();
@@ -9565,17 +9860,17 @@ const SL_METHODS = {
     const plan = this._plan, s = this._sls(), shop = this._slShop(r.shop), main = r.shop === this._storeId();
     const name = r.name;
     if (!plan && !main && !this._state.etilbud?.ready) return this._say("Lav en madplan først, eller forbind eTilbudsavis under Indstillinger.");
-    const same = (plan?.shopping || []).find((l) => !l.sent && !l.bought && !l.skipped && !l.etilbud?.on && !l.cart
+    const same = (this._state.lists?.lines || []).find((l) => !l.sent && !l.bought && !l.skipped && !l.etilbud?.on && !l.cart
       && (r.product ? !l.buy_at && l.product?.id === r.product.id : r.chain && l.buy_at === r.shop && l.chain_only && l.chain_heading === r.name));
     let undo = null;
     s.added.add(r.key);
     this._editPlan(async () => {
       try {
-        if (same) return await this._ws(r.product ? "middagsro/plan/line" : "middagsro/chains/line", { plan_id: plan.id, line_id: same.id, packages: Math.min(99, (same.packages || 1) + 1) });
+        if (same) return await this._ws(r.product ? "middagsro/plan/line" : "middagsro/chains/line", { plan_id: same.came.plan_id, line_id: same.id, packages: Math.min(99, (same.packages || 1) + 1) });
         if (r.product) {
           if (!plan) return await this._ws("middagsro/list/add", { product_id: Number(r.product.id), name: r.product.name, amount: 1 });
-          undo = `line|${(await this._ws("middagsro/plan/add", { plan_id: plan.id, product_id: r.product.id, part: "main" }))?.id || ""}`;
-        } else if (r.own) await this._ws("middagsro/chains/rema_add", { offer: r.own, plan_id: plan?.id || null });
+          undo = `line|${(await this._ws("middagsro/plan/add", { plan_id: plan.id, product_id: r.product.id, part: "main", listed: true }))?.id || ""}`;
+        } else if (r.own) await this._ws("middagsro/chains/rema_add", { offer: r.own, plan_id: plan?.id || null, listed: true });
         else if (plan) undo = `chain|${(await this._ws("middagsro/chains/add", { plan_id: plan.id, offer: r.chain }))?.shopping?.at(-1)?.id || ""}`;
         else await this._ws("middagsro/etilbud/add", { name, dealer_id: r.shop, offer: r.chain });
       } catch (err) { s.added.delete(r.key); throw err; }
@@ -9594,7 +9889,7 @@ const SL_METHODS = {
     this._editPlan(async () => {
       if (!shop || (!main && !plan)) await this._ws("middagsro/etilbud/add", { name, dealer_id: shop || null });
       else if (main && !plan) await this._ws("middagsro/list/add", { name, amount: 1 });
-      else if (main) undo = `line|${(await this._ws("middagsro/plan/add", { plan_id: plan.id, name, part: "main" }))?.id || ""}`;
+      else if (main) undo = `line|${(await this._ws("middagsro/plan/add", { plan_id: plan.id, name, part: "main", listed: true }))?.id || ""}`;
       else undo = `chain|${(await this._ws("middagsro/chains/add", { plan_id: plan.id, offer: { dealer_id: shop, heading: name } }))?.shopping?.at(-1)?.id || ""}`;
     }, () => {
       if (undo && !undo.endsWith("|")) this._toastAction = { label: "Fortryd", action: "sl-unadd", arg: undo };
@@ -9611,82 +9906,93 @@ const SL_METHODS = {
   },
 
   _slList(items) {
-    const s = this._sls(), plan = this._plan, st = this._state;
+    const s = this._sls(), st = this._state, plan = this._plan, busy = this._busy ? "disabled" : "";
     const order = this._slOrder(items).filter((id) => items.some((i) => i.shop === id));
     if (s.shop !== "all" && !order.includes(s.shop)) s.shop = "all";
-    const et = st.etilbud, cleared = (plan?.shopping || []).some((l) => l.cleared === "list");
+    const et = st.etilbud, read = et?.ready && et.read_at ? new Date(et.read_at) : null;
     const expired = et?.expired && et.list_id ? `<div class="banner warn">Login til eTilbudsavis er udløbet. <button class="link" data-action="settings-open" data-arg="etilbud">Log ind igen</button></div>`
       : et?.ready && et.error ? `<div class="banner warn">${esc(et.error)}</div>` : "";
-    const notes = `${expired}${this._inventoryUsage(plan, null, true)}`;
+    const refresh = et?.ready ? `<div class="sl-et"><span class="sl-sm">eTilbudsavis${read ? ` hentet kl. ${read.getHours()}.${String(read.getMinutes()).padStart(2, "0")}` : ""}</span><button class="sl-btn s" data-action="sl-refresh" ${busy}>${this._busy ? '<span class="spinner small"></span>' : V3.ic("clock", 17)}Opdatér</button></div>` : "";
+    const old = this._slReplaced(items);
+    const week = old.length ? this._slSource(old[0]).replace(/^.*uge /, "uge ") : "";
+    const left = old.length && !s.keep.includes(old[0].came.plan_id) ? `<div class="sl-card"><div class="banner warn sl-old"><span><b>${old.length === 1 ? "1 vare er" : `${old.length} varer er`} fra en tidligere madplan for ${esc(week || "samme uge")}.</b> I har lavet en ny for de samme dage, så de er nok ikke aktuelle mere.</span></div>
+      <div class="sl-two"><button class="sl-btn p" data-action="sl-rmold" ${busy}>Fjern dem</button><button class="sl-btn" data-action="sl-keepold">Behold dem</button></div></div>` : "";
+    const notes = `${expired}${refresh}${left}`;
     if (!items.length) {
-      return `${notes}<div class="sl-card sl-empty"><span class="sl-art">${V3.art("frugt", "")}</span><h2>Listen er tom</h2>
-        <p class="sl-mut">${cleared ? "Søg efter en vare ovenfor, eller hent varerne fra madplanen igen." : plan ? "Alt er købt. Søg efter en vare ovenfor for at tilføje den." : "Søg efter en vare ovenfor, eller lav en madplan, så kommer dens varer her."}</p>
-        ${cleared ? `<button class="sl-btn p" data-action="sl-refill" ${this._busy ? "disabled" : ""}>Hent madplanens varer</button>` : plan ? "" : `<button class="sl-btn p" data-action="tab" data-arg="plan">Til madplanen</button>`}</div>${plan ? '<div class="sl-end"><button class="sl-btn" data-action="sl-more">Flere muligheder</button></div>' : ""}`;
+      return `${notes}<div class="sl-card sl-empty"><span class="sl-art">${V3.art("frugt", "")}</span><h2>Listerne er tomme</h2>
+        <p class="sl-mut">Søg efter en vare ovenfor, eller send varer fra madplanen.</p><button class="sl-btn p" data-action="${plan ? "sl-tab" : "tab"}" data-arg="plan">Til madplanen</button></div>`;
     }
     const chip = (id, text, n) => `<button class="sl-chip${id === "all" ? " t" : ""}" data-action="sl-shop" data-arg="${esc(id)}" aria-pressed="${s.shop === id}">${id === "all" ? "" : this._slLogo(id)}${esc(text)} <i>${n}</i></button>`;
     const open = this._slOpen(items);
-    const tools = `<div class="sl-tools"><div class="sl-chips">${chip("all", "Alle", open.length)}${order.map((id) => chip(id, this._slShop(id), open.filter((i) => i.shop === id).length)).join("")}</div>
-      <button class="sl-btn s" data-action="sl-clear" aria-label="Ryd indkøbslisten">Ryd</button></div>`;
-    const shown = order.filter((id) => s.shop === "all" || s.shop === id);
-    const sections = shown.map((id) => {
+    const tools = `<div class="sl-tools"><div class="sl-chips">${chip("all", "Alle", open.length)}${order.map((id) => chip(id, this._slShop(id), open.filter((i) => i.shop === id).length)).join("")}</div></div>`;
+    const sections = order.filter((id) => s.shop === "all" || s.shop === id).map((id) => {
       const mine = items.filter((i) => i.shop === id), late = mine.filter((i) => i.late);
       return this._slSection(id, id, mine.filter((i) => !i.late)) + (late.length ? this._slSection("late", id, late) : "");
     }).join("");
-    return `${notes}${tools}${sections}<div class="sl-end"><button class="sl-btn" data-action="sl-clear">Ryd indkøbslisten</button>${this._slMenu().length ? `<button class="sl-btn" data-action="sl-more">Flere muligheder</button>` : ""}</div>`;
+    return `${notes}${tools}${sections}<div class="sl-end"><button class="sl-btn" data-action="sl-clear">${s.shop === "all" ? "Ryd listerne" : `Ryd listen til ${esc(this._slShop(s.shop))}`}</button></div>`;
   },
+
+  // Items that an earlier plan for the same days put on the lists.
+  _slReplaced(items) { return this._slOpen(items).filter((i) => i.came?.replaced && !i.own); },
+
+  // "21 i eTilbudsavis · 3 i REMA-appen · 5 ikke sendt"
+  _slWhere(rows) {
+    const n = {};
+    for (const i of rows) n[i.at] = (n[i.at] || 0) + 1;
+    return Object.entries(n).sort((a, b) => b[1] - a[1]).map(([at, count]) => (at ? `${count} i ${this._slPlace(at, rows[0].shop)}` : `${count} ikke sendt`)).join(" · ");
+  },
+
 
   _slSection(key, shop, rows) {
     if (!rows.length) return "";
     const s = this._sls(), plan = this._plan;
     const open = this._slOpen(rows), done = rows.filter((i) => i.done), out = rows.filter((i) => i.skipped && !i.done);
-    const unsent = this._slUnsent(rows), fold = s.fold.has(key), day = rows[0].late;
-    const sum = this._slSum(open);
-    const lines = rows.filter((i) => i.kind === "line").map((i) => i.line);
-    const missing = shop === this._storeId() && !day ? (plan?.missing_products || []).filter((m) => lines.some((l) => l.id === m.id && !l.product)) : [];
-    const check = !fold && lines.length ? `${missing.length ? `<div class="banner warn"><div><b>${slVarer(missing.length)} mangler et match</b> og er ikke sendt: ${esc(slAnd(missing.map((m) => m.name)))}. Tryk på varen for at vælge en, eller <button class="link" data-action="rematch-missing">søg igen</button>.</div></div>` : ""}${this._reviewHtml(plan, lines)}` : "";
-    const state = unsent.length ? `<button class="sl-btn s t" data-action="sl-send" data-arg="${esc(key)}" ${this._busy ? "disabled" : ""}>${V3.ic("send", 17)}Send ${unsent.length}</button>`
-      : open.length && open.every((i) => i.sent) ? `<span class="sl-sent">${V3.ic("check", 17)}Sendt</span>` : "";
+    const fold = s.fold.has(key), day = rows[0].late, sum = this._slSum(open);
+    const ids = rows.filter((i) => i.kind === "line").map((i) => i.line.id);
+    const missing = shop === this._storeId() && !day ? (plan?.missing_products || []).filter((m) => ids.includes(m.id)) : [];
+    const check = !fold && missing.length ? `<div class="banner warn"><div><b>${slVarer(missing.length)} mangler et match</b> og er ikke sendt: ${esc(slAnd(missing.map((m) => m.name)))}. Tryk på varen for at vælge en, eller <button class="link" data-action="rematch-missing">søg igen</button>.</div></div>` : "";
+    const send = open.length && this._slCan(shop) ? `<button class="sl-btn s t" data-action="sl-send" data-arg="${esc(key)}" ${this._busy ? "disabled" : ""}>${V3.ic("send", 17)}Send varer</button>` : "";
     return `<section class="sl-card sl-sec"><div class="sl-sh"><button class="sl-tg" data-action="sl-fold" data-arg="${esc(key)}" aria-expanded="${!fold}">${this._slLogo(shop)}<span><h2>${esc(this._slShop(shop))}${day ? ` · fra ${esc(dayShort(day))}` : ""}</h2>
-      <span class="sl-sm sl-num">${open.length ? slVarer(open.length) : done.length ? "Alt er købt" : "Ingen varer"}${sum ? ` · ${kr0(sum)}` : ""}${day ? " · tilbud, der først gælder der" : ""}</span></span></button>${state}</div>
+      <span class="sl-sm sl-num">${open.length ? slVarer(open.length) : done.length ? "Alt er købt" : "Ingen varer"}${sum ? ` · ${kr0(sum)}` : ""}${day ? " · tilbud, der først gælder der" : ""}</span></span></button>${send}</div>
+      ${open.length ? `<div class="sl-wo sl-sm">${esc(this._slWhere(open))}</div>` : ""}
       ${fold ? "" : `${check ? `<div class="sl-check">${check}</div>` : ""}${open.map((i) => this._slRow(i)).join("")}${out.map((i) => this._slRow(i)).join("")}
       ${done.length ? `<button class="sl-more" data-action="sl-show" data-arg="${esc(key)}">${s.show.has(key) ? "Skjul" : "Vis"} ${done.length} købt</button>${s.show.has(key) ? done.map((i) => this._slRow(i)).join("") : ""}` : ""}`}</section>`;
   },
 
+
   _slRow(i) {
-    const cheap = i.kind === "line" && !i.skipped && !i.done ? this._compare?.lines?.[i.line.id] : null;
-    const doubt = i.kind === "line" && this._needsReview(i.line);
-    const tags = [
-      i.skipped ? `<span class="sl-tag g">${i.line.have ? "Har det" : "Udeladt"}</span>` : "",
-      doubt ? '<span class="sl-tag w">Tjek</span>' : "",
-      i.kind === "line" && (i.line.product?.is_advertised || i.line.product?.is_campaign || i.line.avis_item) ? '<span class="sl-tag">Tilbud</span>' : "",
-    ].join("");
+    const cheap = !i.skipped && !i.done ? this._sls().cmp?.lines?.[i.key] : null, p = i.line?.product || i.line?.avis_item, from = this._slSource(i);
+    const tags = `${i.skipped ? `<span class="sl-tag g">${i.line.have ? "Har det" : "Udeladt"}</span>` : ""}${i.kind === "line" && (p?.is_advertised || p?.is_campaign || i.line.avis_item) ? '<span class="sl-tag">Tilbud</span>' : ""}`;
     const tick = i.noTick || i.skipped ? '<span class="sl-bx off"></span>'
       : `<button class="sl-bx" data-action="sl-tick" data-arg="${esc(i.key)}" aria-pressed="${i.done}" aria-label="${esc(i.name)} er købt"><i>${V3.ic("check", 18)}</i></button>`;
     return `<div class="sl-li${i.done ? " on" : ""}${i.skipped ? " out" : ""}">${tick}<span class="sl-im">${V3.pic(i.img, i.g)}</span>
-      <button class="sl-mid" data-action="${i.kind === "line" ? "line-menu" : "sl-item"}" data-arg="${esc(i.kind === "line" ? i.line.id : i.key)}"><span><b>${i.qty > 1 ? `${i.qty} × ` : ""}${esc(i.name)} ${tags}</b>
-        <small>${i.sub ? `<span class="sl-one">${esc(i.sub)}</span>` : ""}${i.sent ? `<span class="s">${V3.ic("check", 14)}${esc(i.sent)}</span>` : ""}${cheap ? `<span class="s">Spar ${kr(cheap.saving)} i ${esc(this._chainName(cheap.dealer_id))}</span>` : ""}</small></span>
+      <button class="sl-mid" data-action="sl-item" data-arg="${esc(i.key)}"><span><b>${i.qty > 1 ? `${i.qty} × ` : ""}${esc(i.name)} ${tags}</b>
+        <small>${i.sub ? `<span class="sl-one">${esc(i.sub)}</span>` : ""}${from ? `<span class="sl-tag g">${esc(from)}</span>` : ""}${cheap ? `<span class="s">Spar ${kr(cheap.saving)} i ${esc(this._chainName(cheap.dealer_id))}</span>` : ""}</small></span>
         <span class="sl-pr sl-num">${i.price ? `${i.about ? "ca. " : ""}${kr(i.price)}` : ""}</span></button></div>`;
   },
 
+
   /* ---------------------------------------------------------------- Spar and Tilbud */
-  _slCheaper() {
-    const lines = this._compare?.lines || {};
-    return (this._plan?.shopping || []).filter((l) => lines[l.id] && !l.sent && !l.buy_at && !l.bought && !l.skipped).map((line) => ({ line, ...lines[line.id] }));
+
+
+  _slSave(items, compare) {
+    const open = this._slOpen(items), busy = this._busy ? "disabled" : "", main = this._storeId();
+    if (!open.length) return `<div class="sl-card sl-empty"><span class="sl-art">${V3.art("kolonial", "")}</span><h2>Der er ikke noget at regne på</h2><p class="sl-mut">Priserne kommer her, når der er varer i Lister.</p></div>`;
+    const found = open.filter((i) => compare?.lines?.[i.key]).map((i) => ({ i, ...compare.lines[i.key] }));
+    const total = this._slSum(open), saving = found.reduce((t, x) => t + (x.saving || 0), 0), blank = open.filter((i) => !i.price).length;
+    const shops = this._slOrder(open).filter((id) => open.some((i) => i.shop === id));
+    const got = open.reduce((t, i) => { const l = i.line; return t + (i.kind === "chain" && !i.about && l.product?.price ? Math.max(0, l.product.price * (l.home_packages || i.qty) - i.price) : 0); }, 0);
+    const sum = `<div class="sl-card"><p class="sl-sm">Alle varer i Lister</p><div class="sl-tot sl-num">${kr(total)}</div><p class="sl-sm">${slVarer(open.length)} i ${shops.length} ${shops.length === 1 ? "butik" : "butikker"}${blank ? `. ${blank} har ingen pris` : ""}</p>
+      ${shops.map((id) => { const mine = open.filter((i) => i.shop === id); return `<div class="sl-tb">${this._slLogo(id)}<span><b>${esc(this._slShop(id))}</b> <span class="sl-sm">${slVarer(mine.length)}</span></span><b class="sl-num">${this._slSum(mine) ? kr(this._slSum(mine)) : "–"}</b></div>`; }).join("")}</div>`;
+    const none = !(this._state.settings.chains || []).length ? 'Vælg de andre butikker, I kommer i, under <button class="link" data-action="settings-open" data-arg="chains">Indstillinger</button>.'
+      : got >= 1 ? "" : "Her står der, når en vare i Lister er billigere i en af jeres andre butikker.";
+    const card = compare?.loading && !found.length ? '<div class="sl-card"><p class="sl-sm"><span class="spinner small"></span> Sammenligner med de andre butikkers tilbud …</p></div>'
+      : `<div class="sl-card"><h2>${found.length ? `Spar ${kr(saving)}` : "Ingen varer er billigere andre steder"}</h2><p class="sl-sm">${found.length ? `${slVarer(found.length)} koster mindre i en anden af jeres butikker. Så lander det samlede køb på ${kr(total - saving)}` : none}${got >= 1 ? ` I sparer allerede ${kr(got)} på det, der ligger i andre butikker end ${esc(this._slShop(main))}.` : ""}</p>
+        ${found.map((x) => `<div class="sl-sv">${this._slLogo(x.dealer_id)}<span><b>${esc(x.heading)}</b><span class="sl-sm">${esc([x.quantity, x.price != null ? kr(x.price) : ""].filter(Boolean).join(" · "))} i stedet for ${esc(x.i.name)} til ${kr(x.i.price)}</span> <span class="sl-tag">−${kr(x.saving)}</span></span><button class="sl-btn s" data-action="sl-switch" data-arg="${esc(x.i.key)}|${esc(x.dealer_id)}" ${busy}>Flyt</button></div>`).join("")}
+        ${found.length > 1 ? `<button class="sl-btn p w" data-action="sl-switchall" ${busy}>Flyt alle ${found.length}, og spar ${kr(saving)}</button>` : ""}</div>`;
+    return `${sum}${card}<div class="v3">${this._v3Compare({ id: null, list: compare?.sig || "", count: open.length })}</div>`;
   },
 
-  _slSave(compare) {
-    const found = this._slCheaper(), busy = this._busy ? "disabled" : "";
-    const shops = [...new Set(found.map((x) => x.dealer_id))];
-    const total = found.reduce((t, x) => t + (x.saving || 0), 0);
-    const none = !this._plan ? "Lav en madplan, så sammenlignes dens varer med jeres andre butikkers tilbud."
-      : !(this._state.settings.chains || []).length ? 'Vælg de andre butikker, I kommer i, under <button class="link" data-action="settings-open" data-arg="chains">Indstillinger</button>.'
-        : "Her står der, når en vare på listen er billigere i en af jeres andre butikker.";
-    const card = compare?.loading ? '<div class="sl-card"><p class="sl-sm"><span class="spinner small"></span> Sammenligner listen med de andre butikkers tilbud …</p></div>'
-      : `<div class="sl-card"><h2>${found.length ? `Spar ${kr0(total)} i ${esc(slAnd(shops.map((id) => this._chainName(id))))}` : "Ingen varer er billigere andre steder"}</h2><p class="sl-sm">${found.length ? `${slVarer(found.length)} på listen koster mindre dér i denne uge.` : none}</p>
-        ${shops.map((id) => { const mine = found.filter((x) => x.dealer_id === id); return `${mine.map((x) => `<div class="sl-sv">${this._slLogo(id)}<span><b>${esc(x.heading)}</b><span class="sl-sm">${esc([x.quantity, x.price != null ? kr(x.price) : ""].filter(Boolean).join(" · "))} i stedet for ${esc(x.line.name)} til ${kr(x.line.cost)}</span> <span class="sl-tag">−${kr(x.saving)}</span></span><button class="sl-btn s" data-action="sl-move" data-arg="${esc(x.line.id)}|${esc(id)}" ${busy}>Flyt</button></div>`).join("")}
-          ${mine.length > 1 ? `<button class="sl-btn p w" data-action="chain-move-all" data-arg="${esc(id)}" ${busy}>Flyt alle ${mine.length} til ${esc(this._chainName(id))}</button>` : ""}`; }).join("")}</div>`;
-    return `${card}<div class="v3">${this._v3Compare()}</div>`;
-  },
 
   _slOffers() {
     const s = this._sls(), shops = this._slOrder([]).filter(Boolean);
@@ -9718,79 +10024,102 @@ const SL_METHODS = {
   },
 
   // What a send holds: a group per shop, and one for the offers that start later.
+  // The lists that "Send varer" is about: every shop's, or one ("late": offers that start later).
   _slGroups(which) {
-    const unsent = this._slUnsent(this._slItems());
-    const all = this._slOrder(unsent).flatMap((shop) => [
-      { key: shop, shop, rows: unsent.filter((i) => i.shop === shop && !i.late) }, { key: "late", shop, rows: unsent.filter((i) => i.shop === shop && i.late) }]);
-    return all.filter((g) => g.rows.length && (which === "all" ? g.key !== "late" : g.key === which));
+    const open = this._slOpen(this._slItems());
+    return this._slOrder(open).flatMap((shop) => [
+      { key: shop, shop, rows: open.filter((i) => i.shop === shop && !i.late) }, { key: "late", shop, rows: open.filter((i) => i.shop === shop && i.late) }])
+      .filter((g) => g.rows.length && this._slCan(g.shop) && (which === "all" ? g.key !== "late" : g.key === which));
   },
+
+  // What sending one of them does: what is new there, and what is moved from the other place.
+  _slJob(g, m) {
+    const to = m.off?.has(g.key) ? "" : this._slDest(g.key, g.shop);
+    const move = to ? g.rows.filter((i) => i.at && i.at !== to && (to !== "shop" || i.at === "et")) : [];
+    return { ...g, to, send: to ? g.rows.filter((i) => !i.at) : [], move, go: !m.stay?.has(g.key) };
+  },
+
 
   // What "Flere muligheder" offers; what happens by itself is not in it.
   _slMenu() {
     const plan = this._plan;
     return [
-      plan && ["pantry-open", "", "Mangler I basisvarer?", "Se salt, olie, mel og andet, som retterne bruger", "pen"],
-      plan && ["plan-refresh", "", "Opdatér tilbudspriser", "Hent priserne på madplanens tilbudsvarer igen", "receipt"],
-      plan && this._hasPrices() && ["plan-rematch", "", "Find varer og priser igen", "Fx når I har ændret indstillinger. Det, I selv har valgt, bliver", "search"],
-      plan && !plan.pantry_stocked && ["surplus-stock", "", "Gem rester i spisekammeret", "Det, I får til overs af pakkerne, bruges i næste madplan", "home"],
-      plan?.last_sent && ["send-restore", "", "Send de seneste varer igen", "De bliver klar på listen her, så I kan trykke Send", "send"],
-      !this._state.etilbud?.ready && ["settings-open", "etilbud", "Del listen med eTilbudsavis", "Så kan alle butikkers varer sendes, og alle i familien kan se dem", "phone"],
+      plan && ["pantry-open", "", "Basisvarer i madplanen", "Salt, olie, mel og andet, som retterne bruger"],
+      plan && this._hasPrices() && ["plan-rematch", "", "Find varer igen", "Fx når I har ændret indstillinger. Det, I selv har valgt, bliver"],
+      plan && ["plan-refresh", "", "Opdatér tilbudspriser", "Hent priserne på madplanens tilbudsvarer igen"],
+      plan && !plan.pantry_stocked && ["surplus-stock", "", "Læg overskud i spisekammeret", "Det, I får til overs af pakkerne, bruges i næste madplan"],
     ].filter(Boolean);
   },
 
+
   _slModal(m) {
     if (m.kind === "sl-send") return this._slSendSheet(m);
+    if (m.kind === "sl-ship") return this._slShipSheet(m);
     if (m.kind === "sl-go") return this._slGoView(m);
     if (m.kind === "sl-item") return this._slItemSheet(m);
-    const items = this._slItems(), plan = this._plan;
-    if (m.kind === "sl-clear") {
-      const done = items.filter((i) => i.done).length, et = this._state.etilbud?.ready;
-      const where = [this._slAppName() === "Indkøbslisten" ? "" : this._slAppName(), et ? "eTilbudsavis" : ""].filter(Boolean);
-      const other = [...new Set(items.filter((i) => i.line?.cart).map((i) => i.sent))];
-      return this._slSheet("Ryd indkøbslisten", `${where.length ? `<p class="sl-mut">Varerne fjernes også i ${esc(slAnd(where))}.${other.length ? ` ${esc(slAnd(other))} bliver, som den er.` : ""}</p>` : ""}
-        <button class="sl-mi" data-action="sl-empty" data-arg="bought" ${done ? "" : "disabled"}>${V3.ic("check", 22)}<span><b>Fjern de købte</b><span class="sl-sm">${done ? `${slVarer(done)} med flueben` : "Ingen varer har flueben endnu"}</span></span></button>
-        <button class="sl-mi d" data-action="sl-empty" data-arg="all">${V3.ic("bag", 22)}<span><b>Tøm hele listen</b><span class="sl-sm">Alle ${slVarer(items.length)} i alle butikker</span></span></button>`);
-    }
-    const rows = this._slMenu();
-    return this._slSheet("Flere muligheder", rows.map(([action, arg, name, text, icon]) => `<button class="sl-mi" data-action="sl-do" data-arg="${action}|${arg}" ${this._busy ? "disabled" : ""}>${V3.ic(icon, 22)}<span><b>${name}</b><span class="sl-sm">${esc(text)}</span></span></button>`).join(""));
+    const s = this._sls(), items = this._slItems().filter((i) => s.shop === "all" || i.shop === s.shop);
+    const done = items.filter((i) => i.done).length, et = this._state.etilbud?.ready;
+    const where = [this._slAppName() === "Indkøbslisten" ? "" : this._slAppName(), et ? "eTilbudsavis" : ""].filter(Boolean);
+    const other = [...new Set(items.filter((i) => i.at === "shop").map((i) => this._slPlace("shop", i.shop)))];
+    return this._slSheet(s.shop === "all" ? "Ryd listerne" : `Ryd listen til ${this._slShop(s.shop)}`, `${where.length ? `<p class="sl-mut">Varerne fjernes også i ${esc(slAnd(where))}.${other.length ? ` ${esc(slAnd(other))} bliver, som den er.` : ""}</p>` : ""}
+      <button class="sl-mi" data-action="sl-empty" data-arg="bought" ${done ? "" : "disabled"}>${V3.ic("check", 22)}<span><b>Fjern de købte</b><span class="sl-sm">${done ? `${slVarer(done)} med flueben` : "Ingen varer har flueben endnu"}</span></span></button>
+      <button class="sl-mi d" data-action="sl-empty" data-arg="all">${V3.ic("bag", 22)}<span><b>Tøm ${s.shop === "all" ? "alle lister" : "hele listen"}</b><span class="sl-sm">${slVarer(items.length)}. Madplanens kurv bliver, som den er</span></span></button>`);
   },
+
 
   _slSendSheet(m) {
-    const groups = this._slGroups(m.arg), n = groups.filter((g) => this._slDest(g.key, g.shop) !== "no").reduce((t, g) => t + g.rows.length, 0);
-    const et = this._state.etilbud?.ready, allEt = groups.length > 0 && groups.every((g) => this._slDest(g.key, g.shop) === "et");
-    const week = this._state.budget?.week, main = groups.filter((g) => g.shop === this._storeId()).reduce((t, g) => t + this._slSum(g.rows), 0);
-    const over = week && this._hasPrices() ? Math.round(main - week.remaining) : 0;
+    m.off ||= new Set();
+    m.stay ||= new Set();
+    const jobs = this._slGroups(m.arg).map((g) => this._slJob(g, m)), all = m.arg === "all", busy = m.busy ? "disabled" : "";
+    if (!jobs.length) return "";
     const name = (g) => `${this._slShop(g.shop)}${g.key === "late" ? ` · fra ${dayShort(g.rows[0].late)}` : ""}`;
-    return this._slSheet(m.arg === "all" ? "Hvor skal varerne hen?" : groups[0] ? `Send ${name(groups[0])}` : "Send", `<p class="sl-mut">Vi husker jeres valg til næste gang.</p>
-      ${et && groups.length > 1 ? `<button class="sl-mi" data-action="sl-allet">${V3.ic("phone", 22)}<span><b>${allEt ? "Hver butik til sit eget" : "Alt til eTilbudsavis"}</b><span class="sl-sm">${allEt ? "Skift tilbage til butikkernes egne lister" : "Én delt liste med alle butikker"}</span></span></button>` : ""}
-      ${groups.map((g) => { const now = this._slDest(g.key, g.shop); return `<div class="sl-ds"><div class="sl-dh">${this._slLogo(g.shop)}<span>${esc(name(g))}</span><span class="sl-sm">${slVarer(g.rows.length)}</span></div>
-        <div role="radiogroup" aria-label="${esc(name(g))}">${[...this._slDests(g.shop), ["no", "Send ikke", "Varerne bliver på listen her i Middagsro."]].map(([id, label, text]) => `<button class="sl-op" role="radio" data-action="sl-dest" data-arg="${esc(g.key)}|${id}" aria-checked="${now === id}" ${m.busy ? "disabled" : ""}><i></i><span><b>${esc(label)}</b>${now === id ? `<span class="sl-sm">${esc(text)}</span>` : ""}</span></button>`).join("")}</div></div>`; }).join("")}
-      ${over > 0 ? `<p class="sl-sm">Varerne fra ${esc(this._shopName())} bringer ugen ca. ${kr0(over)} over madbudgettet.</p>` : ""}
-      <button class="sl-btn p w" data-action="sl-dosend" ${m.busy || !n ? "disabled" : ""}>${m.busy ? '<span class="spinner small"></span> Sender …' : n ? `Send ${slVarer(n)}` : "Intet at sende"}</button>`);
+    const send = jobs.reduce((t, j) => t + j.send.length, 0), move = jobs.reduce((t, j) => t + (j.go ? j.move.length : 0), 0);
+    const label = [send ? `Send ${slVarer(send)}` : "", move ? `${send ? "flyt" : "Flyt"} ${send ? move : slVarer(move)}` : ""].filter(Boolean).join(" og ");
+    return this._slSheet(all ? "Send varer" : `Send varer · ${name(jobs[0])}`, `${jobs.map((j) => {
+      const from = [...new Set(j.move.map((i) => this._slPlace(i.at, j.shop)))];
+      return `<div class="sl-ds${all ? "" : " one"}">${all ? `<div class="sl-dh">${this._slLogo(j.shop)}<span>${esc(name(j))}</span><span class="sl-sm">${slVarer(j.rows.length)}</span></div>` : `<p class="sl-mut">${esc(this._slWhere(j.rows))}</p>`}
+        <div role="radiogroup" aria-label="Hvor skal listen til ${esc(name(j))} ligge?">${this._slDests(j.shop).map(([id, text, more]) => { const n = j.rows.filter((i) => i.at === id).length; return `<button class="sl-op" role="radio" data-action="sl-dest" data-arg="${esc(j.key)}|${id}" aria-checked="${j.to === id}" ${busy}><i></i><span><b>${esc(text)}</b><span class="sl-sm">${n ? `${slVarer(n)} ligger her nu` : esc(more)}</span></span></button>`; }).join("")}${all ? `<button class="sl-op" role="radio" data-action="sl-notnow" data-arg="${esc(j.key)}" aria-checked="${!j.to}" ${busy}><i></i><span><b>Ikke nu</b></span></button>` : ""}</div>
+        ${j.move.length ? `<button class="sl-ck" role="checkbox" data-action="sl-stay" data-arg="${esc(j.key)}" aria-checked="${j.go}" ${busy}><i>${V3.ic("check", 16)}</i><b>Flyt ${j.move.length === 1 ? "den vare" : `de ${slVarer(j.move.length)}`}, der ligger i ${esc(slAnd(from))}</b></button>` : ""}</div>`; }).join("")}
+      <button class="sl-btn p w" data-action="sl-dosend" ${m.busy || !label ? "disabled" : ""}>${m.busy ? '<span class="spinner small"></span> Sender …' : label || "Alt ligger der allerede"}</button>`);
   },
 
+
   _slDoSend(m) {
-    const plan = this._plan, groups = this._slGroups(m.arg).map((g) => ({ ...g, to: this._slDest(g.key, g.shop), ids: g.rows.map((r) => r.line.id) })).filter((g) => g.to !== "no");
-    if (!plan || !groups.length || m.busy) return;
+    const jobs = this._slGroups(m.arg).map((g) => this._slJob(g, m)).filter((j) => j.to && (j.send.length || (j.go && j.move.length)));
+    if (!jobs.length || m.busy) return;
     m.busy = true;
     this._renderModal();
-    const sent = new Map(), missing = [], label = (g) => this._slDests(g.shop).find(([id]) => id === g.to)?.[1] || "";
-    const told = (to, n) => sent.set(to, (sent.get(to) || 0) + n);
+    const places = new Set(), missing = [];
+    let sent = 0, moved = 0;
+    // The lines of each plan for themselves: a command is about one plan.
+    const plans = (rows) => Object.entries(rows.reduce((t, i) => { (t[i.plan] ||= []).push(i.line.id); return t; }, {}));
     this._editPlan(async () => {
       try {
-        for (const g of groups.filter((x) => x.to === "app")) {
-          await this._ws("middagsro/send", { plan_id: plan.id, part: g.key === "late" ? "late" : "main" });
-          told(label(g), g.ids.length);
-        }
-        for (const g of groups.filter((x) => x.to === "shop")) {
-          const res = await this._ws("middagsro/chains/send", { plan_id: plan.id, dealer_id: g.shop, line_ids: g.ids });
-          if (res.sent) told(label(g), res.sent);
-          missing.push(...res.missing.map((x) => `${x} (${this._slShop(g.shop)})`));
-        }
-        const et = groups.filter((x) => x.to === "et").flatMap((g) => g.ids);
-        if (et.length) {
-          await this._ws("middagsro/etilbud/send", { plan_id: plan.id, line_ids: et });
-          told("eTilbudsavis", et.length);
+        for (const j of jobs) {
+          const place = this._slPlace(j.to, j.shop);
+          for (const [plan_id, line_ids] of plans(j.send)) {
+            if (j.to === "et") await this._ws("middagsro/etilbud/send", { plan_id, line_ids });
+            else if (j.to === "app") await this._ws("middagsro/send", { plan_id, line_ids });
+            else {
+              const res = await this._ws("middagsro/chains/send", { plan_id, dealer_id: j.shop, line_ids });
+              missing.push(...res.missing);
+              sent -= line_ids.length - res.sent;
+            }
+            sent += line_ids.length;
+            places.add(place);
+          }
+          if (j.go && j.move.length) {
+            const ids = { client_ids: [], item_ids: [], line_ids: [] };
+            for (const i of j.move) {
+              if (i.at === "et") ids.client_ids.push(i.item?.client_id || i.line.etilbud.id);
+              else if (i.at === "app") ids.item_ids.push(i.item.id);
+              else ids.line_ids.push(i.line.id);
+            }
+            const res = await this._ws("middagsro/list/move", { dealer_id: j.shop, to: j.to === "et" ? "etilbud" : "shop", ...ids });
+            moved += res.moved;
+            missing.push(...res.missing);
+            places.add(place);
+          }
         }
       } finally {
         m.busy = false;
@@ -9798,38 +10127,46 @@ const SL_METHODS = {
         this._renderModal();
       }
     }, () => {
-      const n = [...sent.values()].reduce((a, b) => a + b, 0);
-      return `${n ? `${slVarer(n)} sendt til ${slAnd([...sent.keys()])}.` : ""}${missing.length ? ` Ikke fundet: ${slAnd(missing)} – ${missing.length === 1 ? "den" : "de"} står stadig her.` : ""}`.trim();
+      const done = [sent ? `${slVarer(sent)} sendt` : "", moved ? `${sent ? moved : slVarer(moved)} flyttet` : ""].filter(Boolean).join(" og ");
+      return `${done ? `${done} til ${slAnd([...places])}.` : ""}${missing.length ? ` Ikke fundet: ${slAnd(missing)}. ${missing.length === 1 ? "Den" : "De"} bliver, hvor ${missing.length === 1 ? "den" : "de"} var.` : ""}`.trim();
     });
   },
+
 
   _slItemSheet(m) {
     const i = this._slItems().find((x) => x.key === m.arg);
     if (!i) return "";
-    const qty = m.qty ?? i.qty, busy = this._busy ? "disabled" : "";
-    const each = i.price ? i.price / i.qty : null;
-    const about = i.line?.cart ? `Ligger i ${i.sent}. Ret også antallet dér.` : i.sent ? `Står i ${i.sent}. Ændringer følger med.` : "";
-    return this._slSheet(i.name, `<div class="sl-big"><span class="sl-im">${V3.pic(i.img, i.g)}</span><div>${i.sub ? `<p>${esc(i.sub)}</p>` : ""}<p class="sl-sum sl-num">${each ? `${i.about ? "ca. " : ""}${kr(each * qty)}` : "Pris kendes ikke"}</p>${about ? `<p class="sl-sm">${esc(about)}</p>` : ""}</div></div>
-      ${i.kind === "et" && i.noTick ? "" : `<div class="sl-step"><button data-action="sl-qty" data-arg="-1" aria-label="Færre" ${qty <= 1 ? "disabled" : ""}>−</button><b class="sl-num">${qty}</b><button data-action="sl-qty" data-arg="1" aria-label="Flere" ${qty >= 99 ? "disabled" : ""}>+</button></div>`}
-      ${i.kind === "chain" ? this._slMoveHtml(i.line) : ""}
-      ${i.kind === "et" && i.noTick ? "" : `<button class="sl-btn d w" data-action="sl-del" data-arg="${esc(i.key)}" ${busy}>Slet varen</button>`}`);
+    const qty = m.qty ?? i.qty, busy = this._busy ? "disabled" : "", each = i.price ? i.price / i.qty : null, fixed = i.kind === "et" && i.noTick;
+    const from = this._slSource(i), place = this._slPlace(i.at, i.shop), hit = this._sls().cmp?.lines?.[i.key];
+    const about = [from || "Tilføjet af jer", place ? `ligger i ${place}` : "ikke sendt endnu"].join(", ");
+    const swap = i.kind === "line" && !i.at && this._hasPrices() ? `<button class="sl-btn w" data-action="sl-swap" data-arg="${esc(i.key)}" ${busy}>Skift til en anden vare</button>` : "";
+    return this._slSheet(i.name, `<div class="sl-big"><span class="sl-im">${V3.pic(i.img, i.g)}</span><div>${i.sub ? `<p>${esc(i.sub)}</p>` : ""}<p class="sl-sum sl-num">${each ? `${i.about ? "ca. " : ""}${kr(each * qty)}` : "Pris kendes ikke"}</p><p class="sl-sm">${esc(about)}${i.at === "shop" ? ". Ret også antallet dér" : ""}</p></div></div>
+      ${fixed ? "" : `<div class="sl-step"><button data-action="sl-qty" data-arg="-1" aria-label="Færre" ${qty <= 1 ? "disabled" : ""}>−</button><b class="sl-num">${qty}</b><button data-action="sl-qty" data-arg="1" aria-label="Flere" ${qty >= 99 ? "disabled" : ""}>+</button></div>`}${swap}
+      ${fixed ? "" : `<p class="sl-lbl">Køb varen i</p><div class="sl-chips wrap">${this._slOrder([]).filter(Boolean).map((id) => `<button class="sl-chip" data-action="sl-switch" data-arg="${esc(i.key)}|${esc(id)}" aria-pressed="${id === i.shop}" ${busy}>${this._slLogo(id)}${esc(this._slShop(id))}${hit?.dealer_id === id ? ` <i>−${kr(hit.saving)}</i>` : ""}</button>`).join("")}</div>
+      <button class="sl-btn d w" data-action="sl-del" data-arg="${esc(i.key)}" ${busy}>Slet varen</button>`}`);
   },
 
-  // "Køb varen i": the family's shops, for a line of the plan (also in its own popup).
-  _slMoveHtml(line) {
-    const now = line.buy_at || this._storeId();
-    return `<p class="sl-lbl">Køb varen i</p><div class="sl-chips wrap">${this._slOrder([]).filter(Boolean).map((id) => `<button class="sl-chip" data-action="sl-move" data-arg="${esc(line.id)}|${esc(id)}" aria-pressed="${id === now}" ${this._busy ? "disabled" : ""}>${this._slLogo(id)}${esc(this._chainName(id))}</button>`).join("")}</div>`;
-  },
+
+
 
   // Change how many, once the family has stopped pressing.
   _slSaveQty(m) {
     const i = this._slItems().find((x) => x.key === m.arg);
     if (!i || m.qty == null || m.qty === i.qty) return;
     const qty = m.qty;
-    this._editPlan(() => i.kind === "chain" ? this._ws("middagsro/chains/line", { plan_id: this._plan.id, line_id: i.line.id, packages: qty })
-      : i.kind === "app" ? this._ws("middagsro/list/item", { item_id: i.item.id, amount: qty })
-        : this._ws("middagsro/etilbud/item", { client_id: i.item.client_id, count: qty }));
+    this._editPlan(() => i.kind === "chain" ? this._ws("middagsro/chains/line", { plan_id: i.plan, line_id: i.line.id, packages: qty })
+      : i.kind === "line" ? this._ws("middagsro/plan/line", { plan_id: i.plan, line_id: i.line.id, packages: qty })
+        : i.kind === "app" ? this._ws("middagsro/list/item", { item_id: i.item.id, amount: qty })
+          : this._ws("middagsro/etilbud/item", { client_id: i.item.client_id, count: qty }));
   },
+
+  // Buy an item on a list in another shop: what is cheaper there comes along.
+  _slSwitch(i, shop) {
+    const hit = this._sls().cmp?.lines?.[i.key], offer = hit?.dealer_id === shop ? { price: hit.per_package, heading: hit.heading, offer_id: hit.offer_id } : {};
+    const item = i.kind === "app" ? { item_id: i.item.id } : i.kind === "et" ? { client_id: i.item.client_id } : { plan_id: i.plan, line_id: i.line.id };
+    return this._ws("middagsro/list/switch", { item, dealer_id: shop, ...offer });
+  },
+
 
   _slClose() {
     const m = this._modal;
@@ -9847,8 +10184,8 @@ const SL_METHODS = {
     if (this._modal?.kind === "sl-go") this._renderModal(); else this._render();
     this._editPlan(async () => {
       try {
-        if (i.kind === "line") await this._ws("middagsro/plan/line", { plan_id: this._plan.id, line_id: i.line.id, bought: done });
-        else if (i.kind === "chain") await this._ws("middagsro/chains/line", { plan_id: this._plan.id, line_id: i.line.id, bought: done });
+        if (i.kind === "line") await this._ws("middagsro/plan/line", { plan_id: i.plan, line_id: i.line.id, bought: done });
+        else if (i.kind === "chain") await this._ws("middagsro/chains/line", { plan_id: i.plan, line_id: i.line.id, bought: done });
         else if (i.kind === "app") await this._ws("middagsro/list/item", { item_id: i.item.id, bought: done });
         else await this._ws("middagsro/etilbud/tick", { client_id: i.item.client_id, ticked: done });
       } finally { if (s.opt.get(key) === done) s.opt.delete(key); }
@@ -9885,7 +10222,7 @@ const SL_METHODS = {
   },
 
   _slFinish(m) {
-    const shop = m.arg, plan = this._plan;
+    const shop = m.arg;
     const rows = this._slGoItems().filter((i) => i.shop === shop && i.done);
     const field = this.shadowRoot.querySelector('[data-bind="sl-amt"]');
     const amount = field ? this._v3Amount(field.value) : 0;
@@ -9893,7 +10230,7 @@ const SL_METHODS = {
     let booked = "";
     this._editPlan(async () => {
       if (amount) booked = (await this._ws("middagsro/purchases/add", { amount, store: shop || "other", date: localToday() }))?.booked || "";
-      await this._ws("middagsro/list/empty", { plan_id: plan?.id || null, bought_only: true, dealer_id: shop });
+      await this._ws("middagsro/list/empty", { bought_only: true, dealer_id: shop });
     }, () => {
       const next = this._slGoItems().find((i) => !i.done);
       if (this._modal === m) { this._modal = next ? { kind: "sl-go", arg: next.shop } : null; this._renderModal(); }
@@ -9934,7 +10271,45 @@ const SL_METHODS = {
     const open = (kind, value) => { this._toast = null; this._renderToast(); this._modal = { kind, arg: value }; this._renderModal(); };
     const toggle = (set, key) => { if (!set.delete(key)) set.add(key); redraw(); };
     const handlers = {
-      "sl-tab": () => { s.tab = arg; redraw(); if (!this._slWide()) this._toTop(); },
+      "sl-tab": () => { s.tab = arg; redraw(); this._toTop(); },
+      "sl-tolist": () => { this._toastAction = null; this._toast = null; this._renderToast(); s.tab = "list"; if (this._tab === "shopping") { redraw(); this._toTop(); } else this._onClick({ target: { closest: (sel) => (sel === "[data-action]" ? { dataset: { action: "tab", arg: "shopping" } } : null) } }); },
+      "sl-week": () => this._slWeek(arg),
+      "sl-ship": () => { this._ensureCompare(); open("sl-ship", arg === "late" ? "late" : "main"); },
+      "sl-shipsel": () => { m.to = arg; this._renderModal(); },
+      "sl-doship": () => { const lines = this._slBasketLines(this._plan).filter((l) => !l.skipped && (m.arg === "late") === !!l.buy_from), picks = this._slPicks(lines, m.to); this._modal = null; this._renderModal(); this._slShip(picks); },
+      "sl-shipto": () => { const [id, shop] = arg.split("|"), line = this._plan?.shopping.find((l) => l.id === id); if (line) this._slShip(this._slPicks([line], shop)); },
+      "sl-shipall": () => this._slShip(this._slPicks(this._slBasketLines(this._plan).filter((l) => !l.skipped && !l.buy_from && this._compare?.lines?.[l.id]?.dealer_id === arg), "best")),
+      "sl-takeback": () => { let n = 0; this._compare = null; this._editPlan(async () => { n = (await this._ws("middagsro/list/take_back", { plan_id: this._plan.id })).count; }, () => `${slVarer(n)} er tilbage i madplanens kurv.`); },
+      "sl-refresh": () => this._run(() => this._ws("middagsro/etilbud/refresh", { force: true }), "eTilbudsavis er hentet igen."),
+      "sl-keepold": () => {
+        s.keep = [...s.keep, ...this._slReplaced(this._slItems()).map((i) => i.came.plan_id)].filter((x, i, l) => l.indexOf(x) === i).slice(-20);
+        try { localStorage.setItem(SL_KEEP, JSON.stringify(s.keep)); } catch { /* not kept */ }
+        redraw();
+      },
+      "sl-rmold": () => {
+        const only = { client_ids: [], item_ids: [], line_ids: [] };
+        for (const i of this._slReplaced(this._slItems())) {
+          if (i.kind === "app") only.item_ids.push(i.item.id);
+          else if (i.kind === "et") only.client_ids.push(i.item.client_id);
+          else { only.line_ids.push(i.line.id); if (i.line.etilbud?.on) only.client_ids.push(i.line.etilbud.id); }
+        }
+        this._slEmpty({ only }, () => "Varerne fra den tidligere madplan er fjernet.");
+      },
+      "sl-notnow": () => { m.off.add(arg); this._renderModal(); },
+      "sl-stay": () => { if (!m.stay.delete(arg)) m.stay.add(arg); this._renderModal(); },
+      "sl-swap": () => { const i = this._slItems().find((x) => x.key === arg); if (i) this._slWeek(i.plan, () => this._onClick({ target: { closest: (sel) => (sel === "[data-action]" ? { dataset: { action: "line-menu", arg: i.line.id } } : null) } })); },
+      "sl-switch": () => {
+        const [key, shop] = arg.split("|"), i = this._slItems().find((x) => x.key === key);
+        if (!i || i.shop === shop) return;
+        const hit = s.cmp?.lines?.[key];
+        this._modal = null;
+        this._renderModal();
+        this._editPlan(() => this._slSwitch(i, shop), `${i.name} købes nu i ${this._slShop(shop)}.${hit?.dealer_id === shop ? ` I sparer ${kr(hit.saving)}` : ""}`);
+      },
+      "sl-switchall": () => {
+        const rows = this._slOpen(this._slItems()).filter((i) => s.cmp?.lines?.[i.key]), saving = rows.reduce((t, i) => t + s.cmp.lines[i.key].saving, 0);
+        this._editPlan(async () => { for (const i of rows) await this._slSwitch(i, s.cmp.lines[i.key].dealer_id); }, `${slVarer(rows.length)} er flyttet. I sparer ${kr(saving)}`);
+      },
       "sl-shop": () => { s.shop = arg; redraw(); },
       "sl-fold": () => toggle(s.fold, arg),
       "sl-show": () => toggle(s.show, arg),
@@ -9957,7 +10332,6 @@ const SL_METHODS = {
       "sl-item": () => open("sl-item", arg),
       "sl-send": () => open("sl-send", arg),
       "sl-clear": () => open("sl-clear", ""),
-      "sl-more": () => open("sl-more", ""),
       "sl-close": () => this._slClose(),
       "sl-go": () => {
         const all = this._slGoItems().filter((i) => !i.done);
@@ -9969,23 +10343,15 @@ const SL_METHODS = {
       "sl-dest": () => {
         const [key, to] = arg.split("|");
         s.dest[key] = to;
-        this._slKeepDest();
-      },
-      "sl-allet": () => {
-        const groups = this._slGroups(m.arg), all = groups.every((g) => this._slDest(g.key, g.shop) === "et");
-        for (const g of groups) s.dest[g.key] = all ? this._slDests(g.shop).find(([id]) => id !== "et")?.[0] || "et" : "et";
+        m.off.delete(key);
         this._slKeepDest();
       },
       "sl-dosend": () => this._slDoSend(m),
       "sl-empty": () => {
-        const bought = arg === "bought";
+        const bought = arg === "bought", text = bought ? "De købte varer er fjernet." : s.shop === "all" ? "Listerne er tømt." : `Listen til ${this._slShop(s.shop)} er tømt.`;
         this._modal = null;
         this._renderModal();
-        let res = null;
-        this._editPlan(async () => { res = await this._ws("middagsro/list/empty", { plan_id: this._plan?.id || null, bought_only: bought }); }, () => {
-          if (res.removed) this._toastAction = { label: "Fortryd", action: "sl-undo", arg: "" };
-          return `${bought ? "De købte varer er fjernet." : "Listen er tømt."}${res.errors.length ? ` Men ikke overalt: ${res.errors[0]}` : ""}`;
-        });
+        this._slEmpty({ bought_only: bought, dealer_id: s.shop === "all" ? null : s.shop }, () => text);
       },
       "sl-undo": () => {
         this._toastAction = null;
@@ -9994,7 +10360,7 @@ const SL_METHODS = {
           await this._ws("middagsro/list/undo");
         }, "Listen er, som den var.");
       },
-      "sl-refill": () => this._editPlan(() => this._ws("middagsro/list/refill", { plan_id: this._plan.id }), "Madplanens varer er på listen igen."),
+      "sl-refill": () => this._editPlan(() => this._ws("middagsro/list/refill", { plan_id: this._plan.id }), "Varerne er tilbage i madplanens kurv."),
       "sl-qty": () => {
         const i = this._slItems().find((x) => x.key === m.arg);
         m.qty = Math.max(1, Math.min(99, (m.qty ?? i?.qty ?? 1) + Number(arg)));
@@ -10007,24 +10373,14 @@ const SL_METHODS = {
         clearTimeout(this._soonTimers?.slqty);
         this._modal = null;
         this._renderModal();
-        this._editPlan(() => i.kind === "chain" ? this._ws("middagsro/chains/line", { plan_id: this._plan.id, line_id: i.line.id, delete: true })
+        this._editPlan(() => i.kind === "chain" ? this._ws("middagsro/chains/line", { plan_id: i.plan, line_id: i.line.id, delete: true })
+          : i.kind === "line" ? this._ws("middagsro/plan/line", { plan_id: i.plan, line_id: i.line.id, delete: true })
           : i.kind === "app" ? this._ws("middagsro/list/item", { item_id: i.item.id, delete: true })
             : this._ws("middagsro/etilbud/item", { client_id: i.item.client_id, delete: true }), `${i.name} er slettet.`);
       },
-      "sl-move": () => {
-        const [id, shop] = arg.split("|"), main = shop === this._storeId();
-        const line = this._plan?.shopping.find((l) => l.id === id);
-        if (!line || (line.buy_at || this._storeId()) === shop) return;
-        const found = this._compare?.lines?.[id], hit = found?.dealer_id === shop ? found : null;
-        this._modal = null;
-        this._renderModal();
-        this._compare = null;
-        this._editPlan(() => this._ws("middagsro/chains/move", { plan_id: this._plan.id, line_id: id, dealer_id: main ? null : shop, price: hit?.per_package ?? null, heading: hit?.heading ?? null, offer_id: hit?.offer_id ?? null }),
-          `${line.name} købes nu i ${this._slShop(shop)}.${hit ? ` I sparer ${kr(hit.saving)}` : ""}`);
-      },
       // One of the panel's other actions, from the sheet.
       "sl-do": () => {
-        const [next, value] = arg.split("|");
+        const [next, ...rest] = arg.split("|"), value = rest.join("|");
         this._modal = null;
         this._renderModal();
         const el = { dataset: { action: next, arg: value } };
@@ -10035,6 +10391,26 @@ const SL_METHODS = {
     if (!fn) return false;
     fn();
     return true;
+  },
+
+  // Take things off the lists, with a way back.
+  _slEmpty(what, text) {
+    let res = null;
+    this._editPlan(async () => { res = await this._ws("middagsro/list/empty", what); }, () => {
+      if (res.removed) this._toastAction = { label: "Fortryd", action: "sl-undo", arg: "" };
+      return `${text()}${res.errors.length ? ` Men ikke overalt: ${res.errors[0]}` : ""}`;
+    });
+  },
+
+  // Look at another week's plan.
+  _slWeek(id, then) {
+    const go = () => { then?.(); };
+    if (this._plan?.id === id) return go();
+    this._compare = null;
+    this._run(async () => {
+      this._viewingLatest = this._state.latest_plan?.id === id;
+      this._plan = this._viewingLatest ? this._state.latest_plan : await this._ws("middagsro/plan", { plan_id: id });
+    }).then(go);
   },
 
   _slKeepDest() {
@@ -11072,9 +11448,9 @@ const V3_STYLE = `
   .sl-btn.w { width: 100%; margin-top: 10px; } .sl-btn.d { color: var(--error-color); }
   .sl-cols { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 0 18px; align-items: start; }
   .sl-seg { display: flex; gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 999px; background: var(--rema-card); border: 1px solid var(--divider-color); }
-  .sl-seg button { flex: 1; min-height: 44px; border-radius: 999px; font-weight: 650; color: var(--secondary-text-color); display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .sl-seg button { flex: 1 1 auto; min-width: 0; padding-inline: 4px; white-space: nowrap; min-height: 44px; border-radius: 999px; font-weight: 650; color: var(--secondary-text-color); display: flex; align-items: center; justify-content: center; gap: 6px; }
   .sl-seg button[aria-selected="true"] { background: var(--rema-tint); color: var(--rema-accent); }
-  .sl-seg em { font-style: normal; font-size: 13px; padding: 2px 8px; border-radius: 99px; background: var(--okbg); color: var(--ok); }
+  .sl-seg em { font-style: normal; font-size: 13px; padding: 2px 7px; border-radius: 99px; background: var(--okbg); color: var(--ok); }
   .sl-card { background: var(--rema-card); border: 1px solid var(--divider-color); border-radius: max(16px, var(--ha-card-border-radius, 20px)); box-shadow: var(--ha-card-box-shadow, none); padding: 14px; margin-bottom: 12px; }
   .sl-card > h2 + .sl-sm { margin: 3px 0 10px; }
   .sl-add { position: relative; z-index: 2; }
@@ -11092,6 +11468,37 @@ const V3_STYLE = `
   .sl .chain-logo.tiny { width: 26px; height: 26px; font-size: 11px; box-shadow: 0 0 0 1px var(--divider-color); }
   .sl-sh .chain-logo.tiny, .sl-t .chain-logo.tiny { width: 40px; height: 40px; font-size: 14px; }
   /* No grid here: Safari lets a tall picture grow out of a grid row without a height. */
+  .shopv .card { border-radius: var(--ha-card-border-radius, 20px); padding: 18px; }
+  .shopv .kicker { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--secondary-text-color); }
+  .shopv .shop-card h1, .shopv .card > .row > h2, .shopv .card > .row h2 { margin: 2px 0 0; font-family: var(--display); font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
+  .shopv .shop-card > h2 { margin: 16px 0 4px; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--secondary-text-color); }
+  .shopv .lines .line { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; padding: 7px 6px; border: 0; border-radius: 12px; }
+  .shopv .lines .line.has-send { grid-template-columns: 44px minmax(0, 1fr) auto 32px; }
+  .shopv .limg { width: 44px; height: 44px; border-radius: 10px; background: #fff; border: 1px solid var(--divider-color); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; flex: none; }
+  .shopv .limg img, .shopv .limg svg { width: 84%; height: 84%; object-fit: contain; border: 0; background: none; border-radius: 0; }
+  .shopv .line .what b { font-size: 14px; }
+  .shopv .line .what .muted { font-size: 12px; }
+  .shopv .line .cost { font-size: 11.5px; }
+  .shopv .line .cost b { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  @media (max-width: 700px) {
+    .shopv .lines .line { grid-template-columns: 40px minmax(0, 1fr) auto; }
+    .shopv .lines .line .cost { grid-column: auto; text-align: right; flex-direction: column; gap: 0; }
+    .shopv .lines .line.has-send { grid-template-columns: 40px minmax(0, 1fr) auto 30px; }
+    .shopv .lines .line.has-send .to-rema-line { grid-column: 4; grid-row: auto; }
+    .shopv .limg { width: 40px; height: 40px; }
+  }
+  .sl-page { max-width: 860px; margin-inline: auto; } .shopv { max-width: 860px; margin-inline: auto; }
+  .sl-wk { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .sl .sl-wk button { min-height: 58px; padding: 8px 14px; text-align: left; border-radius: 18px; border: 2px solid var(--divider-color); background: var(--rema-solid-card); } .sl .sl-wk button[aria-pressed="true"] { border-color: var(--rema-accent); } .sl-wk b { display: block; font-weight: 700; }
+  .sl-et { display: flex; align-items: center; gap: 10px; padding: 0 4px 10px; } .sl-et span:first-child { flex: 1; } .sl-wo { padding: 0 14px 11px; }
+  .sl-old { margin: 0 0 10px !important; } .sl-two { display: flex; gap: 8px; flex-wrap: wrap; } .sl-two .sl-btn { flex: 1; }
+  .sl-ck { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 50px; padding: 8px 13px; text-align: left; } .sl-ck b { font-weight: 650; }
+  .sl-ck i { width: 24px; height: 24px; flex: none; border-radius: 8px; border: 2px solid var(--secondary-text-color); display: grid; place-items: center; color: transparent; } .sl-ck[aria-checked="true"] i { background: var(--rema-accent); border-color: var(--rema-accent); color: var(--rema-on-accent); }
+  .sl-ds.one { border-top: 0; padding-top: 0; margin-top: 0; } .sl-ds.one .sl-mut { margin-bottom: 8px; } .sl-op > span:nth-child(2) { flex: 1; min-width: 0; } .sl-op .r { flex: none; white-space: nowrap; font-weight: 700; }
+  .sl-tot { font-size: 32px; font-weight: 800; letter-spacing: -.03em; line-height: 1.2; } .sl-tb { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--divider-color); padding: 10px 0; } .sl-tb > span:nth-child(2) { flex: 1; } .sl-tb:nth-of-type(2) { margin-top: 10px; }
+  .shopv .sent-banner { margin-top: 14px; } .shopv button, .shopv input { font-family: inherit; }
+  .shopv .sl-shipbtn { width: 100%; min-height: 50px; font-size: 16.5px; }
+  .shopv .line .what .cheaper { max-width: 100%; white-space: normal; text-align: left; } .shopv .line .what .cheaper > span:not(.chain-logo) { white-space: normal; }
   .sl-im { width: 38px; height: 38px; display: block; overflow: hidden; } .sl-im img, .sl-im svg { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 9px; box-sizing: border-box; }
   .sl-im img { background: #fff; padding: 2px; }
   .sl-res { max-height: min(62vh, 540px); overflow: auto; margin: 8px -6px -6px; padding: 0 6px 6px; overscroll-behavior: contain; }

@@ -77,17 +77,16 @@ Ingredienser og trin i stor skrift. Kryds af undervejs, start en **timer** på h
 
 ### Den billigste indkøbsliste – direkte i REMA-appen
 
-<img src="docs/images/shopping.png" alt="Indkøb: én liste fordelt på butikker, med søgefelt øverst og det, der kan spares, ved siden af" width="100%">
+<img src="docs/images/shopping.png" alt="Indkøb med fanerne Madplan, Lister, Spar og Tilbud: madplanens indkøbsliste og butikkernes lister" width="100%">
 
-- **Én liste, alle butikker.** Alt, I mangler, står under den butik, det købes i – både det, der venter, og det, der er sendt.
-- **Send** hver butik for sig eller alt på én gang, og vælg hvorhen: REMA-appen, BilkaToGo-kurven, eTilbudsavis eller ingen steder. Valget huskes.
+- **Madplan** er ugens indkøbsliste, lavet ud fra retterne. Til hver ingrediens findes **den billigste REMA-vare**, der opfylder jeres regler. Varer fra tilbudsavisen, økologiske varer og faste ugevarer er mærket. Tryk på en vare for at rette antal, skifte den ud eller slette den.
+- **Send til butik** lægger varerne på butikkernes lister: dér, hvor hver vare er billigst, eller alt i én butik. Prisen står ved hver mulighed. Med et [madbudget](#madbudget-økonomi) står der, hvis varerne bringer ugen over. **Genskab seneste kurv** tager dem tilbage.
+- **Lister** har én liste pr. butik med alt, der mangler, både fra madplanerne og jeres egne varer. Søgefeltet finder varer i alle butikker, også tilbuddene i REMA's avis.
+- **Send varer** sender en butiks liste til butikkens app (REMA 1000, BilkaToGo eller Nemlig.com) eller til eTilbudsavis, og flytter den mellem dem. I REMA-appen kommer varer uden et sikkert match på som tekst.
 - **Handl nu** er til brug i butikken: én butik ad gangen, store rækker sorteret efter afdeling, og til sidst konteres beløbet på bonen.
-- **Ryd indkøbslisten** fjerner det købte eller det hele, også dér, hvor det er sendt hen – og kan fortrydes.
-- Til hver ingrediens findes **den billigste REMA-vare**, der opfylder jeres regler. Varer fra tilbudsavisen, økologiske varer og faste ugevarer er mærket.
-- Pris pr. vare, antal pakker og samlet pris. Med et [madbudget](#madbudget-økonomi) står der, når man sender, hvis varerne bringer ugen over.
-- **Send** lægger varerne på jeres primære liste i REMA 1000-appen. Varer uden et sikkert match kommer på som tekst. Sendte varer bliver stående på listen i Middagsro med et mærke, og næste gang sendes kun det, der er kommet til siden – intet havner to gange i appen. **Send de seneste varer igen** (*Flere muligheder*) gør de sidst sendte varer klar på listen igen, hvis noget gik galt.
-- Søg en hvilken som helst REMA-vare frem – også tilbuddene i REMA's avis, med *partivarer*, der kun sælges i butikkerne. Tryk på en vare for at rette antal, skifte den ud, købe den i en anden butik eller slette den.
-- **Mangler I basisvarer?** (*Flere muligheder*) viser de basisvarer (salt, olie, smør …), opskrifterne bruger. Mangler I en, så tryk **Tilføj til indkøb**, og varen findes efter jeres indstillinger.
+- **Spar** viser, hvad alt i Lister koster, hvad der er billigere i en anden butik, og hvad det hele koster i én butik. **Tilbud** viser ugens tilbud i jeres butikker.
+- **Ryd** fjerner det købte eller det hele, også dér, hvor det er sendt hen, og kan fortrydes.
+- **Basisvarer i madplanen** (*Flere muligheder*) viser de basisvarer (salt, olie, smør …), opskrifterne bruger. Mangler I en, så tryk **Tilføj til indkøb**, og varen findes efter jeres indstillinger.
 
 <img src="docs/images/send.png" alt="Vælg, hvor hver butiks varer skal sendes hen, og Handl nu i butikken" width="100%">
 

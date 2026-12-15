@@ -228,6 +228,15 @@ class RemaShoppingListCoordinator(DataUpdateCoordinator[ShoppingList]):
                     await self.client.async_update_item(shopping_list.id, item_id, **changes)
             await self.async_refresh()
 
+    async def async_remove_items(self, item_ids: list[int]) -> None:
+        """Take lines off the primary list that are on another list now."""
+        async with self._change:
+            shopping_list = await self.client.async_get_primary_list()
+            here = [item.id for item in shopping_list.items if item.id in item_ids]
+            if here:
+                await self.client.async_delete_items(shopping_list.id, here)
+            await self.async_refresh()
+
     async def async_put_back(self, items: list[ShoppingListItem]) -> None:
         """Put lines back that were just taken off (not told to the mirrored to-do list)."""
         async with self._change:

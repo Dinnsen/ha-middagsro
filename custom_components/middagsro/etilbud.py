@@ -287,6 +287,29 @@ def _size(line: dict[str, Any]) -> str | None:
     return f"i alt {need}" if (to_base(1, line["unit"]) or ("",))[0] in ("g", "ml") else None
 
 
+def last_day(plan: dict[str, Any]) -> str:
+    """The last day a plan is for."""
+    days = [str(day["date"]) for day in plan.get("days") or [] if day.get("date")]
+    return str(plan.get("end_date") or max(days, default=plan.get("start_date") or ""))
+
+
+def came_from(plan: dict[str, Any], line: dict[str, Any]) -> dict[str, Any]:
+    """Which plan an item on a list came from, and what the panel shows of its line."""
+    product = line.get("product") or line.get("avis_item") or {}
+    return {
+        "plan_id": plan["id"],
+        "start": plan.get("start_date"),
+        "end": last_day(plan),
+        "line_id": line.get("id"),
+        "name": line["name"],
+        "category": line.get("category"),
+        "product": {key: product.get(key) for key in ("id", "name", "underline", "image", "price")}
+        if product
+        else None,
+        **{key: True for key in ("must_have", "added", "chain_only", "pantry") if line.get(key)},
+    }
+
+
 def line_item(
     line: dict[str, Any], dealer_id: str | None, offer: dict[str, Any] | None
 ) -> dict[str, Any]:
@@ -350,6 +373,7 @@ class EtilbudList:
         self.error: str | None = None
         self._loaded = False
         self._read_at: float | None = None
+        self._read_time: str | None = None
         self._otp: tuple[str, str] | None = None
         self._client: EtilbudClient | None = None
         self._lock = asyncio.Lock()
@@ -424,14 +448,30 @@ class EtilbudList:
             "list_id": self.data.get("list_id"),
             "list_name": self.data.get("list_name"),
             "lists": self.lists,
-            "items": [
-                {key: value for key, value in item.items() if key != "offer"} for item in self.items
-            ]
-            if self.ready
-            else [],
+            "items": self._shown() if self.ready else [],
             "read": self._read_at is not None,
+            "read_at": self._read_time,
             "error": self.error,
         }
+
+    def _shown(self) -> list[dict[str, Any]]:
+        """The items, each with the plan's line it came from (none: the family's own)."""
+        from .shoplist import is_replaced  # noqa: PLC0415
+
+        came = {
+            line["etilbud"]["id"]: {
+                **came_from(plan, line),
+                "replaced": is_replaced(planner, plan),
+            }
+            for planner, plan, line in self._lines()
+        }
+        return [
+            {
+                **{key: value for key, value in item.items() if key != "offer"},
+                "came": came.get(item["client_id"]),
+            }
+            for item in self.items
+        ]
 
     def _api(self) -> EtilbudClient:
         if self._client is None:
@@ -442,7 +482,7 @@ class EtilbudList:
 
     def _forget(self) -> None:
         self.data, self.lists, self.items = {}, [], []
-        self.error = self._otp = self._read_at = None
+        self.error = self._otp = self._read_at = self._read_time = None
         if self._client is not None:
             self._client.token = None
 
@@ -610,6 +650,7 @@ class EtilbudList:
     async def _async_read(self) -> dict[str, dict[str, Any]]:
         self.items = await self._api().async_items(self.data["list_id"])
         self._read_at = time.monotonic()
+        self._read_time = dt_util.utcnow().isoformat()
         return {item["client_id"]: item for item in self.items if item["client_id"]}
 
     async def _async_sync(self) -> None:
@@ -678,6 +719,8 @@ class EtilbudList:
                 await self._api().async_remove(self.data["list_id"], item["id"])
                 self.items.remove(item)
             refs.pop(client_id, None)
+        for client_id in set(self.data.get("products") or {}) - set(remote):
+            del self.data["products"][client_id]
         plans = {plan["id"] for _planner, plan in self._plans()}
         for client_id, plan_id in list(refs.items()):
             if plan_id not in plans and client_id not in remote:
@@ -749,9 +792,96 @@ class EtilbudList:
                     changed[planner.entry_id] = planner
             for client_id in gone:
                 (self.data.get("refs") or {}).pop(client_id, None)
+                (self.data.get("products") or {}).pop(client_id, None)
             await self._async_saved(changed)
 
-    async def async_empty(self, ticked_only: bool, shop: str | None) -> list[dict[str, Any]]:
+    def product_of(self, client_id: str, dealer_id: str) -> int | None:
+        """The product an own item was on the shop's list, before it was moved here."""
+        known = (self.data.get("products") or {}).get(client_id) or {}
+        return int(known["id"]) if known.get("shop") == dealer_id else None
+
+    async def async_items(self, client_ids: Iterable[str]) -> list[dict[str, Any]]:
+        """Read the list: those of the items that are still on it, and not bought."""
+        if not self.ready:
+            raise EtilbudError("Forbind først eTilbudsavis under Indstillinger.")
+        async with self._lock:
+            await self._async_guard(self._async_sync())
+        wanted = set(client_ids)
+        return [i for i in self.items if i["client_id"] in wanted and not i["ticked"]]
+
+    async def async_take(self, client_ids: Iterable[str]) -> None:
+        """Take items off the list that are on another list now."""
+        wanted = set(client_ids)
+
+        async def take() -> None:
+            remote = await self._async_read()
+            await self._async_take([item for cid, item in remote.items() if cid in wanted])
+
+        if wanted:
+            async with self._lock:
+                await self._async_guard(take())
+
+    async def async_bring(
+        self,
+        planner: MealPlanner,
+        dealer_id: str,
+        rows: list[tuple[dict[str, Any] | None, dict[str, Any]]],
+        counts: list[int],
+    ) -> list[int]:
+        """Put items from a shop's own list on this one: (the plan, its line or an own item).
+
+        Returns the numbers of the rows that can be read back from the list.
+        """
+        if not self.ready:
+            raise EtilbudError("Forbind først eTilbudsavis under Indstillinger.")
+        there: list[int] = []
+        new = [
+            {**line, "packages": count, "etilbud": {"id": str(uuid.uuid4())}}
+            for (_plan, line), count in zip(rows, counts, strict=True)
+        ]
+
+        async def bring() -> None:
+            offers = await self._async_offers(planner, new)
+            failure: EtilbudError | None = None
+            for line in new:
+                price = line.get("chain_price") if line.get("buy_at") else None
+                heading = line.get("chain_heading" if line.get("buy_at") else "offer_name")
+                offer = find_offer(
+                    offers.get(dealer_id, []), str(heading or ""), price, dt_util.utcnow()
+                )
+                try:
+                    await self._async_add(line_item(line, dealer_id, offer))
+                except EtilbudError as err:
+                    failure = err
+                    break
+            try:
+                remote = await self._async_read()
+            except EtilbudError as err:
+                raise failure or err from err
+            for n, ((plan, line), sent) in enumerate(zip(rows, new, strict=True)):
+                if (item := remote.get(sent["etilbud"]["id"])) is None:
+                    continue
+                there.append(n)
+                if plan is not None:
+                    line["etilbud"] = sent["etilbud"]
+                    self._arrived(plan, line, item)
+                elif line.get("product_id"):  # to find the same one when it is moved back
+                    self.data.setdefault("products", {})[item["client_id"]] = {
+                        "shop": dealer_id,
+                        "id": line["product_id"],
+                    }
+            await self._store.async_save(self.data)
+            await planner.store.async_save()
+            if failure is not None and not there:
+                raise failure
+
+        async with self._lock:
+            await self._async_guard(bring())
+        return there
+
+    async def async_empty(
+        self, ticked_only: bool, shop: str | None, client_ids: set[str] | None = None
+    ) -> list[dict[str, Any]]:
         """Take the ticked items, or all, off the list; a shop's only (\"\": in no shop).
 
         Returns the items, so they can be put back.
@@ -765,6 +895,7 @@ class EtilbudList:
                 for item in self.items
                 if (item["ticked"] or not ticked_only)
                 and (shop is None or (item["shop"] or "") == shop)
+                and (client_ids is None or item["client_id"] in client_ids)
             )
             await self._async_take(list(taken))
 

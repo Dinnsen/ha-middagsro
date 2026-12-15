@@ -78,18 +78,16 @@ Ingredients and steps in large type. Tick them off as you go, start a **timer** 
 
 ### The cheapest shopping list – straight into the REMA app
 
-<img src="docs/images/shopping.png" alt="Shopping: one list under its shops, a search field on top and what can be saved beside it" width="100%">
+<img src="docs/images/shopping.png" alt="Shopping with the tabs Madplan, Lister, Spar and Tilbud: the plan's shopping list and the shops' lists" width="100%">
 
-- **One list, every shop.** Everything you need stands under the shop it is bought in – what is waiting and what has been sent.
-- **Send** each shop or everything at once, and choose where to: the REMA app, the BilkaToGo cart, eTilbudsavis or nowhere. The choice is remembered.
-- **Handl nu** (shop now) is for use in the shop: one shop at a time, large rows by department, and the amount on the receipt is booked at the end.
-- **Ryd indkøbslisten** (clear the list) removes what is bought, or everything, also where it was sent – and can be undone.
-- For each ingredient, **the cheapest REMA product that really is the ingredient** is found: an ingredient catalogue and REMA's own department and category decide what a product may be (cup noodles are never nudler, a can of pepper strips never a fresh peberfrugt), and your rules decide among those. Products from the offers, organic products and weekly fixed items are labelled.
-- **Usikre varer:** when Middagsro is not sure, the line is marked *Tjek* or *Usikker*, and a yellow box at the top of the list shows the products it could be – keep, choose another, search, or leave the line out. By default the list waits for that check before it is sent (*Indstillinger → Indkøb → Usikre varer*). A product you keep, choose or swap in yourself is remembered for that ingredient (*Jeres valg*) and used in the next plans; one you leave out is never taken for it again.
-- Price per product, number of packs and the total. With a [food budget](#food-budget-økonomi), the send tells you when the items take the week over it.
-- **Send** puts the items on your primary list in the REMA 1000 app. Items without a safe match are added as text. Sent items stay on the list in Middagsro with a mark, and the next send only has what was added since – nothing ends up twice in the app. **Send de seneste varer igen** (under *Flere muligheder*) makes the last sent items ready on the list again if something went wrong.
-- Search for any REMA product – also the offers in REMA's avis, including *partivarer* that are only sold in the shops. Tap an item to change how many, swap it, buy it in another shop or delete it.
-- **Out of basic items?** (*Mangler I basisvarer?*, under *Flere muligheder*) shows the basic items (salt, oil, butter …) the recipes use. Out of one? Tap **Tilføj til indkøb**, and the product is found by your settings.
+- **Madplan** is the week's shopping list, made from the dishes. For every ingredient **the cheapest REMA product** that meets your rules is found. Items from the offer catalogue, organic items and weekly staples are marked. Tap an item to change how many, swap it or delete it.
+- **Send til butik** puts the items on the shops' lists: where each one is cheapest, or everything in one shop, with the price of each choice. With a [food budget](#food-budget-økonomi) it says if the items take the week over. **Genskab seneste kurv** takes them back.
+- **Lister** has one list per shop with everything you need, from the meal plans and your own items. The search field finds items in every shop, also the offers in REMA's catalogue.
+- **Send varer** sends a shop's list to the shop's app (REMA 1000, BilkaToGo or Nemlig.com) or to eTilbudsavis, and moves it between them. In the REMA app, items without a safe match are added as text.
+- **Handl nu** is for use in the shop: one shop at a time, large rows sorted by department, and the amount on the receipt is booked at the end.
+- **Spar** shows what everything on the lists costs, what is cheaper in another shop, and what it all costs in one shop. **Tilbud** shows the week's offers in your shops.
+- **Ryd** removes what is bought or everything, also where it was sent, and can be undone.
+- **Basisvarer i madplanen** (*Flere muligheder*) shows the basic items (salt, oil, butter …) the recipes use. Out of one? Tap **Tilføj til indkøb**, and the product is found by your settings.
 
 <img src="docs/images/send.png" alt="Choosing where each shop's items are sent, and shopping mode" width="100%">
 

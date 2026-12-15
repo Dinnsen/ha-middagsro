@@ -27,6 +27,7 @@ from homeassistant.util import dt as dt_util
 from .api import Offer, Product, RemaError, parse_time
 from .bilka import BILKA_ID
 from .const import DOMAIN
+from .nemlig import NEMLIG_ID
 
 if TYPE_CHECKING:
     from .matcher import ProductMatcher
@@ -428,6 +429,16 @@ async def async_compare(planner: MealPlanner, plan_id: str) -> dict[str, Any]:
     plan = planner.store.get_plan(plan_id)
     if plan is None:
         raise _invalid("plan_not_found")
+    # Not before today: an offer that ended yesterday is no saving this week.
+    first = max(date.fromisoformat(plan["start_date"]), dt_util.now().date())
+    lines = [line for line in plan["shopping"] if not line.get("bought")]
+    return {"plan_id": plan["id"], **await async_cheaper(planner, lines, first)}
+
+
+async def async_cheaper(
+    planner: MealPlanner, shopping: list[dict[str, Any]], first: date
+) -> dict[str, Any]:
+    """Which of some lines are cheaper in the family's other shops, from a day on."""
     chosen = other_shops(planner)
     offers: list[dict[str, Any]] = []
     for dealer_id in chosen:
@@ -435,8 +446,6 @@ async def async_compare(planner: MealPlanner, plan_id: str) -> dict[str, Any]:
             offers += await planner.chains.async_offers(dealer_id)
         except ChainError as err:
             _LOGGER.debug("Offers of %s not read: %s", dealer_id, err)
-    # Not before today: an offer that ended yesterday is no saving this week.
-    first = max(date.fromisoformat(plan["start_date"]), dt_util.now().date())
     lines: dict[str, dict[str, Any]] = {}
     totals: dict[str, dict[str, Any]] = {}
     # Bilka's price on every item, searched by each line's own words.
@@ -445,15 +454,15 @@ async def async_compare(planner: MealPlanner, plan_id: str) -> dict[str, Any]:
             planner,
             [
                 str(line.get("search") or line.get("name") or "")
-                for line in plan["shopping"]
+                for line in shopping
                 if line.get("product") and not line.get("sent") and not line.get("buy_at")
             ],
         )
         if wants_bilka(planner)
         else {}
     )
-    for line in plan["shopping"]:
-        if line.get("bought") or line.get("skipped"):
+    for line in shopping:
+        if line.get("skipped"):
             continue
         day = max(date.fromisoformat(line["buy_from"]), first) if line.get("buy_from") else first
         extra = bilka.get(str(line.get("search") or line.get("name") or ""), [])
@@ -462,7 +471,7 @@ async def async_compare(planner: MealPlanner, plan_id: str) -> dict[str, Any]:
             total = totals.setdefault(found["dealer_id"], {"count": 0, "saving": 0.0})
             total["count"] += 1
             total["saving"] = round(total["saving"] + found["saving"], 2)
-    return {"plan_id": plan["id"], "lines": lines, "chains": totals}
+    return {"lines": lines, "chains": totals}
 
 
 async def async_compare_products(
@@ -621,7 +630,7 @@ async def async_search_everywhere(planner: MealPlanner, query: str) -> dict[str,
 
 
 async def async_add_rema_offer(
-    planner: MealPlanner, offer: dict[str, Any], plan_id: str | None
+    planner: MealPlanner, offer: dict[str, Any], plan_id: str | None, listed: bool = False
 ) -> dict[str, Any]:
     """An offer from REMA's avis on the plan's shopping list (else the REMA list)."""
     from .planedit import ADDED_CATEGORY, _new_line, async_add_product, update_total  # noqa: PLC0415
@@ -639,7 +648,7 @@ async def async_add_rema_offer(
         return {"added_to": "rema_list", "name": heading}
     if ids:
         try:
-            line = await async_add_product(planner, plan["id"], ids[0])
+            line = await async_add_product(planner, plan["id"], ids[0], listed=listed)
         except ServiceValidationError as err:
             # A partivare: sold in the shops, not in the webshop REMA's search reads.
             if err.translation_key != "product_not_found":
@@ -667,6 +676,8 @@ async def async_add_rema_offer(
             },
             price_source="avis",
         )
+    if listed:
+        line["listed"] = dt_util.now().isoformat()
     plan["shopping"].append(line)
     update_total(plan)
     await planner.store.async_save()
@@ -708,15 +719,42 @@ async def async_move_line(
     offer_id: str | None = None,
 ) -> dict[str, Any]:
     """Buy an item in another shop (its price there), or back at REMA."""
-    from .planedit import ADDED_CATEGORY, update_total  # noqa: PLC0415
+    from .planedit import update_total  # noqa: PLC0415
 
     plan = planner.store.get_plan(plan_id)
     if plan is None:
         raise _invalid("plan_not_found")
     line = _line(plan, line_id)
-    if dealer_id is not None and dealer_id not in SHOPS:
+    await async_put_in_shop(planner, line, dealer_id, price, heading, offer_id)
+    update_total(plan)
+    await planner.store.async_save()
+    planner._notify()
+    return plan
+
+
+async def async_put_in_shop(
+    planner: MealPlanner,
+    line: dict[str, Any],
+    dealer_id: str | None,
+    price: float | None = None,
+    heading: str | None = None,
+    offer_id: str | None = None,
+    packages: int | None = None,
+) -> None:
+    """Put a line on another shop's list, or back on the family's own shop's.
+
+    ``packages``: how many of that shop's, when its packages are another size.
+    """
+    from .planedit import ADDED_CATEGORY  # noqa: PLC0415
+
+    if dealer_id is not None and dealer_id not in SHOPS and dealer_id != NEMLIG_ID:
         raise _invalid("chain_not_found")
-    packages = int(line.get("packages") or 1)
+    here = int(line.pop("home_packages", None) or line.get("packages") or 1)
+    line["listed"] = line.get("listed") or dt_util.now().isoformat()
+    if dealer_id and packages and packages != here:
+        line["home_packages"] = here  # as many as it takes here, if it is bought here again
+        here = packages
+    packages = line["packages"] = here
     line.pop("etilbud", None)  # another shop: the item there is no longer right (etilbud.py)
     if dealer_id:
         for key in _AT_CHAIN:
@@ -742,16 +780,12 @@ async def async_move_line(
             line.pop(key, None)
         product = line.get("product") or {}
         line["cost"] = round((product.get("price") or 0) * packages, 2)
-    update_total(plan)
-    await planner.store.async_save()
-    planner._notify()
-    return plan
 
 
 def _product_id(offer_id: Any) -> int | None:
-    """Bilka ToGo's product number, when an entry is one of its products (bilka_entry)."""
-    number = str(offer_id or "").removeprefix("bilka-")
-    return int(number) if number != str(offer_id or "") and number.isdigit() else None
+    """A webshop's product number, when an entry is one of its products (bilka_entry)."""
+    shop, _, number = str(offer_id or "").partition("-")
+    return int(number) if shop in ("bilka", NEMLIG_ID) and number.isdigit() else None
 
 
 async def async_add_offer(
@@ -791,6 +825,7 @@ async def async_add_offer(
             "chain_heading": heading,
             "chain_product_id": _product_id(offer.get("id")),
             "bought": False,
+            "listed": dt_util.now().isoformat(),
             "note": str(offer.get("description") or "")[:200] or None,
         }
     )

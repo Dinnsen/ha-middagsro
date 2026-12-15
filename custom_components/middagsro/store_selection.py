@@ -98,6 +98,8 @@ async def _copy_plan(
             "buy_from",
             "bilka_price_store",
             "on_list",
+            "listed",
+            "home_packages",
             "sent",
             "sent_amount",
             "recipe_product",
@@ -113,6 +115,7 @@ async def _copy_plan(
         line["offer"] = None
     for key in (
         "last_sent",
+        "last_listed",
         "sent_at",
         "late_sent_at",
         "missing_products",

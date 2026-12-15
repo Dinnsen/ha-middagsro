@@ -848,9 +848,17 @@ async def async_add_pantry_item(planner: MealPlanner, plan_id: str, item: str) -
 
 
 async def async_add_product(
-    planner: MealPlanner, plan_id: str, product_id: int, amount: int = 1, part: str = "main"
+    planner: MealPlanner,
+    plan_id: str,
+    product_id: int,
+    amount: int = 1,
+    part: str = "main",
+    listed: bool = False,
 ) -> dict[str, Any]:
-    """Put a REMA product found by searching on the plan's list (or the late list)."""
+    """Put a REMA product found by searching on the plan's list (or the late list).
+
+    ``listed``: straight on the shop's list (shoplist.py), not in the plan's basket.
+    """
     plan = planner.store.get_plan(plan_id)
     if plan is None:
         raise _invalid("plan_not_found")
@@ -873,6 +881,8 @@ async def async_add_product(
     line = _new_line(product.name, product.name, ADDED_CATEGORY, buy_from=buy_from)
     line.update(amount=packages, product_id=product.id)
     planner._apply(line, product, packages)
+    if listed:
+        line["listed"] = dt_util.now().isoformat()
     plan["shopping"].append(line)
     update_total(plan)
     await planner.store.async_save()
@@ -881,7 +891,12 @@ async def async_add_product(
 
 
 async def async_add_text(
-    planner: MealPlanner, plan_id: str, name: str, amount: int = 1, part: str = "main"
+    planner: MealPlanner,
+    plan_id: str,
+    name: str,
+    amount: int = 1,
+    part: str = "main",
+    listed: bool = False,
 ) -> dict[str, Any]:
     """Put something typed on the plan's list as free text (another shop has no products)."""
     plan = planner.store.get_plan(plan_id)
@@ -899,6 +914,8 @@ async def async_add_text(
     packages = max(1, min(99, amount))
     line = _new_line(text, text, ADDED_CATEGORY, buy_from=buy_from)
     line.update(amount=packages, packages=packages, cost=None, product=None)
+    if listed:
+        line["listed"] = dt_util.now().isoformat()
     plan["shopping"].append(line)
     update_total(plan)
     await planner.store.async_save()
