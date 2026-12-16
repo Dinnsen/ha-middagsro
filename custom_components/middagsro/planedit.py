@@ -43,6 +43,8 @@ from .mealplan import (
     line_spec,
     nutrition_target,
     plan_total,
+    put_exact_products,
+    recipe_factor,
     rule_lines,
     to_base,
 )
@@ -731,6 +733,10 @@ async def async_swap_dish(
     if own is not None:
         own["times_planned"] = own.get("times_planned", 0) + 1
         own["last_planned"] = day["date"]
+    if own is not None and (
+        exact := put_exact_products(plan, day, own, recipe_factor(planner.store.settings, own, day))
+    ):
+        await planner._async_price_lines(exact, offers, planner.price_time(first), late)
     update_total(plan)
     await planner._async_recipe(day, plan)
     for leftover in plan["days"]:

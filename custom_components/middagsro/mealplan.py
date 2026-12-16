@@ -1193,6 +1193,60 @@ def line_category(name: str) -> str:
     return "Kolonial"
 
 
+def exact_product(ingredient: dict[str, Any]) -> int | None:
+    """The product a recipe's ingredient always is, if the family said so."""
+    product = ingredient.get("product") or {}
+    return product.get("id") if ingredient.get("exact") else None
+
+
+def put_exact_products(
+    plan: dict[str, Any], day: dict[str, Any], recipe: dict[str, Any], factor: float
+) -> list[dict[str, Any]]:
+    """After a dish was changed by hand: the products its recipe always takes are on
+    the list instead of the AI's lines for them. Returns the lines to price."""
+    changed: list[dict[str, Any]] = []
+    for ingredient in recipe["ingredients"]:
+        exact = exact_product(ingredient)
+        if exact is None or ingredient.get("basic"):
+            continue
+        line = recipe_line(ingredient, factor)
+        if line is None:
+            continue
+        others = [
+            existing
+            for existing in plan["shopping"]
+            if existing["name"] in (day.get("uses") or [])
+            and existing.get("product_id") != exact
+            and not (existing.get("must_have") or existing.get("added"))
+            and _names_match(existing, ingredient)
+        ]
+        mine = {id(o) for o in own_shopping(plan, day)} & {
+            id(o) for o in others if not o.get("sent")
+        }
+        plan["shopping"] = [o for o in plan["shopping"] if id(o) not in mine]
+        same = next(
+            (
+                o
+                for o in plan["shopping"]
+                if o.get("product_id") == exact
+                and o.get("unit") == line["unit"]
+                and not (o.get("must_have") or o.get("sent"))
+            ),
+            None,
+        )
+        if same is not None:
+            if same["name"] not in (day.get("uses") or []):
+                same["amount"] = (same.get("amount") or 0) + line["amount"]
+            line = same
+        else:
+            plan["shopping"].append(line)
+        changed.append(line)
+        names = {o["name"] for o in others}
+        uses = [name for name in day.get("uses") or [] if name not in names]
+        day["uses"] = [*uses, *([] if line["name"] in uses else [line["name"]])]
+    return changed
+
+
 def _names_match(line: dict[str, Any], ingredient: dict[str, Any]) -> bool:
     """Is a shopping line this ingredient: every word of the ingredient in its name.
 
@@ -1941,12 +1995,15 @@ class MealPlanner(ProductMatcher):
                     _uses_item(item, ingredient["name"]) for item in pantry
                 ):
                     continue
-                # The dish's own line first, then any line on the list.
+                # The dish's own line first, then any line on the list. "Always exactly
+                # this one" is only a line with that product.
+                exact = exact_product(ingredient)
                 line = next(
                     (
                         existing
                         for existing in [*own, *plan["shopping"]]
                         if not existing.get("must_have")
+                        and (exact is None or existing.get("product_id") == exact)
                         and _names_match(existing, ingredient)
                         and not named_apart(existing["name"], ingredient["name"])
                     ),
