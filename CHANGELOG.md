@@ -2,6 +2,16 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.4b1] - 2026-12-16
+
+### Fixed
+- **Den rigtige pasta på listen.** Skrev AI'en bare "Pasta", blev opskriftens "Fettuccine spinat pasta" til almindelige pastaskruer. Nu bestemmer jeres egen opskrift, hvilken slags der købes, og to slags pasta slås ikke længere sammen til én vare. Det samme gælder rød og grøn pesto.
+- **Altid præcis denne** på en opskrifts vare blev ikke fulgt, når AI'en selv havde en linje til varen. Nu kommer den valgte vare på listen, både i en ny madplan og når I skifter en ret.
+- Tomatpasta bliver købt som tomatpuré, ikke som pasta.
+
+### Notes
+- Beta. Madplaner, der allerede er lavet, ændres ikke.
+
 ## [3.1.3] - 2026-12-16
 
 ### Fixed
