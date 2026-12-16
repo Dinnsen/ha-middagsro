@@ -46,6 +46,7 @@ from .api import parse_time
 from .chains import SHOPS, ChainError, as_offer, query_words, runs_on, text_has
 from .const import DOMAIN
 from .errors import _invalid
+from .safety import free_name, stop_unsafe
 from .store_selection import selected_entry
 
 if TYPE_CHECKING:
@@ -247,7 +248,7 @@ def _heading(line: dict[str, Any]) -> str:
     own = "" if line.get("id") and not line.get("added") else line.get("name")
     if line.get("buy_at"):
         return str(line.get("chain_heading") or own or "")
-    if line.get("offer_name"):
+    if line.get("offer_name") and not line.get("offer_missed"):
         return str(line["offer_name"])
     if line.get("product_id"):
         return ""  # looked up by its product
@@ -347,7 +348,7 @@ def line_item(
     elif line.get("buy_at"):
         name = str(line.get("chain_heading") or own).strip()
     else:
-        name = own
+        name = free_name(line)
     note = []
     if own and own.casefold() not in name.casefold():
         note.append(own)
@@ -914,37 +915,52 @@ class EtilbudList:
         return there
 
     async def async_empty(
-        self, ticked_only: bool, shop: str | None, client_ids: set[str] | None = None
+        self,
+        ticked_only: bool,
+        shop: str | None,
+        client_ids: set[str] | None = None,
+        taken: list[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
         """Take the ticked items, or all, off the list; a shop's only (\"\": in no shop).
 
-        Returns the items, so they can be put back.
+        Returns the items, so they can be put back; ``taken`` gets them too when the
+        website stops answering halfway.
         """
-        taken: list[dict[str, Any]] = []
+        taken = [] if taken is None else taken
 
         async def empty() -> None:
             await self._async_read()
-            taken.extend(
+            wanted = [
                 item
                 for item in self.items
                 if (item["ticked"] or not ticked_only)
                 and (shop is None or (item["shop"] or "") == shop)
                 and (client_ids is None or item["client_id"] in client_ids)
-            )
-            await self._async_take(list(taken))
+            ]
+            try:
+                await self._async_take(wanted)
+            finally:
+                left = {item["client_id"] for item in self.items}
+                taken.extend(item for item in wanted if item["client_id"] not in left)
 
         async with self._lock:
             await self._async_guard(empty())
         return taken
 
-    async def async_put_back(self, items: list[dict[str, Any]]) -> dict[str, str]:
-        """Put items back that were just taken off. Returns each item's new id."""
-        ids = {item["client_id"]: str(uuid.uuid4()) for item in items}
+    async def async_put_back(
+        self, items: list[dict[str, Any]], ids: dict[str, str] | None = None
+    ) -> dict[str, str]:
+        """Put items back that were just taken off. Returns each item's new id.
+
+        Those that are back leave ``items``, and ``ids`` knows them: after an error the
+        rest can be put back in a new try."""
+        ids = {} if ids is None else ids
 
         async def put_back() -> None:
-            for item in items:
+            for item in list(items):
+                new_id = str(uuid.uuid4())
                 new: dict[str, Any] = {
-                    "clientId": ids[item["client_id"]],
+                    "clientId": new_id,
                     "name": item["name"],
                     "count": item["count"],
                 }
@@ -953,9 +969,11 @@ class EtilbudList:
                 if (item.get("offer") or {}).get("publicOfferId"):
                     new["offer"] = item["offer"]
                 await self._async_add(new)
+                ids[item["client_id"]] = new_id
+                items.remove(item)
                 if item["ticked"]:
                     await self._api().async_update(
-                        self.data["list_id"], new["clientId"], True, item["count"]
+                        self.data["list_id"], new_id, True, item["count"]
                     )
             await self._async_read()
 
@@ -1004,6 +1022,7 @@ class EtilbudList:
         ]
         if not lines:
             raise EtilbudError("Der er ikke flere varer at sende – de er sendt i forvejen.")
+        stop_unsafe(lines)
         offers = await self._async_offers(planner, lines)
         for line in lines:
             line["etilbud"] = {"id": str(uuid.uuid4())}

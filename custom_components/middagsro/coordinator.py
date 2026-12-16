@@ -27,6 +27,7 @@ from homeassistant.util import dt as dt_util
 from .api import (
     Catalog,
     Receipt,
+    RemaApiError,
     RemaAuthError,
     RemaClient,
     RemaError,
@@ -52,6 +53,8 @@ if TYPE_CHECKING:
     from .storage import RemaPlanStore
 
 _LOGGER = logging.getLogger(__name__)
+# What a shop answers for a product it doesn't have (any longer).
+_REFUSED = (400, 404, 409, 410, 422)
 
 
 @dataclass
@@ -109,6 +112,27 @@ class RemaShoppingListCoordinator(DataUpdateCoordinator[ShoppingList]):
                 translation_placeholders={"error": str(err)},
             ) from err
 
+    async def _async_add_one(self, shopping_list: ShoppingList, item: dict[str, Any]) -> None:
+        """Put one item on the list. A product the shop has taken out of its range is
+        put on by its name (``text``), so it doesn't hold back the rest of the list."""
+        amount = int(item.get("amount") or 1)
+        try:
+            await self.client.async_add_to_list(
+                shopping_list,
+                amount=amount,
+                product_id=item.get("product_id"),
+                name=item.get("name"),
+            )
+        except RemaApiError as err:
+            if err.status not in _REFUSED or not item.get("product_id") or not item.get("text"):
+                raise
+            _LOGGER.warning("The shop refused %s: %s", item["text"], err)
+            await self.client.async_add_to_list(
+                shopping_list, amount=amount, product_id=None, name=item["text"]
+            )
+            item["name"] = item["text"]
+            del item["product_id"]
+
     async def async_add_items(
         self,
         items: list[dict[str, Any]],
@@ -144,12 +168,7 @@ class RemaShoppingListCoordinator(DataUpdateCoordinator[ShoppingList]):
                             pending.append(item)
                             continue
                     else:
-                        await self.client.async_add_to_list(
-                            shopping_list,
-                            amount=int(item.get("amount") or 1),
-                            product_id=item.get("product_id"),
-                            name=item.get("name"),
-                        )
+                        await self._async_add_one(shopping_list, item)
                     added.append(item)
                     if on_added is not None:
                         on_added(item)
@@ -241,12 +260,14 @@ class RemaShoppingListCoordinator(DataUpdateCoordinator[ShoppingList]):
         """Put lines back that were just taken off (not told to the mirrored to-do list)."""
         async with self._change:
             shopping_list = await self.client.async_get_primary_list()
-            for item in items:
+            bought = [item for item in items if item.bought]
+            for item in list(items):
                 name = None if item.product_id else item.name
                 await self.client.async_add_to_list(
                     shopping_list, amount=item.amount, product_id=item.product_id, name=name
                 )
-            if bought := [item for item in items if item.bought]:
+                items.remove(item)  # back: not again if the next one fails
+            if bought:
                 shopping_list = await self.client.async_get_primary_list()
                 for item in bought:
                     name = None if item.product_id else item.name

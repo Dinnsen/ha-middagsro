@@ -104,7 +104,7 @@ from .shoplist import (
     takes_items,
 )
 from .sites import SITES, site_of
-from .storage import ALLERGY_OPTIONS, AVOID_OPTIONS, FAVORITE_FREQUENCIES
+from .storage import ALLERGY_OPTIONS, AVOID_OPTIONS, FAVORITE_FREQUENCIES, merge_settings
 from .store_client import REMA, REMA_ONLY, rema_only, store_name, store_of
 from .store_selection import SIGNAL as STORE_CHANGED, async_switch, selected_entry, selection
 from .watch import (
@@ -690,16 +690,27 @@ async def ws_etilbud_add(
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "middagsro/settings", ENTRY: str, vol.Required("settings"): dict}
+    {
+        vol.Required("type"): "middagsro/settings",
+        ENTRY: str,
+        vol.Required("settings"): dict,
+        vol.Optional("base"): dict,
+    }
 )
 @websocket_api.async_response
 @_wrap
 async def ws_settings(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Save settings."""
+    """Save settings; with ``base`` (as they were when the form was opened) only what was
+    changed in it, so what another phone saved meanwhile stays."""
     entry = _entry(hass, msg)
-    settings = await entry.runtime_data.store.async_set_settings(msg["settings"])
+    store = entry.runtime_data.store
+    settings = await store.async_set_settings(
+        merge_settings(store.settings, msg["base"], msg["settings"])
+        if "base" in msg
+        else msg["settings"]
+    )
     entry.runtime_data.planner._notify()  # the budget's sensors follow
     # Just turned receipt booking on: book what is already known without waiting
     # for the next poll (the coordinator's listener books on refresh).

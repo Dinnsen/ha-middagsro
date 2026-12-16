@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 from .amounts import add_amounts, package_size, pieces_per_package, to_base
 from .api import Offer, Product
 from .ingredients import FISH, MEAT, POULTRY, Spec, spec_for
+from .safety import is_unsafe
 from .words import (
     _DIFFERENT_PREFIXES,
     _DIFFERENT_WORDS,
@@ -34,7 +35,6 @@ _LOGGER = logging.getLogger(__name__)
 
 # Products REMA sells as "free from" an allergen.
 # A milk allergy is to the protein: lactose-free dairy is no help, so only lactose maps.
-FREE_FROM = {"gluten": "GLUTENFRI", "lactose": "LAKTOSEFRI"}
 
 
 SEARCH_CONCURRENCY = 4
@@ -132,12 +132,49 @@ _LIMIT = re.compile(
 _FRACTION_SIZE = re.compile(r"(\d+)\s*/\s*(\d+)\s*(kg|l|liter)\b", re.IGNORECASE)
 
 
+# "600 g + 100 g bøgesmuld": what comes with it is not a size of it.
+_EXTRA_SIZE = re.compile(
+    r"\+\s*\d+(?:[.,]\d+)?\s*(?:KG|GR|G|LTR|LITER|L|ML|CL|DL|STK)\b", re.IGNORECASE
+)
+# What makes an offer another thing than the plain item ("Røget laks" is not for
+# the oven, "oksekød med grønt" not plain mince), unless the line says so too.
+_MADE_OF = {
+    "røget", "røgede", "gravad", "gravet", "saltet", "saltede", "syltet", "syltede", "paneret",
+    "panerede", "marineret", "marinerede", "tørret", "tørrede", "brune", "brunede", "glas", "dåse",
+    "grønt", "lage",
+}  # fmt: skip
+_FRESH = {"fersk", "ferske", "frisk", "friske"}
+
+
+def offer_fits(line: dict[str, Any], offer: Offer) -> bool:
+    """Is an avis offer for what a line asks for? The AI names it by number, and can
+    take the wrong one (burger buns for the chicken breast)."""
+    asked = set(_tokens(f"{line.get('name') or ''} {line.get('search') or ''}"))
+    key = str(line.get("key") or line_spec(line).key or "")
+    heading = re.sub(r"^REMA 1000\s+", "", offer.heading.strip(), flags=re.IGNORECASE)
+    wanted = [
+        [w for w in _tokens(str(text or "")) if len(w) > 1 and w not in _NEUTRAL_WORDS]
+        for text in (line.get("search"), line.get("name"))
+    ]
+    fresh = bool(_FRESH & set(_tokens(heading)))
+    for part in re.split(r",|\beller\b", heading, flags=re.IGNORECASE):
+        words = set(_tokens(part))
+        if (words & _MADE_OF) - asked and not fresh:
+            continue
+        if (key and spec_for(part).key == key) or any(
+            w and (fit := name_fit(w, part))[0] == len(w) and fit[1] < 5 for w in wanted
+        ):
+            return True
+    return False
+
+
 def avis_size(offer: Offer, kind: str) -> tuple[float, float] | None:
     """The size range of one kind (g, ml or stk) an avis offer is for.
 
     "Max 6 stk." and "ved køb af flere end 6 stk." are limits, not sizes.
     """
     text = _LIMIT.sub(" ", f"{offer.description or ''} {offer.quantity or ''}")
+    text = _EXTRA_SIZE.sub(" ", text)
     # "Pr. 1/2 kg" is half a kilo, not 2 kg.
     text = _FRACTION_SIZE.sub(lambda m: f"{int(m[1]) / int(m[2]):g} {m[3]}", text)
     found: list[tuple[float, float]] = []
@@ -666,7 +703,10 @@ def merge_lines(
 
 def needs_review(line: dict[str, Any]) -> bool:
     """Should the family look at this line before it is sent: the match is not
-    sure, and nobody has confirmed, changed or left it out yet."""
+    sure, and nobody has confirmed, changed or left it out yet; or it is something
+    they can't have (safety.py), whatever they said before."""
+    if is_unsafe(line) and not line.get("skipped"):
+        return True
     return (
         line.get("confidence") in ("medium", "low")
         and not line.get("reviewed")

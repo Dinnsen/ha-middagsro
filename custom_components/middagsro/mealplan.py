@@ -28,7 +28,16 @@ from .amounts import (
     pieces_per_package,
     to_base,
 )
-from .api import DANISH_TIME, Catalog, Offer, Product, RemaClient, RemaError, parse_time
+from .api import (
+    DANISH_TIME,
+    Catalog,
+    Offer,
+    Product,
+    RemaClient,
+    RemaError,
+    merge_catalogs,
+    parse_time,
+)
 from .bilka import BilkaSearch
 from .budget import plan_budget
 from .chains import SHOPS, ChainError, ChainOffers, other_shops, runs_on
@@ -64,6 +73,7 @@ from .matching import (
     merge_lines,
     named_apart,
     needs_review,
+    offer_fits,
     plan_total,
     prices_from,
 )
@@ -83,6 +93,7 @@ from .recipes import (
 )
 from .rema_catalog import RemaRecipeCatalog
 from .rema_recipes import RemaRecipes
+from .safety import conflicts, diet_words, free_name, is_unsafe, mark_plan, stop_unsafe
 from .sites import RecipeSites
 from .storage import RemaPlanStore, ensure_line_ids
 from .store_client import genitive
@@ -235,6 +246,9 @@ def plan_week(dates: list[date]) -> int:
 def plan_title(dates: list[date]) -> str:
     """The name of a plan, e.g. 'Madplan uge 43'."""
     return f"Madplan uge {plan_week(dates)}"
+
+
+NO_OFFERS = "Ugens tilbud kunne ikke hentes, så planen er lavet uden dem"
 
 
 def late_offers(offers: list[Offer], first_day: date) -> dict[int, date]:
@@ -1156,6 +1170,8 @@ def recipe_line(ingredient: dict[str, Any], factor: float = 1.0) -> dict[str, An
         "product_id": product.get("id") or None,
         "recipe": True,
     }
+    if diet := diet_words(raw):
+        line["diet"] = diet
     if "rummo" in _tokens(f"{ingredient.get('name') or ''} {product.get('name') or ''}"):
         line["product_id"] = None
     if query := stock_cubes(name):
@@ -1402,6 +1418,19 @@ def waits_in_basket(plan: dict[str, Any]) -> bool:
     return any(not line.get("skipped") and not on_a_list(line) for line in plan["shopping"])
 
 
+NO_DISH = "Fri aften"
+NOT_SOLD = "Butikken tog ikke imod varen, så den står på listen som tekst"
+
+
+def is_sent(plan: dict[str, Any]) -> bool:
+    """Is any of a plan's shopping on a list, in a basket or bought already?"""
+    return bool(plan.get("sent_at")) or any(
+        line.get(key)
+        for line in plan.get("shopping") or []
+        for key in ("sent", "etilbud", "bought", "cart")
+    )
+
+
 def list_entry(line: dict[str, Any]) -> dict[str, Any]:
     """A shopping line as it goes on the shop's list: a product, or a name."""
     if line.get("product"):
@@ -1410,7 +1439,7 @@ def list_entry(line: dict[str, Any]) -> dict[str, Any]:
         # Only in the shops: the avis's name, as the webshop puts it on.
         return {"name": line["avis_item"]["name"], "amount": line["packages"]}
     amount = line.get("amount")
-    label = line["name"]
+    label = free_name(line)
     if amount and line.get("unit") and line["unit"] != "pk":
         label += f" ({amount:g} {line['unit']})"
     return {"name": label, "amount": int(line.get("packages") or 1)}
@@ -1456,7 +1485,7 @@ class MealPlanner(ProductMatcher):
         entry_id: str,
         client: RemaClient,
         store: RemaPlanStore,
-        get_catalogs: Callable[[], tuple[Catalog | None, Catalog | None]],
+        get_catalogs: Callable[[], tuple[Catalog | None, ...]],
         add_items: AddItems,
         take_items: Callable[[list[dict[str, Any]]], Awaitable[int]] | None = None,
     ) -> None:
@@ -1532,7 +1561,9 @@ class MealPlanner(ProductMatcher):
         ]
         if not known:
             return None
-        covering = next((k for k in known if k[1] <= start <= k[2]), None)
+        covering = max(
+            (k for k in known if k[1] <= start <= k[2]), key=lambda k: k[2], default=None
+        )
         if covering is None:
             last = max(k[2] for k in known)
             if start > last:
@@ -1601,9 +1632,7 @@ class MealPlanner(ProductMatcher):
         plan = self.store.get_plan(plan_id)
         if plan is None or plan.get("kind") == "freezer":
             raise _invalid("plan_not_found")
-        if plan.get("sent_at") or any(
-            line.get("sent") or line.get("etilbud") for line in plan.get("shopping") or []
-        ):
+        if is_sent(plan):
             raise _invalid("plan_already_sent")
         if not self.ai_available():
             self._async_create_ai_issue()
@@ -1721,17 +1750,19 @@ class MealPlanner(ProductMatcher):
         return result
 
     async def _async_offers(self, start: date) -> tuple[Catalog | None, list[Offer]]:
-        current, upcoming = self._get_catalogs()
-        catalog = current
-        for candidate in (upcoming, current):
-            if (
-                candidate
-                and candidate.valid_from
-                and candidate.valid_to
-                and candidate.valid_from.date() <= start <= candidate.valid_to.date()
-            ):
-                catalog = candidate
-                break
+        """Every offer that can be bought on the day a plan is shopped for: two aviser
+        can run at once (around Christmas, or one from thursday)."""
+        known = [c for c in self._get_catalogs() if c]
+        dated = [(c, c.valid_from, c.valid_to) for c in known if c.valid_from and c.valid_to]
+        covering = [c for c, first, last in dated if _local_day(first) <= start <= _local_day(last)]
+        # The one with most offers first: its offers stay when both have one.
+        covering.sort(key=lambda c: -(c.offer_count or 0))
+        catalog = merge_catalogs(covering)
+        if catalog is None:
+            # No dates known (or none for that day): the current avis, unless it is over.
+            catalog = next(
+                (c for c in known if not c.valid_to or _local_day(c.valid_to) >= start), None
+            )
         if catalog is None:
             return None, []
         try:
@@ -2314,6 +2345,11 @@ class MealPlanner(ProductMatcher):
             )  # fmt: skip
         finally:
             self._search_cache = None
+        empty = [day for day in best["days"] if day["dish"] == NO_DISH]
+        if len(empty) > 1 and (base is not None or len(empty) == len(best["days"])):
+            # The AI didn't answer with dinners: no plan is better than an empty one,
+            # and the plan the family has is not given up for it.
+            raise _invalid("ai_no_dinners", count=str(len(empty)))
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_NO_AI_TASK)
         # A recipe from the sites that the AI chose goes in the collection, as the family's.
         # One the family already has (and may have changed) is used as it is.
@@ -2334,6 +2370,8 @@ class MealPlanner(ProductMatcher):
                 day["new_dish"] = True
         problems = best.pop("problems")
         best["checklist"] += [{"requirement": p, "ok": False} for p in problems]
+        if catalog is not None and not offers:
+            best["checklist"].append({"requirement": NO_OFFERS, "ok": False})
         if problems:
             _LOGGER.info("The plan still breaks %d rule(s): %s", len(problems), "; ".join(problems))
         best["budget"] = settings["budget"]
@@ -2361,6 +2399,8 @@ class MealPlanner(ProductMatcher):
             best["skipped"] = [d for d in best["skipped"] if d not in dates_written]
             aside = base.get("skipped_days") or {}
             best["skipped_days"] = {k: v for k, v in aside.items() if k in best["skipped"]}
+            # ... and what they put on the list themselves.
+            best["shopping"] += [line for line in base["shopping"] if line.get("added")]
         best["note"] = note
         best["surprise"] = surprise
         await self._async_align_recipes(best, offers, self.price_time(start), late)
@@ -2373,10 +2413,16 @@ class MealPlanner(ProductMatcher):
         best["over_budget"] = bool(settings["budget"]) and best["total"] > settings["budget"]
         mark_planned(self.store, best)
         if base is not None:
-            # The updated plan takes the old one's place (it was never sent).
-            best["updated_from"] = base["id"]
-            await self.store.async_delete_plan(base["id"])
-        await self.store.async_add_plan(best)
+            # The updated plan takes the old one's place, unless it was sent meanwhile
+            # (from another phone): then everything would be bought twice.
+            async with self._send_lock:
+                now = self.store.get_plan(base["id"])
+                if now is not None and is_sent(now):
+                    raise _invalid("plan_already_sent")
+                best["updated_from"] = base["id"]
+                await self.store.async_add_plan(best, instead_of=base["id"])
+        else:
+            await self.store.async_add_plan(best)
         await self._async_swap_repeats(best, recent)
         self._schedule_refreshes(best)
         await self.async_mealie_sync(best)
@@ -2905,10 +2951,20 @@ class MealPlanner(ProductMatcher):
         """Find and price REMA products for shopping lines (offers as "o<index>")."""
         settings = self.store.settings
         offer_names = {f"o{i}": offer.heading for i, offer in enumerate(offers)}
+        by_name = {heading: key for key, heading in reversed(offer_names.items())}
         by_id = {f"o{i}": offer for i, offer in enumerate(offers)}
         late_days = {f"o{i}": day for i, day in (late or {}).items()}
         for line in shopping:
             offer_id = str(line.get("offer") or "")
+            if (named := line.get("offer_name")) and offer_names.get(offer_id) != named:
+                # Priced before: the offers' order may have changed since, so its
+                # number can be another offer now. Not read this time: as it was.
+                if not offers:
+                    continue
+                offer_id = by_name.get(named, "")
+                line["offer"] = offer_id or None
+            elif (offer := by_id.get(offer_id)) is not None and not offer_fits(line, offer):
+                offer_id, line["offer"] = "", None  # the AI named another thing's offer
             line["offer_name"] = offer_names.get(offer_id)
             # A thursday offer is bought (and priced) on its first day.
             day = late_days.get(offer_id) if settings["shop_late_week"] else None
@@ -2949,7 +3005,7 @@ class MealPlanner(ProductMatcher):
                 {
                     "date": current.isoformat(),
                     "weekday": WEEKDAYS_DA[current.weekday()],
-                    "dish": str(day.get("dish") or "Fri aften")[:300],
+                    "dish": str(day.get("dish") or NO_DISH)[:300],
                     "type": str(day.get("type") or "normal")[:20],
                     "favorite_id": day.get("favorite_id") or None,
                     "uses_leftovers_from": day.get("uses_leftovers_from") or None,
@@ -3018,6 +3074,8 @@ class MealPlanner(ProductMatcher):
                 unit="pk",
                 stock_cubes=True,
             )
+        if diet := diet_words(raw):
+            line["diet"] = diet
         spec = spec_for(raw, str(line["search"]), str(line["category"]), item.get("key"))
         if not apply_spec(line, spec):
             return None
@@ -3048,7 +3106,8 @@ class MealPlanner(ProductMatcher):
             "prefer": "relevance",
         }
         await self._async_match(line)
-        product = line.get("product")
+        # "Havremælk" is not cow's milk: the words themselves, then.
+        product = None if conflicts(line, self.store.settings) else line.get("product")
         if product:
             await self._add_items([{"product_id": product["id"], "amount": line["packages"]}])
             added = (
@@ -3135,6 +3194,11 @@ class MealPlanner(ProductMatcher):
                 raise _invalid("review_needed", count=count)
             if unsure and mode in ("review", "skip"):
                 lines = [line for line in lines if line not in unsure]
+        # What the family can't have is never sent, whatever their setting is.
+        mark_plan(plan, self.store.settings, self.store.approved)
+        if strict:
+            stop_unsafe(lines)
+        lines = [line for line in lines if not is_unsafe(line)]
         cart = getattr(self.client, "cart", None)
         if cart is not None and plan.get("bilka_rematch"):
             for line in lines:
@@ -3154,6 +3218,9 @@ class MealPlanner(ProductMatcher):
         except RemaError as err:
             _LOGGER.debug("Could not look at the offers again before sending: %s", err)
         await asyncio.gather(*(self._async_resolve_avis_item(line) for line in lines))
+        # The products may be other ones now.
+        mark_plan(plan, self.store.settings, self.store.approved)
+        lines = [line for line in lines if not is_unsafe(line)]
         plan["total"] = plan_total(plan["shopping"])
         missing: list[dict[str, Any]] = []
         if cart is not None:
@@ -3179,6 +3246,8 @@ class MealPlanner(ProductMatcher):
                 item["transfer_id"] = (
                     f"{plan['id']}:{line['id']}:{plan.get('transfer_revision', 0)}"
                 )
+            elif item.get("product_id"):
+                item["text"] = line["name"]  # if the shop no longer sells it
             pairs.append((line, item))
         if self.store.settings["must_haves_once"] and not line_id:
             pairs = await self._async_skip_listed(pairs)
@@ -3190,11 +3259,14 @@ class MealPlanner(ProductMatcher):
             line = by_item[id(item)]
             line["sent"] = stamp
             sent.append(line["id"])
+            if line.get("product") and not item.get("product_id"):
+                # The shop no longer takes the product: it was put on by its name.
+                line.update(product=None, product_id=None, cost=None, note=NOT_SOLD)
 
         try:
             if pairs:
                 await self._add_items([item for _, item in pairs], on_added)
-        except RemaError:
+        except (RemaError, HomeAssistantError, asyncio.CancelledError):
             if sent:  # what got there stays sent; the rest is sent next time
                 plan["last_sent"] = {"at": stamp, "ids": sent}
                 await self.store.async_save()
@@ -3388,6 +3460,7 @@ class MealPlanner(ProductMatcher):
             and not line.get("added")
             and not line.get("product_id")
             and not line.get("buy_at")
+            and not line.get("sent")  # what is on the shop's list already stays as it is
             and prices_from(date.fromisoformat(line.get("buy_from") or plan["start_date"])) <= now
         ]
         catalog_id = (plan.get("catalog") or {}).get("id")
@@ -3408,7 +3481,7 @@ class MealPlanner(ProductMatcher):
                 return  # not in the avis any more: leave it
             async with semaphore:
                 await self._async_match(line, None, offer)
-            self._avis_price(line, offer)
+                await self._async_settle_offer(line, None, offer)
 
         await asyncio.gather(*(refresh(line) for line in due))
         plan["total"] = plan_total(plan["shopping"])

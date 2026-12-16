@@ -377,6 +377,12 @@
     "review_needed": {
       "message": "{count} skal tjekkes, før listen sendes – se den gule boks øverst på indkøbslisten."
     },
+    "ai_no_dinners": {
+      "message": "AI'en svarede uden retter til {count} af dagene. Jeres madplan er ikke ændret. Prøv igen om lidt."
+    },
+    "unsafe_items": {
+      "message": "Ikke sendt: {items}. Det passer ikke til det, I har skrevet under allergier og fravalg. Skift varen, eller tryk Behold på den, hvis den er i orden."
+    },
     "product_required": {
       "message": "Vælg en vare først."
     },

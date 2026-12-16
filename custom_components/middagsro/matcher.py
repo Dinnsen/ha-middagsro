@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime
 import logging
 import math
@@ -29,7 +30,6 @@ from .links import linked_ids
 from .matching import (
     _DESCRIBING,
     _EGG_LEVEL,
-    FREE_FROM,
     SEARCH_CONCURRENCY,
     _alternative,
     _called,
@@ -54,6 +54,7 @@ from .matching import (
     prices_from,
     search_queries,
 )
+from .safety import says_free
 from .shops import OtherShop, async_search, next_shops
 from .storage import RemaPlanStore
 from .store_client import genitive, store_name
@@ -245,11 +246,11 @@ class ProductMatcher:
             if (
                 not line.get("product_id")
                 and not line.get("must_have")
-                and offer is None
                 and self.prices
                 and (
+                    # The family's own choice also beats the week's offer.
                     await self._async_match_remembered(line, at)
-                    or await self._async_match_linked(line, at)
+                    or (offer is None and await self._async_match_linked(line, at))
                 )
             ):
                 return
@@ -275,9 +276,9 @@ class ProductMatcher:
                     chosen = None
             if chosen:
                 packages = (
-                    packages_needed(line["amount"], line["unit"], chosen)
-                    if line.get("recipe") or line.get("use_mode")
-                    else int(line["amount"] or 1)
+                    int(line["amount"] or 1)  # a weekly item: its amount is packages
+                    if line.get("must_have") and not line.get("use_mode")
+                    else line_packages(line, chosen, line_spec(line).piece_g)
                 )
                 self._apply(line, chosen, packages)
                 return
@@ -389,7 +390,12 @@ class ProductMatcher:
         found: dict[str, list[Product]] = {queries[0]: first}
         if offer is not None and offered:
             candidates, penalty = self._candidates(
-                line, offered, line["search"], require, offer, limit=len(offered)
+                line,
+                self._avis_priced(offered, offer),
+                line["search"],
+                require,
+                offer,
+                limit=len(offered),
             )
             if candidates:
                 return candidates, penalty
@@ -409,7 +415,9 @@ class ProductMatcher:
                     # With an offer, the products must still be what the line asks
                     # for, also when found by the offer's own name.
                     line,
-                    found[query],
+                    found[query]
+                    if this_offer is None
+                    else self._avis_priced(found[query], this_offer),
                     query if this_offer is None else line["search"],
                     require,
                     this_offer,
@@ -615,6 +623,22 @@ class ProductMatcher:
             if cost(best_organic) <= limit + 0.001:
                 chosen = best_organic
         return chosen, fit, candidates
+
+    @staticmethod
+    def _avis_priced(products: list[Product], offer: Offer) -> list[Product]:
+        """The offer's products at its price, when the shop has no price for them yet.
+
+        REMA ends the normal price before an offer starts and only shows the offer's
+        at 02:00 on its first day: in between the product has none, but is sold.
+        """
+        if not offer.price:
+            return products
+        return [
+            replace(p, price=offer.price, is_advertised=True)
+            if not p.price and offer_covers(offer, p.id, p.name, p.underline, p.is_organic)
+            else p
+            for p in products
+        ]
 
     async def _async_offered(
         self, offer: Offer | None, at: datetime | None
@@ -869,11 +893,10 @@ class ProductMatcher:
     def _free_from(self, relevant: list[Product]) -> list[Product]:
         """Prefer gluten-free / lactose-free products when the family needs them."""
         for allergy in self.store.settings["allergies"]:
-            marker = FREE_FROM.get(allergy)
-            if marker:
-                free = [p for p in relevant if marker in f"{p.name} {p.underline or ''}".upper()]
-                if free:
-                    relevant = free
+            if free := [
+                p for p in relevant if says_free(allergy, p.name, p.underline, *(p.labels or []))
+            ]:
+                relevant = free
         return relevant
 
     async def _async_match_on_day(
@@ -882,13 +905,28 @@ class ProductMatcher:
         """Match a line on the day it is bought: a thursday offer's line on thursday."""
         day = line.get("buy_from")
         await self._async_match(line, noon(date.fromisoformat(day)) if day else at, offer)
-        if day and offer is not None and not self._bought_on_offer(line, offer):
+        if offer is None:
+            return
+        if day and not self._bought_on_offer(line, offer):
             # The dish was built on a thursday offer, but the product chosen isn't it
             # (the family's organic eggs, not the avis's skrabeæg): bought and
             # priced on the shopping day like the rest.
             line["buy_from"] = None
             await self._async_match(line, at, offer)
+        await self._async_settle_offer(line, at, offer)
+
+    async def _async_settle_offer(
+        self, line: dict[str, Any], at: datetime | None, offer: Offer
+    ) -> None:
+        """The avis's price on a line bought on its offer; one that isn't is matched as
+        any other line, and no longer called the avis's (``offer_missed``)."""
+        line.pop("offer_missed", None)
         self._avis_price(line, offer)
+        if not self.prices or line.get("must_have") or self._bought_on_offer(line, offer):
+            return
+        if not line.get("product_id") and not line.get("remembered"):
+            await self._async_match(line, at)
+        line["offer_missed"] = True
 
     async def async_rematch_all(self, plan_id: str) -> dict[str, Any]:
         """Find every unsent item of a plan again, with the matching as it is now.
@@ -1003,6 +1041,7 @@ class ProductMatcher:
             "id": product.id,
             "name": product.name,
             "underline": product.underline,
+            **({"labels": product.labels} if product.labels else {}),
             "price": product.price,
             "normal_price": product.normal_price,
             "is_advertised": product.is_advertised,
