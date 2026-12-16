@@ -131,7 +131,8 @@ class FreezerInventory:
                 place or same.get("place", ""),
                 best_before or same.get("best_before"),
             )
-        return next(i for i in reversed(self.data["items"]) if ingredient_key(i["name"]) == key)
+        items: list[dict[str, Any]] = self.data["items"]
+        return next(i for i in reversed(items) if ingredient_key(i["name"]) == key)
 
     async def async_delete(self, item_id: str) -> None:
         async with self.lock:
