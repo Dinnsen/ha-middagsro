@@ -58,9 +58,11 @@ from .matcher import ProductMatcher
 from .matching import (
     SEARCH_CONCURRENCY,
     apply_spec,
+    distinguishing_words,
     head_word,
     line_spec,
     merge_lines,
+    named_apart,
     needs_review,
     plan_total,
     prices_from,
@@ -1896,7 +1898,8 @@ class MealPlanner(ProductMatcher):
         recipe (not the basic items) is on the list, and the AI's own idea of the
         dish's items leaves it, in amounts for this household, with the REMA
         product the recipe names when it does. An item two recipes share is
-        bought for both.
+        bought for both. The AI's line for an item is used (it may have the week's
+        offer), but the recipe says which one it is.
         """
         settings = {**self.store.settings, "portion_percent": plan.get("portion_percent", 100)}
         pantry = pantry_words(settings["pantry"])
@@ -1904,6 +1907,25 @@ class MealPlanner(ProductMatcher):
         new_lines: list[dict[str, Any]] = []
         own_all: set[int] = set()  # the AI's lines of the recipe days
         kept_all: set[int] = set()  # ... that a recipe uses after all
+        # The AI's lines that only dishes with such a recipe use.
+        built = [
+            day
+            for day in plan["days"]
+            if is_cooked(day)
+            and (found := find_recipe(self.store, day.get("recipe_id")))
+            and found["ingredients"]
+        ]
+        others = [day for day in plan["days"] if is_cooked(day) and day not in built]
+        shared = {str(name).lower() for day in others for name in day.get("uses") or []}
+        theirs = {str(name).lower() for day in built for name in day.get("uses") or []} - shared
+        free = {
+            id(line)
+            for line in plan["shopping"]
+            if line["name"].lower() in theirs
+            and not (line.get("must_have") or line.get("added") or line.get("product_id"))
+            and all(day.get("uses") for day in others)
+        }
+        own_all |= free
         for day in plan["days"]:
             recipe = find_recipe(self.store, day.get("recipe_id")) if is_cooked(day) else None
             if recipe is None or not recipe["ingredients"]:
@@ -1924,7 +1946,9 @@ class MealPlanner(ProductMatcher):
                     (
                         existing
                         for existing in [*own, *plan["shopping"]]
-                        if not existing.get("must_have") and _names_match(existing, ingredient)
+                        if not existing.get("must_have")
+                        and _names_match(existing, ingredient)
+                        and not named_apart(existing["name"], ingredient["name"])
                     ),
                     None,
                 )
@@ -1936,6 +1960,15 @@ class MealPlanner(ProductMatcher):
                         apply_offer_swap(line, ingredient, *swaps, offers)
                     plan["shopping"].append(line)
                     new_lines.append(line)
+                elif id(line) in free:
+                    name = ingredient_name(ingredient["name"])
+                    if line["name"] not in uses and self._says_more(name, line["name"]):
+                        used = {
+                            u.lower() for d in built if d is not day for u in d.get("uses") or []
+                        }
+                        if line["name"].lower() not in used:
+                            line["name"] = name[:1].upper() + name[1:]
+                            new_lines.append(line)
                 elif line.get("recipe") and line["name"] not in uses:
                     # Another recipe day made this line: this day needs its share too.
                     more = recipe_line(ingredient, factor)
@@ -1963,6 +1996,13 @@ class MealPlanner(ProductMatcher):
         if new_lines:
             await self._async_price_lines(new_lines, offers, at, late)
         plan["total"] = plan_total(plan["shopping"])
+
+    @staticmethod
+    def _says_more(name: str, than: str) -> bool:
+        """Does a recipe's name for an item say more about which one it is
+        ("Fettuccine spinat pasta", not "Spinatpasta")?"""
+        more, less = (set(distinguishing_words(n, spec_for(n))) for n in (name, than))
+        return less < more and " eller " not in name.lower()
 
     async def _async_swap_context(
         self, plan: dict[str, Any], offers: list[Offer], at: datetime | None

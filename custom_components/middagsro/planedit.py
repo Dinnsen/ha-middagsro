@@ -25,7 +25,7 @@ from .amounts import package_size
 from .api import Offer, RemaError
 from .dishes import TEXT_TYPE, is_cooked, matches_any
 from .ingredients import spec_for
-from .matching import choice_key, noon
+from .matching import choice_key, named_apart, noon
 from .mealie import MealieError
 from .mealplan import (
     ALLERGY_DA,
@@ -218,6 +218,7 @@ def resolve_uses(plan: dict[str, Any], day: dict[str, Any]) -> tuple[list[str], 
                     candidate
                     for candidate in lines
                     if (candidate.get("key") or _key(candidate["name"])) == key
+                    and not named_apart(candidate["name"], str(name))
                 ),
                 None,
             )
