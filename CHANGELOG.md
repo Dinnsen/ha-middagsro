@@ -2,6 +2,15 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.3] - 2026-12-16
+
+### Fixed
+- **Tilbud fra jeres egen butik mistede linket i eTilbudsavis.** Varen kom kun med som tekst, uden pris, billede og udløbsdato. Nu bliver den koblet til tilbuddet igen, også når den først har ligget på butikkens liste i Middagsro. REMA 1000's varer findes ud fra varenummeret, andre ud fra tilbuddets præcise navn.
+- Det samme gælder en vare, der flyttes til en anden butik, når der ingen madplan er.
+
+### Notes
+- Varer, der allerede ligger i eTilbudsavis uden link, skal slettes og tilføjes igen.
+
 ## [3.1.3b1] - 2026-12-15
 
 ### Fixed
