@@ -30,7 +30,6 @@ from .links import linked_ids
 from .matching import (
     _DESCRIBING,
     _EGG_LEVEL,
-    FREE_FROM,
     SEARCH_CONCURRENCY,
     _alternative,
     _called,
@@ -55,6 +54,7 @@ from .matching import (
     prices_from,
     search_queries,
 )
+from .safety import says_free
 from .shops import OtherShop, async_search, next_shops
 from .storage import RemaPlanStore
 from .store_client import genitive, store_name
@@ -276,9 +276,9 @@ class ProductMatcher:
                     chosen = None
             if chosen:
                 packages = (
-                    packages_needed(line["amount"], line["unit"], chosen)
-                    if line.get("recipe") or line.get("use_mode")
-                    else int(line["amount"] or 1)
+                    int(line["amount"] or 1)  # a weekly item: its amount is packages
+                    if line.get("must_have") and not line.get("use_mode")
+                    else line_packages(line, chosen, line_spec(line).piece_g)
                 )
                 self._apply(line, chosen, packages)
                 return
@@ -893,11 +893,10 @@ class ProductMatcher:
     def _free_from(self, relevant: list[Product]) -> list[Product]:
         """Prefer gluten-free / lactose-free products when the family needs them."""
         for allergy in self.store.settings["allergies"]:
-            marker = FREE_FROM.get(allergy)
-            if marker:
-                free = [p for p in relevant if marker in f"{p.name} {p.underline or ''}".upper()]
-                if free:
-                    relevant = free
+            if free := [
+                p for p in relevant if says_free(allergy, p.name, p.underline, *(p.labels or []))
+            ]:
+                relevant = free
         return relevant
 
     async def _async_match_on_day(
@@ -1042,6 +1041,7 @@ class ProductMatcher:
             "id": product.id,
             "name": product.name,
             "underline": product.underline,
+            **({"labels": product.labels} if product.labels else {}),
             "price": product.price,
             "normal_price": product.normal_price,
             "is_advertised": product.is_advertised,

@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 from .amounts import add_amounts, package_size, pieces_per_package, to_base
 from .api import Offer, Product
 from .ingredients import FISH, MEAT, POULTRY, Spec, spec_for
+from .safety import is_unsafe
 from .words import (
     _DIFFERENT_PREFIXES,
     _DIFFERENT_WORDS,
@@ -34,7 +35,6 @@ _LOGGER = logging.getLogger(__name__)
 
 # Products REMA sells as "free from" an allergen.
 # A milk allergy is to the protein: lactose-free dairy is no help, so only lactose maps.
-FREE_FROM = {"gluten": "GLUTENFRI", "lactose": "LAKTOSEFRI"}
 
 
 SEARCH_CONCURRENCY = 4
@@ -703,7 +703,10 @@ def merge_lines(
 
 def needs_review(line: dict[str, Any]) -> bool:
     """Should the family look at this line before it is sent: the match is not
-    sure, and nobody has confirmed, changed or left it out yet."""
+    sure, and nobody has confirmed, changed or left it out yet; or it is something
+    they can't have (safety.py), whatever they said before."""
+    if is_unsafe(line) and not line.get("skipped"):
+        return True
     return (
         line.get("confidence") in ("medium", "low")
         and not line.get("reviewed")

@@ -166,6 +166,12 @@ def _float(value: Any) -> float | None:
         return None
 
 
+def _shelf_price(value: Any) -> float | None:
+    """A product's price; 0, a negative one and 0.01 are placeholders, not prices."""
+    price = _float(value)
+    return price if price is not None and price >= 0.5 else None
+
+
 def _name_of(value: Any) -> str | None:
     """Department/category is an object with a name, or sometimes just a name."""
     if isinstance(value, dict):
@@ -649,7 +655,7 @@ class Product:
             underline=underline,
             department=_name_of(data.get("department")),
             category=_name_of(data.get("category")),
-            price=_float(best.get("price")) if best else None,
+            price=_shelf_price(best.get("price")) if best else None,
             normal_price=_float(normal.get("price")) if normal else None,
             compare_unit=best.get("compare_unit") if best else None,
             compare_unit_price=_float(best.get("compare_unit_price")) if best else None,

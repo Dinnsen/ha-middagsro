@@ -32,6 +32,7 @@ from .const import DOMAIN
 from .matcher import ProductMatcher
 from .matching import _percents, line_kind, name_fit
 from .nemlig import NEMLIG_ID
+from .safety import is_unsafe
 from .store_client import store_name, store_of
 from .words import _stem, _tokens
 
@@ -69,7 +70,7 @@ def _lines(plan: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         line
         for line in plan.get("shopping") or []
-        if not line.get("skipped") and not line.get("buy_at")
+        if not line.get("skipped") and not line.get("buy_at") and not is_unsafe(line)
     ][:_MAX_LINES]
 
 

@@ -11,6 +11,7 @@ from datetime import date
 import re
 from typing import Any
 
+from .safety import FOOD_LABELS, FOOD_WORDS, has_food, is_own_word, own_words
 from .words import _NEUTRAL_WORDS, _stem, _tokens
 
 # "Ovnbagt laks med ...": what comes before these is the dish, after them the sides.
@@ -277,97 +278,6 @@ def household_portions(settings: dict[str, Any]) -> float:
 
 # ------------------------------------------------------------------ what the family can't eat
 
-# Words in an ingredient's name that mean it has the allergen, or is what the
-# family avoids; a word a product name starts with (or is) counts, so "fløde"
-# is in "piskefløde" and "ost" in "flødeost". The "unless" words say the name
-# is something else after all ("kokosmælk" is no milk, "risnudler" no wheat).
-_FOOD_WORDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "gluten": (
-        ("mel", "hvede", "pasta", "spaghetti", "penne", "lasagne", "nudler", "brød", "boller", "bulgur",
-         "couscous", "rasp", "panko", "tortilla", "wrap", "pita", "kiks", "øl", "byg", "rug", "seitan",
-         "havregryn", "sojasauce", "soja", "durum", "semulje", "croutoner", "tærtedej", "butterdej"),
-        ("glutenfri", "ris", "glas", "boghvede", "majs", "kikærte", "mandel", "kartoffel", "tamari", "sojabønne"),
-    ),
-    "lactose": (
-        ("mælk", "fløde", "smør", "ost", "yoghurt", "skyr", "creme fraiche", "cremefraiche", "fraiche", "kvark",
-         "hytteost", "parmesan", "mozzarella", "feta", "is", "ymer", "kærnemælk", "flødeis", "chokolade"),
-        ("laktosefri", "mælkefri", "kokos", "havre", "mandel", "soja", "ris", "plante", "veganske", "vegansk", "mørk"),
-    ),
-    "milk": (
-        ("mælk", "fløde", "smør", "ost", "yoghurt", "skyr", "creme fraiche", "cremefraiche", "fraiche", "kvark",
-         "hytteost", "parmesan", "mozzarella", "feta", "is", "ymer", "kærnemælk", "flødeis", "chokolade", "valle",
-         "kasein", "laktosefri"),
-        ("mælkefri", "kokos", "havre", "mandel", "soja", "ris", "plante", "veganske", "vegansk", "mørk"),
-    ),
-    "egg": (("æg", "mayonnaise", "mayo", "remoulade", "bearnaise", "hollandaise", "aioli"), ("æggefri", "vegansk")),
-    "nuts": (
-        ("nødder", "nød", "mandel", "mandler", "hasselnød", "valnød", "cashew", "pistacie", "pekan", "marcipan",
-         "nougat", "pesto", "nutella", "nøddesmør"),
-        ("muskat", "kokos", "jordnød", "peanut"),
-    ),
-    "peanuts": (("peanut", "jordnød", "satay"), ()),
-    "soy": (("soja", "soya", "tofu", "edamame", "miso", "tempeh", "teriyaki", "hoisin"), ()),
-    "sesame": (("sesam", "tahin", "hummus"), ()),
-    "celery": (("selleri", "bladselleri", "knoldselleri"), ()),
-    "mustard": (("sennep", "dijon"), ()),
-    "fish": (
-        ("fisk", "laks", "torsk", "tun", "sej", "rødspætte", "makrel", "sild", "fiskesauce", "ansjos", "kuller",
-         "hoki", "ørred", "worcestershire", "fiskefrikadeller"),
-        (),
-    ),
-    "shellfish": (("rejer", "reje", "krebs", "hummer", "krabbe", "jomfruhummer", "scampi", "skaldyr"), ()),
-    "molluscs": (("muslinger", "musling", "østers", "blæksprutte", "calamari", "snegle"), ()),
-    "lupin": (("lupin",), ()),
-    "meat": (
-        ("kød", "okse", "svin", "gris", "kylling", "kalkun", "lam", "bacon", "pølse", "skinke", "fars", "bøf",
-         "kotelet", "mørbrad", "and", "flæsk", "frikadeller", "kebab", "pepperoni", "salami", "chorizo", "medister",
-         "spareribs", "nakke", "culotte", "entrecote", "roastbeef", "leverpostej", "kødboller", "hakkebøf"),
-        ("vegetar", "vegansk", "plante", "kødfri", "sojakød"),
-    ),
-    "pork": (
-        ("svin", "gris", "bacon", "skinke", "flæsk", "medister", "spareribs", "nakke", "svinekød", "pølse",
-         "kotelet", "mørbrad", "pepperoni", "salami", "chorizo", "leverpostej"),
-        ("okse", "kylling", "kalkun", "lamme", "kalve"),
-    ),
-    "beef": (("okse", "bøf", "oksekød", "hakkebøf", "entrecote", "culotte", "roastbeef", "kalv"), ("svine", "kyllinge")),
-    "spicy": (("chili", "jalapeño", "jalapeno", "sriracha", "cayenne", "sambal", "harissa", "stærk", "peberfrugt"), ("sød", "sweet")),
-}  # fmt: skip
-_FOOD_WORDS["animal_products"] = (
-    _FOOD_WORDS["meat"][0] + _FOOD_WORDS["fish"][0] + _FOOD_WORDS["shellfish"][0] + _FOOD_WORDS["egg"][0]
-    + _FOOD_WORDS["milk"][0] + ("honning", "gelatine", "husblas"),
-    ("vegansk", "plante", "kokos", "havre", "mandel", "soja", "ris", "mælkefri", "æggefri"),
-)  # fmt: skip
-_FOOD_WORDS["spicy"] = (_FOOD_WORDS["spicy"][0], ("sød", "sweet", "mild", "peberfrugt"))
-_FOOD_LABELS = {
-    "gluten": "allergi over for gluten", "lactose": "laktoseintolerans", "milk": "mælkeallergi",
-    "egg": "ægallergi", "nuts": "nøddeallergi", "peanuts": "jordnøddeallergi", "soy": "sojaallergi",
-    "sesame": "sesamallergi", "celery": "selleriallergi", "mustard": "sennepsallergi",
-    "fish": "fiskeallergi", "shellfish": "skaldyrsallergi", "molluscs": "allergi over for bløddyr",
-    "lupin": "lupinallergi", "meat": "ikke kød", "pork": "ikke svinekød", "beef": "ikke oksekød",
-    "animal_products": "vegansk mad", "spicy": "ikke stærk mad",
-}  # fmt: skip
-
-
-def _has_food_word(name: str, words: tuple[str, ...], unless: tuple[str, ...]) -> str | None:
-    """The word of the list that the name has (as a word or the end of one), unless
-    a word says the thing is something else."""
-    low = name.lower()
-    tokens = _tokens(name)
-    if any(u in low for u in unless):
-        return None
-    for word in words:
-        if " " in word:
-            if word in low:
-                return word
-            continue
-        for token in tokens:
-            if token == word or (
-                len(word) > 2 and (token.endswith(word) or token.startswith(word))
-            ):
-                return word
-    return None
-
-
 # Gluten and lactose have a free-from version of most things (REMA's GLUTENFRI
 # and LAKTOSEFRI products are preferred when the list is priced), so pasta or
 # milk in a dish is not a conflict for them; a milk-protein allergy is.
@@ -383,13 +293,14 @@ def food_conflicts(names: list[str], settings: dict[str, Any]) -> list[tuple[str
     found: list[tuple[str, str]] = []
     for name in names:
         for _kind, key in rules:
-            lists = _FOOD_WORDS.get(key)
-            if (
-                lists
-                and _has_food_word(name, lists[0], lists[1])
-                and (name, _FOOD_LABELS[key]) not in found
-            ):
-                found.append((name, _FOOD_LABELS[key]))
+            if key in FOOD_WORDS and has_food(name, key) and (name, FOOD_LABELS[key]) not in found:
+                found.append((name, FOOD_LABELS[key]))
+        for text in (settings.get("allergies_other"), settings.get("avoid_other")):
+            found += [
+                (name, f"ikke {word}")
+                for word in own_words(str(text or ""))
+                if is_own_word(name, word) and (name, f"ikke {word}") not in found
+            ]
     return found
 
 
@@ -643,6 +554,15 @@ def check_plan(
                 f'{day["weekday"]} {day["date"]}: "{day["dish"]}" bruger {ingredient}, men '
                 f"familien har {rule} – lav retten uden, eller vælg en anden ret"
             )
+    used = {name.lower() for day in cooked for name in day.get("uses") or []}
+    # Something on the list that no dish is said to use.
+    loose = [
+        str(line["name"])
+        for low, line in lines_by_name.items()
+        if low and low not in used and not line.get("must_have")
+    ]
+    for item, rule in food_conflicts(loose, settings):
+        problems.append(f"Indkøbslisten har {item}, men familien har {rule} – tag den af listen")
     vegetarian = sum(1 for d in cooked if d.get("type") == "vegetar")
     low, high = settings.get("min_vegetarian") or 0, settings.get("max_vegetarian") or 0
     if vegetarian < low:

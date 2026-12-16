@@ -377,6 +377,12 @@
     "review_needed": {
       "message": "{count} must be checked before the list is sent – see the yellow box at the top of the shopping list."
     },
+    "ai_no_dinners": {
+      "message": "The AI answered without dinners for {count} of the days. Your meal plan is not changed. Try again in a moment."
+    },
+    "unsafe_items": {
+      "message": "Not sent: {items}. This does not fit the allergies and foods to avoid in your settings. Change the product, or press Behold on it if it is fine."
+    },
     "product_required": {
       "message": "Choose a product first."
     },

@@ -2,6 +2,26 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.4b2] - 2026-12-16
+
+### Added
+- **Allergier og fravalg stopper varen.** Hver vare på listen bliver tjekket, uanset om den kom fra AI'en, en opskrift, et tilbud eller et tidligere valg. Passer den ikke, bliver den vist med grunden og sendes ikke, før I siger ja. Et ja til en allergi gælder kun den ene gang. Det samme gælder, når "glutenfri rasp" er blevet til almindelig rasp. Middagsro læser kun varens navn og mærker, så læs altid på pakken.
+- Det, I selv skriver under andre allergier og fravalg ("kiwi"), bliver også tjekket.
+- Har I gluten- eller laktoseallergi, står der "Spaghetti (glutenfri)" på lister uden varer, f.eks. Lidl og Netto.
+
+### Fixed
+- **Alle aviser på indkøbsdagen bliver brugt.** En plan fra den 20. december kan laves nu, og den ser både uge 51 og uge 52. Et tilbud vælges kun, når det er den rigtige slags vare.
+- **Forkert antal.** Havde I sat antallet på en vare og skiftede en ret med samme vare, kunne gram blive til pakker: 400 g blev til 400 pakker.
+- **Manglende mad.** En dag, der blev taget tilbage, kunne mangle varer, den delte med en anden dag. Det gjaldt også varer sendt til eTilbudsavis.
+- **Intet købes to gange**, når Home Assistant genstarter midt i en sending, eller når den ene telefon sender, mens den anden opdaterer planen.
+- En vare, butikken ikke længere har, stopper ikke resten af listen. Den sættes på som tekst.
+- **Fortryd** efter Tøm virker, også når begge telefoner har tømt, eller når eTilbudsavis ikke svarede første gang.
+- **Opdater madplan** beholder de varer, I selv har tilføjet, og den gamle plan bliver ikke slettet, hvis AI'en svarer tomt.
+- Indstillinger gemt fra den ene telefon sletter ikke det, den anden lige har gemt.
+
+### Notes
+- Beta. Nye planer bruger rettelserne. I en plan, der er lavet før, bliver varerne tjekket for allergier, men ikke valgt om.
+
 ## [3.1.4b1] - 2026-12-16
 
 ### Fixed

@@ -674,7 +674,7 @@ class Rema1000Panel extends HTMLElement {
       }
       if (this._viewingLatest) this._plan = state.latest_plan;
       else if (this._plan?.kind === "freezer") this._plan = await this._ws("middagsro/plan", { plan_id: this._plan.id });
-      if (!this._form || !this._dirty) this._form = clone(state.settings);
+      if (!this._form || !this._dirty) this._setForm(state.settings);
       if (!this._chains) this._loadChains();
       // A one-time note after an update (not in the dashboard cards).
       const notice = (state.notices || [])[0];
@@ -900,13 +900,25 @@ class Rema1000Panel extends HTMLElement {
 
   // ------------------------------------------------------------------ events
 
+  // The settings form, and how it was when it was filled in: only what is changed in it is
+  // saved, so it can't take back an allergy the other phone has added meanwhile.
+  _setForm(settings) {
+    this._form = clone(settings);
+    this._formBase = clone(settings);
+  }
+
+  _saved(key, saved) {
+    this._form[key] = saved[key];
+    this._formBase[key] = clone(saved[key]);
+  }
+
   // Saved right away like the favourites, without saving other unsaved settings.
   _saveDislikes(list, okMessage) {
     this._run(async () => {
       const saved = await this._ws("middagsro/settings", {
-        settings: { ...this._state.settings, disliked_dishes: list },
+        settings: { ...this._state.settings, disliked_dishes: list }, base: this._state.settings,
       });
-      if (this._form) this._form.disliked_dishes = saved.disliked_dishes;
+      if (this._form) this._saved("disliked_dishes", saved);
     }, okMessage);
   }
 
@@ -1234,8 +1246,8 @@ class Rema1000Panel extends HTMLElement {
         if (!(value > 0)) return this._say(`Skriv jeres madbudget pr. ${week ? "uge" : "måned"}.`);
         const amount = week ? { budget_period: "week", weekly_budget: value } : { budget_period: "month", monthly_budget: value };
         this._run(async () => {
-          const saved = await this._ws("middagsro/settings", { settings: { ...this._state.settings, ...amount } });
-          if (this._form && !this._dirty) this._form = clone(saved);
+          const saved = await this._ws("middagsro/settings", { settings: { ...this._state.settings, ...amount }, base: this._state.settings });
+          if (this._form && !this._dirty) this._setForm(saved);
         }, `Madbudgettet er sat til ${kr0(value)} om ${week ? "ugen" : "måneden"}.`);
       },
       "budget-purchases": () => {
@@ -1721,7 +1733,7 @@ class Rema1000Panel extends HTMLElement {
       },
       "save-settings": () =>
         this._run(async () => {
-          await this._ws("middagsro/settings", { settings: this._form });
+          await this._ws("middagsro/settings", { settings: this._form, base: this._formBase });
           this._dirty = false;
         }, () => this._canUpdatePlan(this._state?.latest_plan) === "update"
           ? "Indstillingerne er gemt. Tryk på Opdater madplan under Madplan for at rette ugens plan til."
@@ -1762,7 +1774,7 @@ class Rema1000Panel extends HTMLElement {
         this._render();
       },
       "reset-settings": () => {
-        this._form = clone(this._state.settings);
+        this._setForm(this._state.settings);
         this._dirty = false;
         this._render();
       },
@@ -1993,7 +2005,7 @@ class Rema1000Panel extends HTMLElement {
       },
       "review-keep-all": () => this._run(async () => {
         const planId = this._plan?.id;
-        const unsure = (this._plan?.shopping || []).filter((l) => this._needsReview(l) && l.product);
+        const unsure = (this._plan?.shopping || []).filter((l) => this._needsReview(l) && l.product && !this._unsafe(l).length);
         for (const line of unsure) {
           await this._ws("middagsro/plan/review", { plan_id: planId, line_id: line.id, action: "keep", product_id: null });
         }
@@ -2730,8 +2742,8 @@ class Rema1000Panel extends HTMLElement {
 
   _saveRules(list, okMessage) {
     this._run(async () => {
-      const saved = await this._ws("middagsro/settings", { settings: { ...this._state.settings, rules: list } });
-      if (this._form) this._form.rules = saved.rules;
+      const saved = await this._ws("middagsro/settings", { settings: { ...this._state.settings, rules: list }, base: this._state.settings });
+      if (this._form) this._saved("rules", saved);
     }, okMessage);
   }
 
@@ -3014,7 +3026,8 @@ class Rema1000Panel extends HTMLElement {
             <button class="btn small primary" data-action="line-save-left" ${busy ? "disabled" : ""}>Gem</button>
           </div></div>` : ""}
         ${line.skipped ? `<div class="banner info">${line.have ? "I har varen hjemme, så den er ikke på listen denne gang." : "Varen er udeladt som forkert vare."} <button class="btn small" data-action="review-unskip" data-arg="${esc(line.id)}" ${busy ? "disabled" : ""}>Tag den med igen</button></div>` : ""}
-        ${this._needsReview(line) ? `<div class="banner warn"><div>Middagsro er ikke sikker på, at det er den rigtige vare${line.note ? ` (${esc(line.note)})` : ""}.
+        ${this._unsafe(line).length ? `<div class="banner error"><div><b>Tjek varen: ${esc(this._unsafe(line).join(", "))}.</b> Den sendes ikke, før I siger ja til den. Middagsro læser kun varens navn, så læs altid på pakken.</div></div>` : ""}
+        ${this._needsReview(line) ? `<div class="banner warn"><div>${this._unsafe(line).length ? "Er varen i orden alligevel?" : `Middagsro er ikke sikker på, at det er den rigtige vare${line.note ? ` (${esc(line.note)})` : ""}.`}
           <div class="row wrap">${p ? `<button class="btn small primary" data-action="review-keep" data-arg="${esc(line.id)}" ${busy ? "disabled" : ""}>✓ Behold varen</button>` : ""}
           <button class="btn small" data-action="review-skip" data-arg="${esc(line.id)}" ${busy ? "disabled" : ""} title="Varen udelades og vælges ikke til ingrediensen igen">Forkert vare</button></div></div></div>` : ""}
         ${!line.skipped && !line.sent ? `<p class="muted small"><button class="btn small" data-action="review-have" data-arg="${esc(line.id)}" ${busy ? "disabled" : ""}>Har det hjemme</button> Tager varen af listen denne gang. Middagsro lærer ikke noget af det.</p>` : ""}
@@ -5034,7 +5047,7 @@ class Rema1000Panel extends HTMLElement {
     const changed = this._state?.settings_changed;
     if (!changed || !plan?.created || plan.kind === "freezer") return "";
     if (new Date(changed) <= new Date(plan.created) || plan.end_date < localToday()) return "";
-    return plan.sent_at || (plan.shopping || []).some((line) => line.sent || line.etilbud) ? "sent" : "update";
+    return plan.sent_at || (plan.shopping || []).some((line) => line.sent || line.etilbud || line.bought || line.cart) ? "sent" : "update";
   }
 
   _updateBanner(plan) {
@@ -5153,7 +5166,13 @@ class Rema1000Panel extends HTMLElement {
       </div>`;
   }
 
+  // What the family can't have (safety.py): always looked at, whatever was said before.
+  _unsafe(line) {
+    return line.skipped ? [] : line.unsafe || [];
+  }
+
   _needsReview(line) {
+    if (this._unsafe(line).length) return true;
     return ["medium", "low"].includes(line.confidence) && !line.reviewed && !line.must_have && !line.added && !line.sent && !line.skipped;
   }
 
@@ -5163,6 +5182,7 @@ class Rema1000Panel extends HTMLElement {
     const unsure = lines.filter((line) => this._needsReview(line));
     if (!unsure.length) return "";
     const mode = this._state?.settings?.uncertain_items || "review";
+    const stopped = unsure.filter((line) => this._unsafe(line).length).length;
     const busy = this._busy ? "disabled" : "";
     const items = unsure
       .map((line) => {
@@ -5178,10 +5198,11 @@ class Rema1000Panel extends HTMLElement {
           .join("");
         return `<li class="review-line">
           <div class="review-what"><b>${esc(line.name)}</b>${need}
-            <span class="muted">→ ${p ? `${esc(p.name)}${p.underline ? ` (${esc(p.underline.split("/")[0].trim())})` : ""}${line.packages > 1 ? ` × ${line.packages}` : ""}` : "ingen sikker vare fundet"}</span></div>
+            <span class="muted">→ ${p ? `${esc(p.name)}${p.underline ? ` (${esc(p.underline.split("/")[0].trim())})` : ""}${line.packages > 1 ? ` × ${line.packages}` : ""}` : "ingen sikker vare fundet"}</span>
+            ${this._unsafe(line).length ? `<div><span class="badge doubt">${esc(this._unsafe(line).join(", "))}</span></div>` : ""}</div>
           ${alternatives ? `<div class="alts">${alternatives}</div>` : ""}
           <div class="row wrap review-actions">
-            ${p ? `<button class="btn small primary" data-action="review-keep" data-arg="${esc(line.id)}" ${busy}>✓ Behold</button>` : ""}
+            ${p || this._unsafe(line).length ? `<button class="btn small ${this._unsafe(line).length ? "" : "primary"}" data-action="review-keep" data-arg="${esc(line.id)}" ${busy}>✓ Behold</button>` : ""}
             <button class="btn small" data-action="line-menu" data-arg="${esc(line.id)}" ${busy}>Søg anden vare</button>
             <button class="btn small" data-action="review-have" data-arg="${esc(line.id)}" ${busy} title="Tag varen af listen denne gang – I har den">Har det</button>
             <button class="btn small" data-action="review-skip" data-arg="${esc(line.id)}" ${busy} title="Udelad varen og vælg den ikke til ingrediensen igen">Forkert vare</button>
@@ -5190,11 +5211,11 @@ class Rema1000Panel extends HTMLElement {
       })
       .join("");
     return `<div class="banner warn review-banner"><div>
-      <b>${unsure.length} ${unsure.length === 1 ? "vare bør tjekkes" : "varer bør tjekkes"}</b> – Middagsro er ikke sikker på, at det er den rigtige vare til ingrediensen.
-      ${mode === "review" ? "Listen sendes, når de er tjekket." : mode === "skip" ? "De sendes ikke med, medmindre I beholder eller vælger en vare." : "De sendes som valgt, hvis I ikke retter dem."}
-      Jeres valg huskes til næste madplan.
+      <b>${unsure.length} ${unsure.length === 1 ? "vare bør tjekkes" : "varer bør tjekkes"}</b> ${stopped ? "" : "– "}${stopped ? `${stopped === unsure.length ? "De " : `– ${stopped} af dem `}passer ikke til jeres allergier, fravalg eller opskrift og sendes ikke, før I siger ja. Læs altid på pakken: Middagsro ser kun varens navn.` : "Middagsro er ikke sikker på, at det er den rigtige vare til ingrediensen."}
+      ${stopped === unsure.length ? "" : mode === "review" ? "Listen sendes, når de er tjekket." : mode === "skip" ? "De sendes ikke med, medmindre I beholder eller vælger en vare." : "De sendes som valgt, hvis I ikke retter dem."}
+      ${stopped ? "Et ja til en allergi gælder kun denne ene gang." : "Jeres valg huskes til næste madplan."}
       <ul class="review">${items}</ul>
-      ${unsure.length > 1 && unsure.some((l) => l.product) ? `<button class="btn small" data-action="review-keep-all" ${busy}>Behold alle som valgt</button>` : ""}
+      ${unsure.length > 1 && unsure.some((l) => l.product && !this._unsafe(l).length) ? `<button class="btn small" data-action="review-keep-all" ${busy}>Behold alle som valgt</button>` : ""}
     </div></div>`;
   }
 
@@ -9668,7 +9689,7 @@ const SL_METHODS = {
             const badges = [
               p?.is_advertised || p?.is_campaign ? '<span class="badge offer">Tilbud</span>' : "",
               p?.is_organic ? '<span class="badge eco">Øko</span>' : "",
-              line.skipped ? `<span class="badge skipped">${line.have ? "Har det" : "Udeladt"}</span>` : this._needsReview(line) ? `<span class="badge doubt">${line.confidence === "low" ? "Tjek" : "Usikker"}</span>` : "",
+              line.skipped ? `<span class="badge skipped">${line.have ? "Har det" : "Udeladt"}</span>` : this._needsReview(line) ? `<span class="badge doubt">${this._unsafe(line).length ? `Tjek: ${esc(this._unsafe(line).join(", "))}` : line.confidence === "low" ? "Tjek" : "Usikker"}</span>` : "",
               line.remembered ? '<span class="badge remembered" title="Den vare I valgte til ingrediensen sidst">Jeres valg</span>' : "",
               line.must_have ? `<span class="badge">${line.use_mode === "lunch" ? "Madpakker" : "Fast vare"}</span>` : "",
               line.buy_from ? `<span class="badge from">Købes ${esc(dayShort(line.buy_from))}</span>` : "",

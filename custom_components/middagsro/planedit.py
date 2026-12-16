@@ -57,6 +57,7 @@ from .recipes import (
     prompt_recipes,
     recipe_from_day,
 )
+from .safety import approve
 from .words import _uses_item, pantry_words
 
 _LOGGER = logging.getLogger(__name__)
@@ -1112,7 +1113,8 @@ async def async_restore_day(planner: MealPlanner, plan_id: str, day_date: str) -
         else:
             day.pop("mealie_entry", None)
         for line in aside.get("lines") or []:
-            line.pop("sent", None)  # taken off the shop's list when the day was skipped
+            for key in ("sent", "etilbud"):  # taken off the lists when the day was skipped
+                line.pop(key, None)
             line["id"] = uuid.uuid4().hex[:8]
             plan["shopping"].append(line)
         for other in plan["days"]:
@@ -1134,6 +1136,8 @@ async def async_restore_day(planner: MealPlanner, plan_id: str, day_date: str) -
         _empty(day)
         day["mealie"] = None
     plan["days"] = sorted([*plan["days"], day], key=lambda d: d["date"])
+    # Another day that shared its items may have been changed or deleted meanwhile.
+    await planner.async_unlist(await async_sync_shopping(planner, plan))
     update_total(plan)
     await planner.store.async_save()
     await planner.async_mealie_sync(plan)
@@ -1300,6 +1304,7 @@ async def async_review_line(
     if action == "keep":
         line["reviewed"] = True
         line.pop("skipped", None)
+        approve(line, planner.store.approved)
         if product.get("id") and not line.get("must_have") and not line.get("added"):
             line["product_id"] = product["id"]  # chosen: not matched again at 02:00
             await planner.store.async_remember_choice(

@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 from .chains import SHOPS
 from .const import DOMAIN, SITE_IDS
 from .dishes import DAY_TEXTS, dish_key, fixed_kind, matches_any
+from .safety import mark_plan
 
 STORE_VERSION = 1
 MAX_PLANS = 52
@@ -424,6 +425,29 @@ PLAN_SETTINGS = (
 )  # fmt: skip
 
 
+def merge_settings(
+    now: dict[str, Any], base: dict[str, Any], new: dict[str, Any]
+) -> dict[str, Any]:
+    """The settings as they are now, with what was changed from ``base`` to ``new``."""
+    merged = dict(now)
+    for key, value in new.items():
+        old: Any = base.get(key)
+        here: Any = now.get(key)
+        if value == old:
+            continue
+        if all(
+            isinstance(v, list) and all(isinstance(x, str) for x in v) for v in (value, old, here)
+        ):
+            # Both phones may have ticked something in the same list.
+            merged[key] = [
+                *(x for x in value if x in here or x not in old),
+                *(x for x in here if x not in value and x not in old),
+            ]
+        else:
+            merged[key] = value
+    return merged
+
+
 class RemaPlanStore:
     """Persist settings, favourites and plan history for one account."""
 
@@ -455,6 +479,8 @@ class RemaPlanStore:
         self.budget_told = ""
         # One-time notes in the panel the family has read (e.g. "store_choice").
         self.seen: list[str] = []
+        # What the family said yes to though a rule speaks against it (safety.py).
+        self.approved: dict[str, list[str]] = {}
 
     async def async_load(self) -> None:
         """Load from disk."""
@@ -485,8 +511,14 @@ class RemaPlanStore:
             if isinstance(p, dict) and p.get("id") and p.get("date") and p.get("amount")
         ]
         self.budget_told = str(data.get("budget_told") or "")
+        self.approved = {
+            str(key): [str(why) for why in reasons]
+            for key, reasons in (data.get("approved") or {}).items()
+            if isinstance(reasons, list)
+        }
         self.seen = [str(n) for n in data.get("seen") or [] if isinstance(n, str)][:50]
         for plan in [*self.plans, *self.freezer_plans]:
+            mark_plan(plan, self.settings, self.approved)
             ensure_line_ids(plan)
         # The favourite dishes and the dishes they don't like are recipes now.
         self._adopt_favorites(data.get("favorites") or [])
@@ -563,6 +595,7 @@ class RemaPlanStore:
         """Write to disk."""
         for plan in [*self.plans, *self.freezer_plans]:
             ensure_line_ids(plan)
+            mark_plan(plan, self.settings, self.approved)
         await self._store.async_save(
             {
                 "settings": self.settings,
@@ -580,6 +613,7 @@ class RemaPlanStore:
                 "purchases": self.purchases,
                 "budget_told": self.budget_told,
                 "seen": self.seen,
+                "approved": self.approved,
             }
         )
 
@@ -855,8 +889,10 @@ class RemaPlanStore:
             dishes.append(dish)
         return dishes
 
-    async def async_add_plan(self, plan: dict[str, Any]) -> None:
-        """Store a new plan and mark used favourites."""
+    async def async_add_plan(self, plan: dict[str, Any], instead_of: str | None = None) -> None:
+        """Store a new plan and mark used favourites; ``instead_of`` leaves at once."""
+        if instead_of:
+            self.plans = [p for p in self.plans if p["id"] != instead_of]
         plans = self.freezer_plans if plan.get("kind") == "freezer" else self.plans
         plans.insert(0, plan)
         del plans[MAX_PLANS:]

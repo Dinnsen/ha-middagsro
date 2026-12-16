@@ -878,7 +878,7 @@ async def test_send_parts(
 
     mock_client.async_add_to_list.reset_mock()
     await planner.async_send("parts", "late")
-    assert sent() == ["Spaghetti"]
+    assert sent() == ["Spaghetti (glutenfri)"]
     assert plan["late_sent_at"]
 
     # Everything is sent: sending again adds nothing twice.
@@ -888,7 +888,7 @@ async def test_send_parts(
     # The last basket put back (the late one) is sent again.
     await planner.async_restore_sent("parts")
     await planner.async_send("parts", "all")
-    assert sent() == ["Spaghetti"]
+    assert sent() == ["Spaghetti (glutenfri)"]
 
     # Nothing to send: nothing is added.
     plan["shopping"] = [line for line in plan["shopping"] if not line.get("buy_from")]
@@ -1648,7 +1648,14 @@ async def test_send_must_haves_once(
     plan = plan_with_musts("off")
     await store.async_add_plan(plan)
     await planner.async_send("off")
-    assert sent() == [30001, "Persille (1 bundt)", "Spaghetti", 20494, 70001, "Kage til Anna"]
+    assert sent() == [
+        30001,
+        "Persille (1 bundt)",
+        "Spaghetti (glutenfri)",
+        20494,
+        70001,
+        "Kage til Anna",
+    ]
 
     await store.async_set_settings({**store.settings, "must_haves_once": True})
     assert store.settings["must_haves_once"] is True
@@ -1656,7 +1663,7 @@ async def test_send_must_haves_once(
     plan = plan_with_musts("on")
     await store.async_add_plan(plan)
     await planner.async_send("on")
-    assert sent() == [30001, "Persille (1 bundt)", "Spaghetti", 70001]
+    assert sent() == [30001, "Persille (1 bundt)", "Spaghetti (glutenfri)", 70001]
     assert [line["name"] for line in plan["shopping"] if line.get("on_list")] == [
         "Letmælk",
         "Kage til Anna",
@@ -1718,7 +1725,7 @@ async def test_send_keeps_what_got_there(
     await planner.async_send("half")
     assert [c.kwargs.get("name") for c in mock_client.async_add_to_list.call_args_list] == [
         "Persille (1 bundt)",
-        "Spaghetti",
+        "Spaghetti (glutenfri)",
     ]
     assert all(line.get("sent") for line in plan["shopping"])
     assert plan["status"] == "sent"

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import suppress
 from datetime import date, datetime, timedelta
 import logging
 from typing import Any
@@ -43,6 +45,7 @@ from .watch import CHECK_EVERY as WATCH_CHECK_EVERY, async_check as async_watch_
 from .websocket import async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
+_SEND_WAIT = 30
 
 PLATFORMS: list[Platform] = [
     Platform.BUTTON,
@@ -290,6 +293,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> Non
 
 async def async_unload_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool:
     """Unload a config entry."""
+    with suppress(TimeoutError):
+        # A send on its way is finished first, or nobody knows what got there.
+        async with asyncio.timeout(_SEND_WAIT), entry.runtime_data.planner._send_lock:
+            pass
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded and not [
         e for e in hass.config_entries.async_loaded_entries(DOMAIN) if e.entry_id != entry.entry_id

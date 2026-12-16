@@ -28,6 +28,7 @@ from .dishes import food_conflicts, matches_any
 from .linking import is_bought, kind_of, links
 from .recipes import disliked_names
 from .rema_recipes import current_price
+from .safety import diet_words
 from .words import pantry_words
 
 if TYPE_CHECKING:
@@ -155,6 +156,7 @@ def offer_swap(
     if (
         on_offer
         or ingredient.get("exact")
+        or diet_words(f"{name} {(ingredient.get('product') or {}).get('name') or ''}")
         or _MEAT_FREE.search(name)
         or _PROCESSED.search(name)  # røget laks is not a salmon fillet
         or re.search(r"\bmed\b", name, re.IGNORECASE)  # "hakkebøf med bacon" is no bacon

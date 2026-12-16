@@ -35,6 +35,7 @@ from .etilbud import NOTE_SEP, came_from, etilbud_list, last_day
 from .matching import needs_review
 from .mealplan import list_entry, on_a_list, waiting_dishes
 from .messages import async_danish
+from .safety import stop_unsafe
 from .store_client import REMA, store_name, store_of
 
 if TYPE_CHECKING:
@@ -54,6 +55,10 @@ class _Emptied:
     plans: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     items: list[ShoppingListItem] = field(default_factory=list)
     shared: list[dict[str, Any]] = field(default_factory=list)
+    # The plans' lines right after, to see what was changed since; and the new ids in
+    # eTilbudsavis of what is back there.
+    after: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    ids: dict[str, str] = field(default_factory=dict)
 
 
 # ------------------------------------------------------------------ sending to a shop
@@ -114,6 +119,7 @@ async def async_to_shop(
             and line.get("buy_at") == dealer_id
             and not any(line.get(key) for key in ("bought", "skipped", "cart"))
         ]
+        stop_unsafe(lines)
         matcher = ShopMatcher(planner, target.runtime_data.client)
         products: dict[str, int] = {}
         for line in lines:
@@ -234,6 +240,7 @@ async def async_list(
             raise _invalid("new_dishes_waiting", dishes=", ".join(waiting))
         wanted = {pick["line_id"]: pick for pick in picks}
         chosen = [x for x in plan["shopping"] if x.get("id") in wanted and not on_a_list(x)]
+        stop_unsafe(chosen)
         unsure = [line for line in chosen if needs_review(line)]
         mode = planner.store.settings["uncertain_items"]
         if unsure and len(chosen) > 1 and mode == "review":
@@ -683,7 +690,7 @@ async def async_empty(
     client_ids = None if only is None else set(only.get("client_ids") or [])
     if shared.ready and (client_ids is None or client_ids):
         try:
-            before.shared = await shared.async_empty(bought_only, shop, client_ids)
+            await shared.async_empty(bought_only, shop, client_ids, before.shared)
         except HomeAssistantError as err:
             errors.append(await async_danish(hass, err))
     if own and data.shopping_list.data is not None:
@@ -723,22 +730,51 @@ async def async_empty(
     removed = changed + len(before.items) + len(before.shared)
     if errors and not removed:
         raise HomeAssistantError(errors[0])
-    hass.data.setdefault(_EMPTIED, {})[entry.entry_id] = before
+    if removed:  # the other phone emptied it already: its undo stays
+        before.after = {plan["id"]: copy.deepcopy(plan["shopping"]) for plan in plans}
+        hass.data.setdefault(_EMPTIED, {})[entry.entry_id] = before
     return {"removed": removed, "errors": errors}
+
+
+def _as_before(
+    before: list[dict[str, Any]], after: list[dict[str, Any]], now: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The lines as before the emptying, with what was changed since (the other phone)."""
+    emptied = {line["id"]: line for line in after}
+    current = {line["id"]: line for line in now}
+    lines = []
+    for line in before:
+        then, today = emptied.get(line["id"]), current.get(line["id"])
+        if then is not None and today is None:
+            continue  # taken away since, on purpose
+        if then is not None and today is not None:
+            for key in {*then, *today}:
+                if then.get(key) != today.get(key):
+                    if key in today:
+                        line[key] = today[key]
+                    else:
+                        line.pop(key, None)
+        lines.append(line)
+    old = {line["id"] for line in before}
+    return [*lines, *(line for line in now if line["id"] not in old)]
 
 
 async def async_undo_empty(hass: HomeAssistant, entry: RemaConfigEntry) -> None:
     """Put everything back that was just taken off, where it was."""
     from .planedit import update_total  # noqa: PLC0415
 
-    before: _Emptied | None = hass.data.get(_EMPTIED, {}).pop(entry.entry_id, None)
+    before: _Emptied | None = hass.data.get(_EMPTIED, {}).get(entry.entry_id)
     if before is None:
         raise ValueError("Der er ikke noget at fortryde.")
     data = entry.runtime_data
     planner = data.planner
-    ids = await etilbud_list(hass).async_put_back(before.shared) if before.shared else {}
+    ids = before.ids
+    # What is back leaves ``before``: if a list can't be reached, undo can be tried again.
+    if before.shared:
+        await etilbud_list(hass).async_put_back(before.shared, ids)
     if before.items:
         await data.shopping_list.async_put_back(before.items)
+    hass.data[_EMPTIED].pop(entry.entry_id, None)
     for plan_id, shopping in before.plans.items():
         if (plan := planner.store.get_plan(plan_id)) is None:
             continue
@@ -746,8 +782,7 @@ async def async_undo_empty(hass: HomeAssistant, entry: RemaConfigEntry) -> None:
             if (line.get("etilbud") or {}).get("id") in ids:
                 line["etilbud"]["id"] = ids[line["etilbud"]["id"]]
         etilbud_list(hass).follow(plan_id, ids.values(), shopping)
-        old = {line["id"] for line in shopping}
-        plan["shopping"] = [*shopping, *(x for x in plan["shopping"] if x["id"] not in old)]
+        plan["shopping"] = _as_before(shopping, before.after.get(plan_id) or [], plan["shopping"])
         update_total(plan)
     await planner.store.async_save()
     planner._notify()
