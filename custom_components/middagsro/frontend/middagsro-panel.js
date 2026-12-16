@@ -9680,7 +9680,7 @@ const SL_METHODS = {
               <div class="what">
                 <span class="title"><b>${esc(line.must_have || line.added || !line.name ? (p ? V3.clean(p.name) : line.name) : line.name)}</b> ${badges}</span>
                 <span class="muted">${need ? `${esc(need)} · ` : ""}${esc(p ? `${V3.clean(p.name)}${p.underline ? ` · ${p.underline.toLowerCase()}` : ""}` : this._state?.shop?.bilka_cart ? "Vælg en vare" : "Tilføjes som fritekst")}</span>
-                ${line.offer_name ? `<span class="muted">Avisvare: ${esc(line.offer_name)}${line.swapped_from ? ` – i stedet for ${esc(line.swapped_from)}` : ""}</span>` : ""}
+                ${line.offer_name && !line.offer_missed ? `<span class="muted">Avisvare: ${esc(line.offer_name)}${line.swapped_from ? ` – i stedet for ${esc(line.swapped_from)}` : ""}</span>` : ""}
                 ${line.note ? `<span class="note">${esc(line.note)}</span>` : ""}
                 ${line.use_note ? `<span class="muted">${esc(line.use_note)}${!line.use_mode ? "" : line.left ? ` – har ${esc(String(line.left).replace(".", ","))} ${esc(line.unit)} tilbage` : line.sent ? "" : " – tryk for at skrive, hvad I har tilbage"}</span>` : ""}
                 ${compare?.lines?.[line.id] && !line.skipped

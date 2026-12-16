@@ -15,7 +15,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .api import Catalog, RemaAuthError, RemaClient, RemaError
+from .api import Catalog, RemaAuthError, RemaClient, RemaError, is_offer_avis
 from .bilka import BILKA_ID
 from .bilka_cart import CONF_PICKUP
 from .budget import async_sync_receipts
@@ -137,9 +137,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
         await receipts.async_load_logins()
         await receipts.async_refresh()
 
-    def catalogs() -> tuple[Catalog | None, Catalog | None]:
+    def catalogs() -> tuple[Catalog | None, ...]:
+        """The current avis, the next one, and the others with offers of their own."""
         data = offers.data
-        return (data.current, data.upcoming) if data else (None, None)
+        if not data:
+            return (None, None)
+        shown = {c.id for c in (data.current, data.upcoming) if c}
+        return (
+            data.current,
+            data.upcoming,
+            *(c for c in data.catalogs if c.id not in shown and is_offer_avis(c)),
+        )
 
     async def _mirror(items: list[dict[str, Any]]) -> None:
         """Copy what was put on the list to the family's own to-do list, if chosen."""

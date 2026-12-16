@@ -1116,8 +1116,8 @@ async def test_offers_for_the_plan(
     assert offers == OFFERS
     catalog, _ = await planner._async_offers(date(2026, 10, 14))
     assert catalog is CURRENT
-    catalog, _ = await planner._async_offers(date(2026, 12, 1))
-    assert catalog is CURRENT  # nothing covers it: the current avis
+    # Nothing covers it: an avis that is over has no offers then.
+    assert await planner._async_offers(date(2026, 12, 1)) == (None, [])
 
     mock_client.async_get_offers.side_effect = RemaError("Tjek is down")
     assert await planner._async_offers(START) == (UPCOMING, [])

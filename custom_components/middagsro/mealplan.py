@@ -28,7 +28,16 @@ from .amounts import (
     pieces_per_package,
     to_base,
 )
-from .api import DANISH_TIME, Catalog, Offer, Product, RemaClient, RemaError, parse_time
+from .api import (
+    DANISH_TIME,
+    Catalog,
+    Offer,
+    Product,
+    RemaClient,
+    RemaError,
+    merge_catalogs,
+    parse_time,
+)
 from .bilka import BilkaSearch
 from .budget import plan_budget
 from .chains import SHOPS, ChainError, ChainOffers, other_shops, runs_on
@@ -64,6 +73,7 @@ from .matching import (
     merge_lines,
     named_apart,
     needs_review,
+    offer_fits,
     plan_total,
     prices_from,
 )
@@ -235,6 +245,9 @@ def plan_week(dates: list[date]) -> int:
 def plan_title(dates: list[date]) -> str:
     """The name of a plan, e.g. 'Madplan uge 43'."""
     return f"Madplan uge {plan_week(dates)}"
+
+
+NO_OFFERS = "Ugens tilbud kunne ikke hentes, så planen er lavet uden dem"
 
 
 def late_offers(offers: list[Offer], first_day: date) -> dict[int, date]:
@@ -1456,7 +1469,7 @@ class MealPlanner(ProductMatcher):
         entry_id: str,
         client: RemaClient,
         store: RemaPlanStore,
-        get_catalogs: Callable[[], tuple[Catalog | None, Catalog | None]],
+        get_catalogs: Callable[[], tuple[Catalog | None, ...]],
         add_items: AddItems,
         take_items: Callable[[list[dict[str, Any]]], Awaitable[int]] | None = None,
     ) -> None:
@@ -1532,7 +1545,9 @@ class MealPlanner(ProductMatcher):
         ]
         if not known:
             return None
-        covering = next((k for k in known if k[1] <= start <= k[2]), None)
+        covering = max(
+            (k for k in known if k[1] <= start <= k[2]), key=lambda k: k[2], default=None
+        )
         if covering is None:
             last = max(k[2] for k in known)
             if start > last:
@@ -1721,17 +1736,19 @@ class MealPlanner(ProductMatcher):
         return result
 
     async def _async_offers(self, start: date) -> tuple[Catalog | None, list[Offer]]:
-        current, upcoming = self._get_catalogs()
-        catalog = current
-        for candidate in (upcoming, current):
-            if (
-                candidate
-                and candidate.valid_from
-                and candidate.valid_to
-                and candidate.valid_from.date() <= start <= candidate.valid_to.date()
-            ):
-                catalog = candidate
-                break
+        """Every offer that can be bought on the day a plan is shopped for: two aviser
+        can run at once (around Christmas, or one from thursday)."""
+        known = [c for c in self._get_catalogs() if c]
+        dated = [(c, c.valid_from, c.valid_to) for c in known if c.valid_from and c.valid_to]
+        covering = [c for c, first, last in dated if _local_day(first) <= start <= _local_day(last)]
+        # The one with most offers first: its offers stay when both have one.
+        covering.sort(key=lambda c: -(c.offer_count or 0))
+        catalog = merge_catalogs(covering)
+        if catalog is None:
+            # No dates known (or none for that day): the current avis, unless it is over.
+            catalog = next(
+                (c for c in known if not c.valid_to or _local_day(c.valid_to) >= start), None
+            )
         if catalog is None:
             return None, []
         try:
@@ -2334,6 +2351,8 @@ class MealPlanner(ProductMatcher):
                 day["new_dish"] = True
         problems = best.pop("problems")
         best["checklist"] += [{"requirement": p, "ok": False} for p in problems]
+        if catalog is not None and not offers:
+            best["checklist"].append({"requirement": NO_OFFERS, "ok": False})
         if problems:
             _LOGGER.info("The plan still breaks %d rule(s): %s", len(problems), "; ".join(problems))
         best["budget"] = settings["budget"]
@@ -2905,10 +2924,20 @@ class MealPlanner(ProductMatcher):
         """Find and price REMA products for shopping lines (offers as "o<index>")."""
         settings = self.store.settings
         offer_names = {f"o{i}": offer.heading for i, offer in enumerate(offers)}
+        by_name = {heading: key for key, heading in reversed(offer_names.items())}
         by_id = {f"o{i}": offer for i, offer in enumerate(offers)}
         late_days = {f"o{i}": day for i, day in (late or {}).items()}
         for line in shopping:
             offer_id = str(line.get("offer") or "")
+            if (named := line.get("offer_name")) and offer_names.get(offer_id) != named:
+                # Priced before: the offers' order may have changed since, so its
+                # number can be another offer now. Not read this time: as it was.
+                if not offers:
+                    continue
+                offer_id = by_name.get(named, "")
+                line["offer"] = offer_id or None
+            elif (offer := by_id.get(offer_id)) is not None and not offer_fits(line, offer):
+                offer_id, line["offer"] = "", None  # the AI named another thing's offer
             line["offer_name"] = offer_names.get(offer_id)
             # A thursday offer is bought (and priced) on its first day.
             day = late_days.get(offer_id) if settings["shop_late_week"] else None
@@ -3388,6 +3417,7 @@ class MealPlanner(ProductMatcher):
             and not line.get("added")
             and not line.get("product_id")
             and not line.get("buy_at")
+            and not line.get("sent")  # what is on the shop's list already stays as it is
             and prices_from(date.fromisoformat(line.get("buy_from") or plan["start_date"])) <= now
         ]
         catalog_id = (plan.get("catalog") or {}).get("id")
@@ -3408,7 +3438,7 @@ class MealPlanner(ProductMatcher):
                 return  # not in the avis any more: leave it
             async with semaphore:
                 await self._async_match(line, None, offer)
-            self._avis_price(line, offer)
+                await self._async_settle_offer(line, None, offer)
 
         await asyncio.gather(*(refresh(line) for line in due))
         plan["total"] = plan_total(plan["shopping"])

@@ -132,12 +132,49 @@ _LIMIT = re.compile(
 _FRACTION_SIZE = re.compile(r"(\d+)\s*/\s*(\d+)\s*(kg|l|liter)\b", re.IGNORECASE)
 
 
+# "600 g + 100 g bøgesmuld": what comes with it is not a size of it.
+_EXTRA_SIZE = re.compile(
+    r"\+\s*\d+(?:[.,]\d+)?\s*(?:KG|GR|G|LTR|LITER|L|ML|CL|DL|STK)\b", re.IGNORECASE
+)
+# What makes an offer another thing than the plain item ("Røget laks" is not for
+# the oven, "oksekød med grønt" not plain mince), unless the line says so too.
+_MADE_OF = {
+    "røget", "røgede", "gravad", "gravet", "saltet", "saltede", "syltet", "syltede", "paneret",
+    "panerede", "marineret", "marinerede", "tørret", "tørrede", "brune", "brunede", "glas", "dåse",
+    "grønt", "lage",
+}  # fmt: skip
+_FRESH = {"fersk", "ferske", "frisk", "friske"}
+
+
+def offer_fits(line: dict[str, Any], offer: Offer) -> bool:
+    """Is an avis offer for what a line asks for? The AI names it by number, and can
+    take the wrong one (burger buns for the chicken breast)."""
+    asked = set(_tokens(f"{line.get('name') or ''} {line.get('search') or ''}"))
+    key = str(line.get("key") or line_spec(line).key or "")
+    heading = re.sub(r"^REMA 1000\s+", "", offer.heading.strip(), flags=re.IGNORECASE)
+    wanted = [
+        [w for w in _tokens(str(text or "")) if len(w) > 1 and w not in _NEUTRAL_WORDS]
+        for text in (line.get("search"), line.get("name"))
+    ]
+    fresh = bool(_FRESH & set(_tokens(heading)))
+    for part in re.split(r",|\beller\b", heading, flags=re.IGNORECASE):
+        words = set(_tokens(part))
+        if (words & _MADE_OF) - asked and not fresh:
+            continue
+        if (key and spec_for(part).key == key) or any(
+            w and (fit := name_fit(w, part))[0] == len(w) and fit[1] < 5 for w in wanted
+        ):
+            return True
+    return False
+
+
 def avis_size(offer: Offer, kind: str) -> tuple[float, float] | None:
     """The size range of one kind (g, ml or stk) an avis offer is for.
 
     "Max 6 stk." and "ved køb af flere end 6 stk." are limits, not sizes.
     """
     text = _LIMIT.sub(" ", f"{offer.description or ''} {offer.quantity or ''}")
+    text = _EXTRA_SIZE.sub(" ", text)
     # "Pr. 1/2 kg" is half a kilo, not 2 kg.
     text = _FRACTION_SIZE.sub(lambda m: f"{int(m[1]) / int(m[2]):g} {m[3]}", text)
     found: list[tuple[float, float]] = []

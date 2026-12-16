@@ -737,6 +737,16 @@ def parse_nutrition(entries: Any) -> dict[str, float]:
 WEEK_AVIS_MAX_DAYS = 10
 
 
+def is_offer_avis(catalog: Catalog) -> bool:
+    """Does an avis have offers of its own, for days (not one that runs for weeks)?"""
+    return (
+        catalog.offer_count != 0
+        and catalog.valid_from is not None
+        and catalog.valid_to is not None
+        and (catalog.valid_to - catalog.valid_from).days <= WEEK_AVIS_MAX_DAYS
+    )
+
+
 def is_week_avis(catalog: Catalog, catalogs: list[Catalog]) -> bool:
     """Can this avis be a week's avis (the current one, or next week's)?
 
@@ -751,16 +761,44 @@ def is_week_avis(catalog: Catalog, catalogs: list[Catalog]) -> bool:
     return True
 
 
+_WEEK_LABEL = re.compile(r"\buge\s*(\d{1,2})", re.IGNORECASE)
+
+
+def _other_week(one: Catalog, other: Catalog) -> bool:
+    """Do the two aviser call themselves different weeks ("Uge 52" and "Uge 51B")?"""
+    a, b = (_WEEK_LABEL.search(c.label or "") for c in (one, other))
+    return bool(a and b and int(a[1]) != int(b[1]))
+
+
+def merge_catalogs(catalogs: list[Catalog]) -> Catalog | None:
+    """Several aviser read as one: their ids together ("a,b"), so a plan's offers can
+    be read again later from all of them."""
+    if len(catalogs) < 2:
+        return catalogs[0] if catalogs else None
+    starts = [c.valid_from for c in catalogs if c.valid_from]
+    ends = [c.valid_to for c in catalogs if c.valid_to]
+    return Catalog(
+        id=",".join(c.id for c in catalogs),
+        label=" + ".join(c.label for c in catalogs if c.label) or None,
+        valid_from=min(starts, default=None),
+        valid_to=max(ends, default=None),
+        offer_count=sum(c.offer_count or 0 for c in catalogs),
+    )
+
+
 def is_insert(catalog: Catalog, catalogs: list[Catalog]) -> bool:
     """An insert (indstik): a smaller avis inside another avis's week.
 
     "Uge 42 Indstik" (thursday to saturday, 12 offers) runs inside "Uge 42",
     and its offers are in the week's avis too. It is out on wednesday, before
     it starts, so it must not be taken for next week's avis. A month-long avis
-    without offers ("Meget mere sæson") holds no inserts.
+    without offers ("Meget mere sæson") holds no inserts. Around Christmas a week's
+    own avis can run inside another's ("Uge 52", 20 to 23 December, in "Uge 51B"):
+    that is no insert.
     """
     return any(
         other.id != catalog.id
+        and not _other_week(catalog, other)
         and catalog.runs_within(other)
         and (other.offer_count or 0) > 0
         and (other.offer_count or 0) >= (catalog.offer_count or 0)
@@ -1899,7 +1937,14 @@ class RemaClient:
         return {pid: cache[pid] for pid in product_ids if cache.get(pid)}
 
     async def async_get_offers(self, catalog_id: str, max_offers: int = 1000) -> list[Offer]:
-        """Return all offers in a tilbudsavis."""
+        """Return all offers in a tilbudsavis (or in several: "a,b"), each once."""
+        if "," in catalog_id:
+            found: dict[tuple[Any, ...], Offer] = {}
+            for one in catalog_id.split(","):
+                for offer in await self.async_get_offers(one, max_offers):
+                    heading = " ".join(offer.heading.split()).casefold()
+                    found.setdefault((heading, offer.price, offer.description), offer)
+            return list(found.values())
         offers: list[Offer] = []
         offset = 0
         page_size = 100

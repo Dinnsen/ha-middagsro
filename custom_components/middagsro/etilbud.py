@@ -247,7 +247,7 @@ def _heading(line: dict[str, Any]) -> str:
     own = "" if line.get("id") and not line.get("added") else line.get("name")
     if line.get("buy_at"):
         return str(line.get("chain_heading") or own or "")
-    if line.get("offer_name"):
+    if line.get("offer_name") and not line.get("offer_missed"):
         return str(line["offer_name"])
     if line.get("product_id"):
         return ""  # looked up by its product
