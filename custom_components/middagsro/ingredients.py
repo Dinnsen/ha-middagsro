@@ -427,7 +427,7 @@ _ENTRIES: tuple[Entry, ...] = (
        not_words=("suppe", "soltørrede", "frisk")),
     _e("flåede tomater", CANNED, "tomater flåede", "hele tomater", "flåede", canned=True, not_words=("suppe",)),
     _e("passata", (CANNED, SAUCE), "tomatpassata", "passata di pomodoro", "pureret tomat", canned=True),
-    _e("tomatpuré", (CANNED, SAUCE), "tomatpure", "tomatkoncentrat", "koncentreret tomatpuré", canned=True),
+    _e("tomatpuré", (CANNED, SAUCE), "tomatpure", "tomatkoncentrat", "koncentreret tomatpuré", "tomatpasta", "tomat pasta", canned=True),
     _e("soltørrede tomater", CANNED, "soltørret tomat", canned=True),
     _e("kidneybønner", CANNED, "kidney bønner", "røde bønner", "røde kidneybønner", canned=True),
     _e("sorte bønner", CANNED, canned=True),

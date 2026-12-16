@@ -25,7 +25,7 @@ from .amounts import package_size
 from .api import Offer, RemaError
 from .dishes import TEXT_TYPE, is_cooked, matches_any
 from .ingredients import spec_for
-from .matching import choice_key, noon
+from .matching import choice_key, named_apart, noon
 from .mealie import MealieError
 from .mealplan import (
     ALLERGY_DA,
@@ -43,6 +43,8 @@ from .mealplan import (
     line_spec,
     nutrition_target,
     plan_total,
+    put_exact_products,
+    recipe_factor,
     rule_lines,
     to_base,
 )
@@ -218,6 +220,7 @@ def resolve_uses(plan: dict[str, Any], day: dict[str, Any]) -> tuple[list[str], 
                     candidate
                     for candidate in lines
                     if (candidate.get("key") or _key(candidate["name"])) == key
+                    and not named_apart(candidate["name"], str(name))
                 ),
                 None,
             )
@@ -730,6 +733,10 @@ async def async_swap_dish(
     if own is not None:
         own["times_planned"] = own.get("times_planned", 0) + 1
         own["last_planned"] = day["date"]
+    if own is not None and (
+        exact := put_exact_products(plan, day, own, recipe_factor(planner.store.settings, own, day))
+    ):
+        await planner._async_price_lines(exact, offers, planner.price_time(first), late)
     update_total(plan)
     await planner._async_recipe(day, plan)
     for leftover in plan["days"]:

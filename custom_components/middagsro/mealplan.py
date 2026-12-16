@@ -58,9 +58,11 @@ from .matcher import ProductMatcher
 from .matching import (
     SEARCH_CONCURRENCY,
     apply_spec,
+    distinguishing_words,
     head_word,
     line_spec,
     merge_lines,
+    named_apart,
     needs_review,
     plan_total,
     prices_from,
@@ -1191,6 +1193,60 @@ def line_category(name: str) -> str:
     return "Kolonial"
 
 
+def exact_product(ingredient: dict[str, Any]) -> int | None:
+    """The product a recipe's ingredient always is, if the family said so."""
+    product = ingredient.get("product") or {}
+    return product.get("id") if ingredient.get("exact") else None
+
+
+def put_exact_products(
+    plan: dict[str, Any], day: dict[str, Any], recipe: dict[str, Any], factor: float
+) -> list[dict[str, Any]]:
+    """After a dish was changed by hand: the products its recipe always takes are on
+    the list instead of the AI's lines for them. Returns the lines to price."""
+    changed: list[dict[str, Any]] = []
+    for ingredient in recipe["ingredients"]:
+        exact = exact_product(ingredient)
+        if exact is None or ingredient.get("basic"):
+            continue
+        line = recipe_line(ingredient, factor)
+        if line is None:
+            continue
+        others = [
+            existing
+            for existing in plan["shopping"]
+            if existing["name"] in (day.get("uses") or [])
+            and existing.get("product_id") != exact
+            and not (existing.get("must_have") or existing.get("added"))
+            and _names_match(existing, ingredient)
+        ]
+        mine = {id(o) for o in own_shopping(plan, day)} & {
+            id(o) for o in others if not o.get("sent")
+        }
+        plan["shopping"] = [o for o in plan["shopping"] if id(o) not in mine]
+        same = next(
+            (
+                o
+                for o in plan["shopping"]
+                if o.get("product_id") == exact
+                and o.get("unit") == line["unit"]
+                and not (o.get("must_have") or o.get("sent"))
+            ),
+            None,
+        )
+        if same is not None:
+            if same["name"] not in (day.get("uses") or []):
+                same["amount"] = (same.get("amount") or 0) + line["amount"]
+            line = same
+        else:
+            plan["shopping"].append(line)
+        changed.append(line)
+        names = {o["name"] for o in others}
+        uses = [name for name in day.get("uses") or [] if name not in names]
+        day["uses"] = [*uses, *([] if line["name"] in uses else [line["name"]])]
+    return changed
+
+
 def _names_match(line: dict[str, Any], ingredient: dict[str, Any]) -> bool:
     """Is a shopping line this ingredient: every word of the ingredient in its name.
 
@@ -1896,7 +1952,8 @@ class MealPlanner(ProductMatcher):
         recipe (not the basic items) is on the list, and the AI's own idea of the
         dish's items leaves it, in amounts for this household, with the REMA
         product the recipe names when it does. An item two recipes share is
-        bought for both.
+        bought for both. The AI's line for an item is used (it may have the week's
+        offer), but the recipe says which one it is.
         """
         settings = {**self.store.settings, "portion_percent": plan.get("portion_percent", 100)}
         pantry = pantry_words(settings["pantry"])
@@ -1904,6 +1961,25 @@ class MealPlanner(ProductMatcher):
         new_lines: list[dict[str, Any]] = []
         own_all: set[int] = set()  # the AI's lines of the recipe days
         kept_all: set[int] = set()  # ... that a recipe uses after all
+        # The AI's lines that only dishes with such a recipe use.
+        built = [
+            day
+            for day in plan["days"]
+            if is_cooked(day)
+            and (found := find_recipe(self.store, day.get("recipe_id")))
+            and found["ingredients"]
+        ]
+        others = [day for day in plan["days"] if is_cooked(day) and day not in built]
+        shared = {str(name).lower() for day in others for name in day.get("uses") or []}
+        theirs = {str(name).lower() for day in built for name in day.get("uses") or []} - shared
+        free = {
+            id(line)
+            for line in plan["shopping"]
+            if line["name"].lower() in theirs
+            and not (line.get("must_have") or line.get("added") or line.get("product_id"))
+            and all(day.get("uses") for day in others)
+        }
+        own_all |= free
         for day in plan["days"]:
             recipe = find_recipe(self.store, day.get("recipe_id")) if is_cooked(day) else None
             if recipe is None or not recipe["ingredients"]:
@@ -1919,12 +1995,17 @@ class MealPlanner(ProductMatcher):
                     _uses_item(item, ingredient["name"]) for item in pantry
                 ):
                     continue
-                # The dish's own line first, then any line on the list.
+                # The dish's own line first, then any line on the list. "Always exactly
+                # this one" is only a line with that product.
+                exact = exact_product(ingredient)
                 line = next(
                     (
                         existing
                         for existing in [*own, *plan["shopping"]]
-                        if not existing.get("must_have") and _names_match(existing, ingredient)
+                        if not existing.get("must_have")
+                        and (exact is None or existing.get("product_id") == exact)
+                        and _names_match(existing, ingredient)
+                        and not named_apart(existing["name"], ingredient["name"])
                     ),
                     None,
                 )
@@ -1936,6 +2017,15 @@ class MealPlanner(ProductMatcher):
                         apply_offer_swap(line, ingredient, *swaps, offers)
                     plan["shopping"].append(line)
                     new_lines.append(line)
+                elif id(line) in free:
+                    name = ingredient_name(ingredient["name"])
+                    if line["name"] not in uses and self._says_more(name, line["name"]):
+                        used = {
+                            u.lower() for d in built if d is not day for u in d.get("uses") or []
+                        }
+                        if line["name"].lower() not in used:
+                            line["name"] = name[:1].upper() + name[1:]
+                            new_lines.append(line)
                 elif line.get("recipe") and line["name"] not in uses:
                     # Another recipe day made this line: this day needs its share too.
                     more = recipe_line(ingredient, factor)
@@ -1963,6 +2053,13 @@ class MealPlanner(ProductMatcher):
         if new_lines:
             await self._async_price_lines(new_lines, offers, at, late)
         plan["total"] = plan_total(plan["shopping"])
+
+    @staticmethod
+    def _says_more(name: str, than: str) -> bool:
+        """Does a recipe's name for an item say more about which one it is
+        ("Fettuccine spinat pasta", not "Spinatpasta")?"""
+        more, less = (set(distinguishing_words(n, spec_for(n))) for n in (name, than))
+        return less < more and " eller " not in name.lower()
 
     async def _async_swap_context(
         self, plan: dict[str, Any], offers: list[Offer], at: datetime | None

@@ -561,6 +561,39 @@ def choice_key(line: dict[str, Any], spec: Spec | None = None) -> str:
     return " ".join([key, *extra]) if key else ""
 
 
+# Ordinary dried pasta: any of it does for a dish that just says "pasta".
+_PLAIN_PASTA = frozenset(
+    {"skruer", "penne", "rigate", "fusilli", "farfalle", "skaller", "makaroni", "suppe", "suppen"}
+)
+
+
+def _which(name: str, spec: Spec) -> set[str]:
+    words = set(distinguishing_words(name, spec))
+    if spec.key == "pasta":
+        # "Spinatpasta" is the spinach one too.
+        words |= {
+            w.removesuffix("pasta") for w in _tokens(name) if w.endswith("pasta") and w != "pasta"
+        }
+        words -= _PLAIN_PASTA
+    return words
+
+
+def named_apart(one: str, other: str) -> bool:
+    """Do two names of the same thing say it is two different ones, bought separately?
+
+    The spinach fettuccine for the salmon is not the pasta for the chili, and red
+    pesto is not green. Otherwise a name that says less is the same thing ("Pesto"
+    and "Grøn pesto", "Laks" and "Laksefilet").
+    """
+    first, second = spec_for(one), spec_for(other)
+    if first.key != second.key:
+        return False
+    a, b = _which(one, first), _which(other, second)
+    if a & b or a == b:
+        return False
+    return first.key == "pasta" or bool(a and b)
+
+
 def apply_spec(line: dict[str, Any], spec: Spec | None = None) -> bool:
     """Read what a line is and write it on the line: its key (to merge lines and
     remember choices), the search term the shop knows, and parts of a package
@@ -598,7 +631,7 @@ def merge_lines(
     lower-cased, to the cleaned names the lines got). Basic items the family
     keeps and lines bought as a particular product stay as they are.
     """
-    first: dict[str, dict[str, Any]] = {}
+    first: dict[str, list[dict[str, Any]]] = {}
     renamed: dict[str, str] = dict(original or {})
     merged: list[dict[str, Any]] = []
     for line in shopping:
@@ -606,9 +639,10 @@ def merge_lines(
         if not key or line.get("must_have") or line.get("product_id") or line.get("stock_cubes"):
             merged.append(line)
             continue
-        kept = first.get(key)
+        same = first.setdefault(key, [])
+        kept = next((k for k in same if not named_apart(k["name"], line["name"])), None)
         if kept is None:
-            first[key] = line
+            same.append(line)
             merged.append(line)
             continue
         add_amounts(kept, line, line_spec(kept).piece_g)

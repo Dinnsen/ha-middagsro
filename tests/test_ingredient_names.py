@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.middagsro import matching, mealplan as mp
+from custom_components.middagsro.ingredients import spec_for
+from custom_components.middagsro.matching import choice_key, merge_lines, named_apart
+from custom_components.middagsro.planedit import resolve_uses
 from custom_components.middagsro.storage import clean_settings
 from custom_components.middagsro.words import (
     canned_tomato_product,
@@ -396,3 +400,174 @@ async def test_instant_noodles_are_not_noodles(init_integration: MockConfigEntry
     line = {"name": "Nudler", "search": "nudler", "amount": 320, "unit": "g"}
     found, _penalty = planner._candidates(line, [cup, plain], "nudler")
     assert [p.id for p in found] == [2]  # the instant meal is never the noodles
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "apart"),
+    [
+        ("Pasta", "Fettuccine spinat pasta", True),
+        ("Penne", "Fettuccine spinat pasta", True),
+        ("Pasta", "Pastaskruer", False),
+        ("Pasta", "Penne", False),
+        ("Spinatpasta", "Fettuccine spinat pasta", False),
+        ("Pasta", "Spinatpasta", True),
+        ("Rød pesto", "Grøn pesto", True),
+        ("Pesto", "Grøn pesto", False),
+        ("Laks", "Laksefilet", False),
+        ("Kartofler", "Danske brune kartofler", False),
+        ("Hakkede tomater", "Hakkede tomater på dåse", False),
+        ("Pasta", "Tomatpasta", False),  # not the same thing at all
+    ],
+)
+def test_named_apart(one: str, other: str, apart: bool) -> None:
+    assert named_apart(one, other) is apart
+    assert named_apart(other, one) is apart
+
+
+@pytest.mark.parametrize("text", ["tomatpasta", "TOMAT PASTA", "tomatpuré"])
+def test_tomato_paste_is_not_pasta(text: str) -> None:
+    assert spec_for(text).key == "tomatpuré"
+
+
+async def test_recipe_says_which_pasta(init_integration: MockConfigEntry) -> None:
+    """The AI wrote "Pasta" for the salmon and the chili; the family's recipes say
+    spinach fettuccine, and tomato paste (a family's own plan)."""
+    planner = init_integration.runtime_data.planner
+    recipes = {
+        "laks": ["laksefilet", "Fettuccine spinat pasta", "grøn pesto"],
+        "chili": ["hakket oksekød", "tomatpasta"],
+    }
+
+    def plan_with(third: dict[str, Any] | None = None) -> dict[str, Any]:
+        plan = make_plan()
+        day = {**plan["days"][0], "type": "normal", "uses_leftovers_from": None}
+        plan["days"] = [
+            {**day, "date": "2026-12-20", "recipe_id": "laks", "uses": ["Laks", "Pasta", "Pesto"]},
+            {
+                **day,
+                "date": "2026-12-26",
+                "recipe_id": "chili",
+                "uses": ["Hakket oksekød", "Pasta"],
+            },
+            *([{**day, "recipe_id": None, **third}] if third else []),
+        ]
+        plan["shopping"] = [
+            planner._clean_line({"name": n, "amount": 2, "unit": "pk", "search": n, "offer": o})
+            for n, o in (("Laks", "o5"), ("Pasta", None), ("Pesto", None), ("Hakket oksekød", None))
+        ]
+        return plan
+
+    def find(_store: Any, recipe_id: str | None) -> dict[str, Any] | None:
+        names = recipes.get(recipe_id or "")
+        return names and {
+            "servings": 4,
+            "ingredients": [{"name": n, "amount": "1 pk"} for n in names],
+        }
+
+    price = AsyncMock()
+    with (
+        patch("custom_components.middagsro.mealplan.find_recipe", side_effect=find),
+        patch.object(planner, "_async_price_lines", price),
+    ):
+        plan = plan_with()
+        await planner._async_align_recipes(plan, [], None, None)
+        shared = plan_with({"dish": "Pasta med ost", "uses": ["Pasta", "Pesto"]})
+        await planner._async_align_recipes(shared, [], None, None)
+    assert [line["name"] for line in plan["shopping"]] == [
+        "Laks",
+        "Grøn pesto",
+        "Hakket oksekød",
+        "Fettuccine spinat pasta",
+        "Tomatpasta",
+    ]
+    assert plan["shopping"][0]["offer"] == "o5"
+    assert plan["days"][0]["uses"] == ["Laks", "Fettuccine spinat pasta", "Grøn pesto"]
+    assert plan["days"][1]["uses"] == ["Hakket oksekød", "Tomatpasta"]
+    assert choice_key(plan["shopping"][3]) == "pasta fettuccine spinat"
+    assert "Grøn pesto" in [line["name"] for line in price.call_args_list[0].args[0]]
+    # Another dish uses the plain pasta and the pesto: those stay as they are.
+    names = [line["name"] for line in shared["shopping"]]
+    assert {"Pasta", "Pesto", "Fettuccine spinat pasta"} <= set(names)
+    assert shared["days"][2]["uses"] == ["Pasta", "Pesto"]
+
+
+async def test_two_kinds_of_pasta_are_two_lines(init_integration: MockConfigEntry) -> None:
+    planner = init_integration.runtime_data.planner
+    lines = [
+        planner._clean_line({"name": n, "amount": 1, "unit": "pk", "search": "pasta"})
+        for n in ("Fettuccine spinat pasta", "Pasta", "Pastaskruer", "Spinatpasta")
+    ]
+    merged = merge_lines(lines, [])
+    assert [(line["name"], line["amount"]) for line in merged] == [
+        ("Fettuccine spinat pasta", 2),
+        ("Pasta", 2),
+    ]
+    plan = {"shopping": merged[1:]}
+    assert resolve_uses(plan, {"uses": ["Fettuccine spinat pasta", "Pastaskruer"]}) == (
+        ["Pasta"],
+        ["Fettuccine spinat pasta"],
+    )
+
+
+async def test_always_exactly_this_product(init_integration: MockConfigEntry) -> None:
+    """A product the family marked "Altid præcis denne" on a recipe is the one on the
+    list, also when the AI has a line of its own for the item; two dishes share it."""
+    planner = init_integration.runtime_data.planner
+    spinach = {"id": 412322, "name": "FETTUCCINE SPINAT", "underline": "250 GR."}
+    recipe = {
+        "servings": 4,
+        "ingredients": [
+            {"name": "Fettuccine", "amount": "1 pk", "product": spinach, "exact": True},
+            {"name": "broccoli", "amount": "1 stk", "product": {"id": 7, "name": "BROCCOLI"}},
+        ],
+    }
+    plan = make_plan()
+    day = {**plan["days"][0], "type": "normal", "uses_leftovers_from": None, "recipe_id": "laks"}
+    plan["days"] = [
+        {**day, "date": f"2026-12-2{i}", "uses": ["Fettuccine", "Broccoli"]} for i in range(2)
+    ]
+    plan["shopping"] = [
+        planner._clean_line({"name": n, "amount": 3, "unit": "pk", "search": n, "offer": "o1"})
+        for n in ("Fettuccine", "Broccoli")
+    ]
+    with (
+        patch("custom_components.middagsro.mealplan.find_recipe", return_value=recipe),
+        patch("custom_components.middagsro.mealplan.recipe_factor", return_value=1.0),
+        patch.object(planner, "_async_price_lines", AsyncMock()),
+    ):
+        await planner._async_align_recipes(plan, [], None, None)
+    lines = [(i["name"], i.get("product_id"), i["amount"]) for i in plan["shopping"]]
+    assert lines == [("Broccoli", None, 3), ("Fettuccine", 412322, 2)]
+    assert [d["uses"] for d in plan["days"]] == [["Fettuccine", "Broccoli"]] * 2
+
+
+def test_exact_product_after_a_change_by_hand() -> None:
+    """A dish put on a day by hand gets its recipe's product too; another dish's line
+    and what is sent already are left alone."""
+    recipe = {
+        "ingredients": [
+            {"name": "Fettuccine", "amount": "1 pk", "product": {"id": 5}, "exact": True},
+            {"name": "Salt", "amount": "", "product": {"id": 6}, "exact": True, "basic": True},
+            {"name": "broccoli", "amount": "1 stk", "product": {"id": 7}},
+        ]
+    }
+
+    def row(name: str, **more: Any) -> dict[str, Any]:
+        return {"name": name, "amount": 1, "unit": "pk", "search": name, "key": "x", **more}
+
+    def day(*uses: str) -> dict[str, Any]:
+        return {"dish": "Laks", "type": "normal", "uses": list(uses)}
+
+    mine = day("Pasta", "Broccoli")
+    plan = {"days": [mine], "shopping": [row("Pasta", key="pasta"), row("Broccoli")]}
+    changed = mp.put_exact_products(plan, mine, recipe, 1.0)
+    assert [line["product_id"] for line in changed] == [5]
+    assert [line["name"] for line in plan["shopping"]] == ["Broccoli", "Fettuccine"]
+    assert mine["uses"] == ["Broccoli", "Fettuccine"]
+    # The same dish again: more of the same product, and the other dish's pasta stays.
+    other, again = day("Pasta"), day("Pasta")
+    plan["days"] += [other, again]
+    plan["shopping"].append(row("Pasta", key="pasta"))
+    assert mp.put_exact_products(plan, again, recipe, 1.0)[0]["amount"] == 2
+    assert [line["name"] for line in plan["shopping"]] == ["Broccoli", "Fettuccine", "Pasta"]
+    assert (other["uses"], again["uses"]) == (["Pasta"], ["Fettuccine"])
