@@ -27,6 +27,7 @@ from homeassistant.util import dt as dt_util
 from .api import Offer, Product, RemaError, parse_time
 from .bilka import BILKA_ID
 from .const import DOMAIN
+from .gate import same
 from .nemlig import NEMLIG_ID
 
 if TYPE_CHECKING:
@@ -253,9 +254,9 @@ def offer_pieces(offer: Offer) -> int:
 
 
 def _same_kind(product: dict[str, Any], offer: Offer) -> bool:
-    """Every word of REMA's name is in the offer (also inside a compound word, "mælk" in
-    "letmælk"), nothing in it makes it another product, and fat % and organic are the same."""
-    from .matching import _percents, name_fit  # noqa: PLC0415
+    """Is another shop's offer the same thing as a product here? The gate says so (gate.py);
+    here only whether they can be compared: the maker of something its name says little of,
+    frozen with frozen, organic with organic."""
     from .words import _FROZEN_WORDS, _NEUTRAL_WORDS, _tokens  # noqa: PLC0415
 
     name = str(product.get("name") or "")
@@ -272,15 +273,11 @@ def _same_kind(product: dict[str, Any], offer: Offer) -> bool:
         in_offer = _text_words(f"{offer.heading}\n{offer.description or ''}")
         if not any(_word_in(w, in_offer) for w in specific):
             return False
-    # The heading says what it is; the description only sizes, percentages and such.
-    matched, penalty = name_fit(words, offer.heading)
-    if matched < len(words) or penalty >= 5:
+    # The heading says what it is; of the description only its percentages: "Perfekt til salat".
+    said = re.findall(r"\d+(?:[.,]\d+)?(?:\s*-\s*\d+(?:[.,]\d+)?)?\s*%", offer.description or "")
+    if not same(product, offer.heading, " ".join(said)):
         return False
-    text = f"{offer.heading}\n{offer.description or ''}"
-    theirs, ours = _percents(text), _percents(name)
-    if theirs and ours and not theirs & ours:
-        return False
-    text_words = set(_text_words(text))
+    text_words = set(_text_words(f"{offer.heading}\n{offer.description or ''}"))
     frozen_offer = bool(text_words & _FROZEN_WORDS)
     frozen_product = bool(set(_tokens(name)) & _FROZEN_WORDS) or (
         str(product.get("department") or "").lower() == "frost"
@@ -719,14 +716,14 @@ async def async_move_line(
     offer_id: str | None = None,
 ) -> dict[str, Any]:
     """Buy an item in another shop (its price there), or back at REMA."""
-    from .planedit import update_total  # noqa: PLC0415
+    from .needs import async_sync  # noqa: PLC0415
 
     plan = planner.store.get_plan(plan_id)
     if plan is None:
         raise _invalid("plan_not_found")
     line = _line(plan, line_id)
     await async_put_in_shop(planner, line, dealer_id, price, heading, offer_id)
-    update_total(plan)
+    await async_sync(planner, plan)
     await planner.store.async_save()
     planner._notify()
     return plan
@@ -774,7 +771,7 @@ async def async_put_in_shop(
         await planner._async_match(line)
         line["packages"] = packages
         price = (line.get("product") or {}).get("price")
-        line.update(cost=round(price * packages, 2) if price else None, confidence="high")
+        line["cost"] = round(price * packages, 2) if price else None
     else:
         for key in _AT_CHAIN:
             line.pop(key, None)
@@ -845,7 +842,7 @@ async def async_chain_line(
     delete: bool = False,
 ) -> dict[str, Any]:
     """Tick off, change how many or delete an item on a shop's list."""
-    from .planedit import update_total  # noqa: PLC0415
+    from .needs import async_sync, take_off  # noqa: PLC0415
 
     plan = planner.store.get_plan(plan_id)
     if plan is None:
@@ -854,34 +851,35 @@ async def async_chain_line(
     if not line.get("buy_at"):
         raise _invalid("line_not_found")
     if delete:
+        take_off(plan, line)
         plan["shopping"].remove(line)
     else:
         if bought is not None:
             line["bought"] = bool(bought)
         if packages is not None:
-            line["packages"] = max(1, min(99, int(packages)))
+            line["packages"] = line["packages_set"] = max(1, min(99, int(packages)))
+            line.pop("covers", None)  # the family's number, for the dinners as they are now
             unit = line.get("chain_price")
             if unit is None and line.get("product"):
                 unit = line["product"].get("price")
             line["cost"] = round((unit or 0) * line["packages"], 2)
-    update_total(plan)
+    await async_sync(planner, plan)
     await planner.store.async_save()
     planner._notify()
     return plan
 
 
 async def async_clear_chain(planner: MealPlanner, plan_id: str, dealer_id: str) -> dict[str, Any]:
-    """Empty the basket: the shop's ticked-off items are bought and leave the plan."""
+    """Empty the basket: the shop's ticked-off items are bought and leave the list. The
+    plan still knows them, so they are not bought again."""
     from .planedit import update_total  # noqa: PLC0415
 
     plan = planner.store.get_plan(plan_id)
     if plan is None:
         raise _invalid("plan_not_found")
-    plan["shopping"] = [
-        line
-        for line in plan["shopping"]
-        if not (line.get("buy_at") == dealer_id and line.get("bought"))
-    ]
+    for line in plan["shopping"]:
+        if line.get("buy_at") == dealer_id and line.get("bought"):
+            line["done"] = True
     update_total(plan)
     await planner.store.async_save()
     planner._notify()

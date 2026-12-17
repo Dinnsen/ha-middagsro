@@ -242,6 +242,9 @@
     "recipe_failed": {
       "message": "Opskriften kunne ikke skrives: {error}"
     },
+    "undo_gone": {
+      "message": "Planen er ændret siden, så det kan ikke fortrydes her."
+    },
     "day_not_skipped": {
       "message": "Dagen er ikke sprunget over."
     },
@@ -377,11 +380,23 @@
     "review_needed": {
       "message": "{count} skal tjekkes, før listen sendes – se den gule boks øverst på indkøbslisten."
     },
+    "ai_timeout": {
+      "message": "AI'en svarede ikke inden for {minutes} minutter"
+    },
+    "no_dinners": {
+      "message": "Der kunne ikke laves en madplan: {reason}. Vælg madsider under Indstillinger, eller gem nogle opskrifter"
+    },
+    "store_lost": {
+      "message": "Middagsros gemte indstillinger, også allergier, kan ikke læses, så den er stoppet. Gendan en sikkerhedskopi af Home Assistant. Vil I hellere starte forfra, så slet Middagsro under Enheder og tjenester, og tilføj den igen."
+    },
     "ai_no_dinners": {
       "message": "AI'en svarede uden retter til {count} af dagene. Jeres madplan er ikke ændret. Prøv igen om lidt."
     },
+    "unsafe_changed": {
+      "message": "Varen er en anden, end da I så den: {item} ({why}). Se på den igen, før I siger ja."
+    },
     "unsafe_items": {
-      "message": "Ikke sendt: {items}. Det passer ikke til det, I har skrevet under allergier og fravalg. Skift varen, eller tryk Behold på den, hvis den er i orden."
+      "message": "Ikke sendt: {items}. Det passer ikke til jeres allergier eller fravalg. Skift varen, eller sig ja til den under Indkøb."
     },
     "product_required": {
       "message": "Vælg en vare først."

@@ -142,21 +142,13 @@ async def test_written_day(
     assert "Persille" not in _names(plan)
     with pytest.raises(ServiceValidationError):
         await pe.async_set_day_text(planner, "p", "2026-10-20", "   ")
-    # A new dish for it is chosen like for an empty day.
-    swap = pe.build_swap_prompt(
-        settings=init_integration.runtime_data.store.settings,
-        plan=plan,
-        day=tuesday,
-        offer_lines=[],
-    )
-    assert "mangler aftensmad" in swap
 
 
 async def test_unlisting(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock
 ) -> None:
-    """Only lines that were sent; nothing in BilkaToGo's basket; REMA not answering
-    leaves the plan changed all the same."""
+    """Only lines that were sent, also from a webshop's basket; REMA not answering leaves
+    the plan changed all the same."""
     planner = init_integration.runtime_data.planner
     take = AsyncMock(return_value=1)
     planner._take_items = take
@@ -167,7 +159,7 @@ async def test_unlisting(
     line = {"name": "Salt", "amount": 1, "unit": "pk", "packages": 1, "sent": SENT}
     assert await planner.async_unlist([line]) == 1
     take.assert_awaited_once_with([{"name": "Salt", "amount": 1}])
-    assert "sent" not in line
+    assert "sent" not in line and line["resent"] == 1  # sent again, it is a new transfer
     take.side_effect = RemaError("nede")
     assert await planner.async_unlist([{**line, "sent": SENT}]) == 0
     planner._take_items = None
@@ -176,8 +168,9 @@ async def test_unlisting(
     shop = planner.client
     planner.client = MagicMock(cart=object())
     take.reset_mock()
-    assert await planner.async_unlist([{**line, "sent": SENT}]) == 0
-    assert not take.called
+    take.side_effect = None
+    assert await planner.async_unlist([{**line, "sent": SENT}]) == 1
+    assert take.called
     planner.client = shop
 
 

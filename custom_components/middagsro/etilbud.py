@@ -725,6 +725,8 @@ class EtilbudList:
 
         if count != _count(line):
             line["packages"] = max(1, min(MAX_COUNT, count))
+            line["packages_set"] = line["packages"]  # the family's own number, set there
+            line.pop("covers", None)
             price = line.get("chain_price")
             if price is None:
                 price = (line.get("product") or {}).get("price")
@@ -859,6 +861,46 @@ class EtilbudList:
         if wanted:
             async with self._lock:
                 await self._async_guard(take())
+
+    async def async_off(self, line: dict[str, Any]) -> str:
+        """Take a line's item off the list: "off", or "bought" (it stays, ticked), or "stuck"
+        when the list can't be reached."""
+        ref, state = line["etilbud"], "off"
+
+        async def off() -> None:
+            nonlocal state
+            item = (await self._async_read()).get(ref["id"])
+            if item is not None and item["ticked"]:
+                state = "bought"
+            elif item is not None:
+                await self._async_take([item])
+
+        if not self.ready:
+            return "stuck"
+        try:
+            async with self._lock:
+                await self._async_guard(off())
+        except EtilbudError as err:
+            _LOGGER.warning("Could not take %s off the list: %s", line.get("name"), err)
+            return "stuck"
+        if state == "off":
+            for key in ("etilbud", "sent"):
+                line.pop(key, None)
+        return state
+
+    async def async_again(
+        self, planner: MealPlanner, plan: dict[str, Any], line: dict[str, Any]
+    ) -> None:
+        """Put a line that was on the list on it again, as it is now. If that fails it is in
+        the basket, to be sent."""
+        last = plan.get("last_sent")
+        try:
+            async with self._lock:
+                await self._async_guard(self._async_send(planner, plan, [line["id"]]))
+        except HomeAssistantError as err:
+            _LOGGER.warning("Could not put %s on the list again: %s", line["name"], err)
+        if last is not None:
+            plan["last_sent"] = last
 
     async def async_bring(
         self,

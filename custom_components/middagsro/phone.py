@@ -19,8 +19,11 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-KINDS = ("watch", "budget")
-LOOK = {"watch": ("mdi:tag-heart", "#E4568C"), "budget": ("mdi:wallet-outline", "#0FA3A3")}
+LOOK = {
+    "watch": ("mdi:tag-heart", "#E4568C"),
+    "budget": ("mdi:wallet-outline", "#0FA3A3"),
+    "plan": ("mdi:cart-off", "#2F80ED"),  # an automatic send that failed: always told
+}
 QUIET_DEFAULT = {"on": False, "from": "22:00", "to": "07:00", "after": "digest"}
 DIGEST_MAX = 12
 

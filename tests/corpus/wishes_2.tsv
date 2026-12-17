@@ -1,0 +1,61 @@
+# Sixty more, used while the reader was written. The notation is in wishes_1.tsv.
+ingen rester i denne uge | norest
+mandag skal være kødfri | dish:kødfri@man
+Vi er 5 til middag torsdag | people@tor=5
+søndag kommer svigerforældrene, så vi bliver 6 | people@søn=6
+to ekstra på fredag | guests@fre=2
+Oskar har 2 venner med fredag | guests@fre=2 remark@fre
+Oskar er ikke hjemme fredag | remark@fre
+børnene spiser hos mormor onsdag | remark@ons
+jeg er alene torsdag | people@tor=1
+vi får gæster lørdag | remark@lør
+onsdag og torsdag er vi ikke hjemme | away@ons away@tor
+Ingen aftensmad fredag, vi skal til fest | away@fre remark@fre
+vi bestiller pizza fredag | away@fre
+fredag henter vi sushi | away@fre
+spring tirsdag over | away@tir
+brug spinaten og champignonerne inden tirsdag | use:spinat<man use:champignoner<man
+der ligger en pakke bacon i køleskabet | use:bacon=1
+cremefraichen udløber tirsdag | use:cremefraiche<tir
+vi har en halv hokkaido, der skal bruges | use:hokkaido
+1 kg kartofler skal væk | use:kartofler=1
+brug laksen i fryseren tirsdag | use:laks@tir
+hverken fisk eller skaldyr | not:fisk not:skaldyr
+vi er trætte af pasta | not:pasta
+helst ikke kylling mandag | not:kylling@man
+ikke laks tirsdag, men gerne torsdag | not:laks@tir dish:laks@tor
+uden champignon | not:champignon
+ingen ris onsdag og torsdag | not:ris@ons not:ris@tor
+gerne fisk inden onsdag | dish:fisk<tir
+fisk efter onsdag | dish:fisk>tor
+noget med laks, noget med kylling og noget vegetarisk | dish:laks dish:kylling dish:vegetarisk
+boller i karry onsdag | dish:boller+karry@ons
+chili con carne fredag | dish:chili+con+carne@fre
+laks og spinat mandag | dish:laks+spinat@man
+frikadeller med kartofler, rødkål og brun sovs søndag | dish:frikadeller+kartofler+rødkål+sovs@søn
+fisk eller kylling onsdag | dish:fisk/kylling@ons
+pizza, tacos og burger | dish:pizza dish:tacos dish:burger
+noget nemt mandag | quick@man
+Noget nemt og hurtigt | quick
+Hurtig pasta onsdag | quick@ons dish:pasta@ons
+onsdag har vi travlt | quick@ons
+vi har ikke så meget tid torsdag | quick@tor
+max 25 min mandag | quick@man=25
+flæskesteg søndag, der har vi god tid | dish:flæskesteg@søn slow
+billige retter i denne uge | cheap
+ikke for dyrt | cheap
+en ny ret fredag | new@fre
+mindre kød i denne uge | remark
+ikke så meget pasta | remark
+vi vil gerne have bibimbap fredag | dish:bibimbap@fre
+tirsag fisk | dish:fisk@tir
+onsdg kyling | dish:kylling@ons
+tors: suppe | dish:suppe@tor
+pizza i weekenden | dish:pizza@lør dish:pizza@søn
+hverdagene skal være hurtige | quick@man quick@tir quick@ons quick@tor quick@fre
+mandag til onsdag er vi 2 | people@man=2 people@tir=2 people@ons=2
+pizza 23/10 | dish:pizza@fre
+🍕 fredag | dish:pizza@fre
+Villads har fødselsdag onsdag og ønsker sig lasagne | remark@ons dish:lasagne@ons
+resterne fra lørdag spises søndag | rest@søn
+Hej, kan vi få noget med rejer fredag? Og husk ingen nødder. Tak! | dish:rejer@fre not:nødder

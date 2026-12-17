@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import RemaError, parse_time
 from .const import DOMAIN
+from .recipe_lines import about_minutes
 from .recipes import clean_recipe
 
 if TYPE_CHECKING:
@@ -140,12 +141,14 @@ def summary(entity: dict[str, Any], now: datetime) -> dict[str, Any] | None:
         on_offer += offer
         cost += price or 0
     tags = _tags(entity)
+    recipe = to_recipe(entity)
     return {
         "slug": str(slug),
         "title": title[:300],
         "image": image_url(fields.get("image"), 480),
         "servings": int((form.get("servings") or {}).get("amount") or 0) or None,
-        "total_minutes": int(form.get("totalTime") or 0) or None,
+        "total_minutes": recipe["total_minutes"] or None,
+        "time_about": bool(recipe.get("time_about")),
         "tags": [str((t.get("fields") or {}).get("title") or "") for t in tags][:6],
         "vegetarian": any(t.get("id") == VEGETARIAN_TAG for t in tags),
         "ingredients": len(items),
@@ -186,6 +189,9 @@ def to_recipe(entity: dict[str, Any]) -> dict[str, Any]:
         for key in ("preparationTextBefore", "preparationTextAfter")
     ]
     tip = " ".join(t for t in tips if t and not t.lower().startswith(_STALE_INTRO))
+    # REMA says nothing about time: about how long is read from the steps.
+    total = int(form.get("totalTime") or 0)
+    about = 0 if total else about_minutes([s for s in steps if s], len(ingredients))
     recipe = clean_recipe(
         {
             "name": str(fields.get("title") or "").strip(),
@@ -193,7 +199,8 @@ def to_recipe(entity: dict[str, Any]) -> dict[str, Any]:
             if any(t.get("id") == VEGETARIAN_TAG for t in _tags(entity))
             else "normal",
             "servings": (form.get("servings") or {}).get("amount") or 4,
-            "total_minutes": form.get("totalTime") or 0,
+            "total_minutes": total or about,
+            "time_about": bool(about),
             "ingredients": ingredients,
             "steps": [s for s in steps if s],
             "tip": tip,

@@ -258,10 +258,10 @@ async def test_like_is_compared_with_like() -> None:
     ]
     assert found["Madlavningsfløde"][2] == 27.9
     assert found["Piskefløde eller mælk"][2] == 12.95
-    assert found["Fettuccine spinat pasta"][0] == "Fettuccine m. æg"
+    assert found["Fettuccine spinat pasta"][0] == "Fettuccine øko. (frisk)"
     assert found["Lasagneplader"] == ("Lasagneplader", 1, 9.95)  # dry, as here
-    # No tortelloni for the fettuccine, but not the spinach one either: to be looked at.
-    assert [i["name"] for i in shop["items"] if i["unsure"]] == ["Fettuccine spinat pasta"]
+    # No tortelloni for the fettuccine, but the one its small print says is with spinach.
+    assert [i["name"] for i in shop["items"] if i["unsure"]] == []
     assert shop["missing"] == [] and shop["missing_cost"] == 0 and not shop["error"]
 
     found = {item["name"]: item["product"]["name"] for item in other["items"]}

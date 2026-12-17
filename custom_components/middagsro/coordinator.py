@@ -154,8 +154,15 @@ class RemaShoppingListCoordinator(DataUpdateCoordinator[ShoppingList]):
             shopping_list = await self.client.async_get_primary_list()
             # BilkaToGo: written one by one, confirmed together with one read of the cart.
             pending: list[dict[str, Any]] = []
+            put: set[Any] = set()
             try:
                 for item in items:
+                    key = item.get("product_id") or str(item.get("name")).strip().casefold()
+                    if key in put and not cart:
+                        # The same once more (what was sent first, and the rest of it): read
+                        # again, so it is added to that item and not a second one.
+                        shopping_list = await self.client.async_get_primary_list()
+                    put.add(key)
                     if isinstance(self.client, BilkaStoreClient) and item.get("transfer_id"):
                         await self.client.async_add_once(
                             shopping_list,
@@ -195,7 +202,8 @@ class RemaShoppingListCoordinator(DataUpdateCoordinator[ShoppingList]):
     async def async_take_items(self, items: list[dict[str, Any]]) -> int:
         """Take items ({product_id|name, amount}) off the primary list again: the
         amount is lowered, and a line that gets to nothing is removed. A line that
-        is bought already is left as it is. Returns how many lines were changed."""
+        is bought already is left as it is. Returns how many lines were changed; each
+        item is told its ``state``: "off", "bought" or "gone" (it wasn't there)."""
         changed = 0
         async with self._change:
             shopping_list = await self.client.async_get_primary_list()
@@ -203,7 +211,9 @@ class RemaShoppingListCoordinator(DataUpdateCoordinator[ShoppingList]):
             for item in items:
                 found = shopping_list.find(product_id=item.get("product_id"), name=item.get("name"))
                 if found is None or found.bought or found.id in gone:
+                    item["state"] = "bought" if found and found.bought else "gone"
                     continue
+                item["state"] = "off"
                 left = found.amount - int(item.get("amount") or 1)
                 if left > 0:
                     await self.client.async_update_item(shopping_list.id, found.id, amount=left)

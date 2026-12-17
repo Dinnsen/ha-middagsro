@@ -25,6 +25,7 @@ _FAMILY = (
     "portion_percent",
     "allergies",
     "allergies_other",
+    "peanuts_ok",
     "avoid",
     "avoid_other",
     "wishes",

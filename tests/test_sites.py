@@ -2,24 +2,35 @@
 
 from __future__ import annotations
 
-from datetime import date
+import asyncio
+from dataclasses import replace
+from datetime import date, timedelta
 import json
+import time
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
+from freezegun.api import FrozenDateTimeFactory
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.middagsro import mealplan as mp, planedit as pe, recipes as rc, sites
+from custom_components.middagsro import recipes as rc, sites
+from custom_components.middagsro.dish_words import (
+    is_dinner_address,
+    main_offers,
+    search_words,
+    spare_words,
+)
+from custom_components.middagsro.linking import links
 from custom_components.middagsro.storage import clean_settings
 import homeassistant.components.ai_task as ai_task_component  # noqa: F401 - patched in the tests
 from homeassistant.core import HomeAssistant
 
-from .test_planedit import RECIPE
+from .conftest import OFFERS
 from .test_recipes import PAGE
 
 VALDEMARSRO = "https://www.valdemarsro.dk"
@@ -117,7 +128,7 @@ async def test_search(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) 
         text=f"<urlset><url><loc>{MADENSVERDEN}/suppe/</loc></url></urlset>",
     )
     found = await finder.async_search(["valdemarsro", "madensverden"], "suppe", limit=6)
-    assert len(found) == 5
+    assert len(found) == 6  # the page is filled, with every site on it
     assert found[0]["url"] == f"{MADENSVERDEN}/suppe/"
 
 
@@ -189,35 +200,49 @@ async def test_recipe(hass: HomeAssistant) -> None:
         other = await finder.async_recipe("https://example.com/kylling/")
     assert other is not None
     assert other["site"] == "example.com"
-    with patch.object(sites, "async_fetch_page", AsyncMock(return_value="<html></html>")):
+    # A page is read once a month; one without a recipe is remembered too.
+    finder.kept.pages.clear()
+    empty = AsyncMock(return_value="<html></html>")
+    with patch.object(sites, "async_fetch_page", empty):
         assert await finder.async_recipe(url) is None
+    assert finder.kept.page(url) is not None
 
 
 async def test_candidates(hass: HomeAssistant) -> None:
-    """A few recipes for each of the week's main items; a page that fails is left out."""
+    """Dinners for each of the week's main items in turn, a few new pages at a time; a
+    page that fails and one without a recipe are remembered, and not read again."""
     finder = sites.RecipeSites(hass)
-    hits = {
-        "kylling": [{"url": "a"}, {"url": "b"}, {"url": "c"}, {"url": "d"}],
-        "laks": [{"url": "b"}, {"url": "fejl"}],
-    }
+    names = ["laks", "laks-sashimi", "laks-i-fad", "laks-med-dild", "laks-med-ris", "kylling-i-fad",
+             "kylling-i-karry", "kylling-med-ris", "kylling-nede"]  # fmt: skip
+    finder._indexes["valdemarsro"] = sites._Index(
+        [sites._named(f"{VALDEMARSRO}/{n}/") for n in names], [], float("inf")
+    )
+    read: list[str] = []
 
-    async def search(
-        site_ids: list[str], query: str, limit: int = 40, titles: bool = True
-    ) -> list[dict[str, Any]]:
-        assert not titles
-        return hits[query]
-
-    async def recipe(url: str) -> dict[str, Any] | None:
-        if url == "fejl":
+    async def fetch(hass: HomeAssistant, url: str) -> str:
+        read.append(url.rstrip("/").rsplit("/", 1)[1])
+        if url.endswith("nede/"):
             raise aiohttp.ClientError("nede")
-        return None if url == "c" else {"name": url}
+        if url.endswith("ris/"):
+            return "<p>Ingen opskrift</p>"
+        return PAGE.replace("Kylling i karry", read[-1])
 
-    with (
-        patch.object(finder, "async_search", side_effect=search),
-        patch.object(finder, "async_recipe", side_effect=recipe),
-    ):
+    with patch.object(sites, "async_fetch_page", side_effect=fetch):
         found = await finder.async_candidates(["valdemarsro"], ["kylling", "laks"])
-    assert found == [{"name": "a"}, {"name": "b"}]
+        assert sorted(r["name"].split(" ")[0] for r in found) == [
+            "kylling-i-fad", "kylling-i-karry", "laks-i-fad", "laks-med-dild",
+        ]  # fmt: skip
+        # Never the category page or a starter, and at most six.
+        assert len(read) == 6
+        assert not {"laks", "laks-sashimi"} & set(read)
+        read.clear()
+        again = await finder.async_candidates(["valdemarsro"], ["kylling", "laks"])
+        assert len(again) == 4
+        assert read == ["kylling-med-ris"]  # what was left; nothing is read twice
+        await finder.async_candidates(["valdemarsro"], ["kylling", "laks"])
+        assert read == ["kylling-med-ris"]  # nor the page that failed today, the same day
+    found[0]["ingredients"][0]["name"] = "ændret"  # what is kept is not changed by its use
+    assert "ændret" not in str(finder.kept.pages)
 
 
 def test_settings() -> None:
@@ -229,36 +254,10 @@ def test_settings() -> None:
     assert clean_settings({})["recipe_sites_in_plan"] is False
 
 
-def test_prompt_has_the_sites_recipes() -> None:
-    """The AI is offered the sites' recipes, except when it surprises the family."""
-    web = [
-        {
-            "id": "web1",
-            "name": "Kylling i karry",
-            "site": "Valdemarsro",
-            "ingredients": [{"amount": "600 g", "name": "kyllingebryst"}],
-        }
-    ]
-    kwargs: dict[str, Any] = {
-        "settings": clean_settings({}),
-        "dates": [date(2026, 10, 25)],
-        "catalog": None,
-        "offers": [],
-        "favorites_due": [],
-        "favorites_optional": [],
-        "recent_dishes": [],
-        "web": web,
-    }
-    prompt = mp.build_prompt(**kwargs)
-    assert "OPSKRIFTER FRA FAMILIENS MADSIDER" in prompt
-    assert "web1 | Kylling i karry | Valdemarsro | 600 g kyllingebryst" in prompt
-    assert "MADSIDER" not in mp.build_prompt(**kwargs, surprise=True)
-
-
 async def test_plan_from_the_sites(
     hass: HomeAssistant, init_integration: MockConfigEntry, ai_task: str
 ) -> None:
-    """A recipe from the sites that the AI chose is saved in the collection."""
+    """A recipe from the sites that is chosen is saved in the collection, with its products."""
     planner = init_integration.runtime_data.planner
     store = planner.store
     web_recipe = rc.clean_recipe(
@@ -266,105 +265,56 @@ async def test_plan_from_the_sites(
             "name": "Kylling i karry",
             "type": "normal",
             "source": "web",
-            "ingredients": [{"amount": "600 g", "name": "kyllingebryst"}],
+            "ingredients": [
+                {"amount": "600 g", "name": "kyllingebryst"},
+                {"amount": "2 spsk", "name": "olie"},
+                {"amount": "1 tsk", "name": "salt"},
+            ],
             "steps": [{"text": "Steg kyllingen.", "minutes": 10}],
         }
     ) | {"id": None, "site": "Valdemarsro", "url": f"{VALDEMARSRO}/kylling-i-karry/"}
-    answer = {
-        "days": [
-            {"date": "2026-10-25", "dish": "Kylling i karry", "recipe_id": "web1"},
-            {"date": "2026-10-26", "dish": "Kylling i karry igen", "recipe_id": "web1"},
-        ],
-        "shopping": [],
-    }
     prompts: list[str] = []
 
     async def fake(hass: HomeAssistant, **kwargs: Any) -> SimpleNamespace:
-        if kwargs["task_name"] == "REMA 1000 madplan":
-            prompts.append(kwargs["instructions"])
-            return SimpleNamespace(data=json.loads(json.dumps(answer)))
-        return SimpleNamespace(data=RECIPE)
+        prompt = kwargs["instructions"]
+        prompts.append(prompt)
+        number = next(
+            line.split(" | ")[0] for line in prompt.splitlines() if " | Kylling i karry |" in line
+        )
+        return SimpleNamespace(data={"days": [{"date": "2026-10-25", "id": number}]})
 
     await store.async_set_settings(
-        {"days": 2, "recipe_sites": ["valdemarsro"], "recipe_sites_in_plan": True}
+        {"days": 1, "recipe_sites": ["valdemarsro"], "recipe_sites_in_plan": True}
     )
     planner._get_catalogs = lambda: (None, None)
-    candidates = AsyncMock(return_value=[web_recipe])
+    candidates = AsyncMock(side_effect=lambda *_, **__: [json.loads(json.dumps(web_recipe))])
     with (
         patch("homeassistant.components.ai_task.async_generate_data", new=fake),
         patch.object(planner.sites, "async_candidates", candidates),
     ):
         plan = await planner.async_generate(date(2026, 10, 25))
-    assert "web1 | Kylling i karry | Valdemarsro" in prompts[0]
-    assert candidates.call_args.args[1] == ["aftensmad"]  # no offers known
-    first, second = plan["days"]
-    saved = rc.find_recipe(store, first["recipe_id"])
+    assert candidates.call_args.args[1]  # no offers known: everyday dishes
+    day = plan["days"][0]
+    saved = rc.find_recipe(store, day["recipe_id"])
     assert saved is not None
     assert saved["source"] == "web"
     assert saved["url"] == f"{VALDEMARSRO}/kylling-i-karry/"
     assert saved["site"] == "Valdemarsro"
-    assert second["recipe_id"] == first["recipe_id"]  # saved once
-    assert first["steps"] == [{"text": "Steg kyllingen.", "minutes": 10}]
+    assert saved["ingredients"][0]["product"]["id"] == 30002  # linked once, for next time
+    assert "new_dish" not in day and "ai_recipe" not in day
+    assert day["steps"] == [{"text": "Steg kyllingen.", "minutes": 10}]
     assert sum(r.get("source") == "web" for r in store.recipes) == 1
 
     # Next time the family's own copy (with their changes) is used, not the site's.
     saved["name"] = "Mors kylling i karry"
+    store.plans.clear()
     with (
-        patch("homeassistant.components.ai_task.async_generate_data", new=fake),
+        patch("homeassistant.components.ai_task.async_generate_data", side_effect=RuntimeError),
         patch.object(planner.sites, "async_candidates", candidates),
     ):
         plan = await planner.async_generate(date(2026, 10, 25))
     assert plan["days"][0]["recipe_id"] == saved["id"]
-    assert rc.find_recipe(store, saved["id"])["name"] == "Mors kylling i karry"  # type: ignore[index]
-
-
-async def test_site_recipes_for_the_offers(
-    hass: HomeAssistant, init_integration: MockConfigEntry
-) -> None:
-    """The week's main offers decide what is looked for; a site that fails is skipped."""
-    planner = init_integration.runtime_data.planner
-    offers = [
-        SimpleNamespace(heading="Hel kylling"),
-        SimpleNamespace(heading="Laksefilet og kylling"),
-        SimpleNamespace(heading="Bananer"),
-    ]
-    assert await planner._async_site_recipes([], offers) == []  # type: ignore[arg-type]
-    candidates = AsyncMock(return_value=[{"name": "a"}, {"name": "b"}])
-    with patch.object(planner.sites, "async_candidates", candidates):
-        found = await planner._async_site_recipes(["arla"], offers)  # type: ignore[arg-type]
-    assert found == [{"name": "a", "id": "web1"}, {"name": "b", "id": "web2"}]
-    assert candidates.call_args.args == (["arla"], ["kylling", "laks"])
-    with patch.object(planner.sites, "async_candidates", AsyncMock(side_effect=RuntimeError)):
-        assert await planner._async_site_recipes(["arla"], offers) == []  # type: ignore[arg-type]
-
-
-async def test_pick_from_the_sites(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
-    """A dish chosen from the sites is saved and put on its day."""
-    planner = init_integration.runtime_data.planner
-    plan = planner.store.plans[0]
-    recipe = rc.clean_recipe(
-        {"name": "Boller i karry", "type": "normal", "source": "web", "ingredients": []}
-    ) | {"id": None, "site": "Arla", "url": "https://www.arla.dk/opskrifter/boller-i-karry/"}
-    swapped: list[dict[str, Any]] = []
-
-    async def swap(planner: Any, plan_id: str, day: str, option: dict[str, Any]) -> dict[str, Any]:
-        swapped.append(option)
-        return plan
-
-    with (
-        patch.object(pe, "async_swap_dish", side_effect=swap),
-        patch.object(planner.sites, "async_recipe", AsyncMock(side_effect=[recipe, None])),
-    ):
-        await planner._async_put_picks(
-            plan,
-            {
-                "2026-10-18": {"dish": "Boller", "source": "web", "url": recipe["url"]},
-                "2026-10-19": {"dish": "Væk", "source": "web", "url": "https://www.arla.dk/x/"},
-            },
-        )
-    assert swapped[0]["dish"] == "Boller i karry"
-    assert rc.find_recipe(planner.store, swapped[0]["recipe_id"])["url"] == recipe["url"]  # type: ignore[index]
-    assert len(swapped) == 1  # the page without a recipe is skipped
+    assert plan["days"][0]["dish"] == "Mors kylling i karry"
 
 
 async def test_websocket(
@@ -385,10 +335,10 @@ async def test_websocket(
     search = AsyncMock(return_value=[{"title": "Lasagne"}])
     with patch.object(planner.sites, "async_search", search):
         msg = await ws(2, type="middagsro/sites/search", query="lasagne")
-        assert msg["result"] == {"results": []}  # no sites chosen
+        assert msg["result"] == {"results": [], "more": False}  # no sites chosen
         await planner.store.async_set_settings({"recipe_sites": ["valdemarsro"]})
         msg = await ws(3, type="middagsro/sites/search", query="lasagne")
-    assert msg["result"] == {"results": [{"title": "Lasagne"}]}
+    assert msg["result"] == {"results": [{"title": "Lasagne"}], "more": False}
     assert search.call_args.args == (["valdemarsro"], "lasagne")
     with patch.object(planner.sites, "async_search", search):
         msg = await ws(4, type="middagsro/sites/search", query="lasagne", sites=["arla"])
@@ -399,7 +349,7 @@ async def test_websocket(
     recipe = {"name": "Lasagne", "source": "web"}
     with patch.object(planner.sites, "async_recipe", AsyncMock(side_effect=[recipe, None])):
         msg = await ws(6, type="middagsro/sites/recipe", url=f"{VALDEMARSRO}/lasagne/")
-        assert msg["result"] == recipe
+        assert msg["result"] == {**recipe, "conflicts": []}
         msg = await ws(7, type="middagsro/sites/recipe", url=f"{VALDEMARSRO}/lasagne/")
     assert not msg["success"]
 
@@ -433,8 +383,14 @@ def test_microdata() -> None:
         "total_minutes": 180,
         "active_minutes": 40,
         "type": "normal",
-        "ingredients": ["500 g hakket oksekød", "2 løg"],
-        "steps": ["Brun kødet.", "Lag lasagnen.", "Bag den.", "Server."],
+        "ingredients": [
+            {"amount": "500 g", "name": "hakket oksekød"},
+            {"amount": "2", "name": "løg"},
+        ],
+        "steps": [
+            {"text": text, "minutes": 0}
+            for text in ("Brun kødet.", "Lag lasagnen.", "Bag den.", "Server.")
+        ],
         "tip": "God og klassisk",
     }
     nameless = MICRODATA.replace('itemprop="name"', "")
@@ -448,7 +404,9 @@ def test_microdata() -> None:
     # Line breaks inside the JSON-LD texts.
     page = '<script type="application/ld+json">{"@type": "Recipe", "name": "A",\n'
     page += '"recipeIngredient": ["1 løg\nhakket"]}</script>'
-    assert rc.parse_recipe_page(page)["ingredients"] == ["1 løg\nhakket"]  # type: ignore[index]
+    assert rc.parse_recipe_page(page)["ingredients"] == [  # type: ignore[index]
+        {"amount": "1", "name": "løg hakket"}  # never a line break in a name
+    ]
 
 
 async def test_page_session(hass: HomeAssistant) -> None:
@@ -468,6 +426,7 @@ async def test_recipe_read_by_the_ai(hass: HomeAssistant) -> None:
         assert recipe is not None
         assert recipe["name"] == "Lasagne"
         assert recipe["site"] == "Valdemarsro"
+        finder.kept.pages.clear()
         extract.return_value = {"name": "Intet"}
         assert await finder.async_recipe(url, extract) is None
 
@@ -521,6 +480,200 @@ async def test_category_pages(hass: HomeAssistant, aioclient_mock: AiohttpClient
         "Kalvefrikadeller"
     ]
     assert len(finder._indexes["dkkogebogen"].recipes) == 3
-    assert finder._titles[f"{dk}/opskrifter/61/graeskfarsbroed"] == "Græskfarsbrød"
+    assert finder.kept.titles[f"{dk}/opskrifter/61/graeskfarsbroed"] == "Græskfarsbrød"
     requested = {str(call[1]) for call in aioclient_mock.mock_calls}
     assert f"{dk}/retter/kager/lagkager/" not in requested
+
+
+def test_what_is_looked_for() -> None:
+    """Dishes of the main offers, not the shelf's words, and other ones the next week."""
+    headings = [
+        "Hakket oksekød 8-12%", "REMA 1000 laksefileter", "Kyllingepålæg", "Bananer", "Porrer",
+        "Dansk hakket grisekød", "Nakkekoteletter",
+    ]  # fmt: skip
+    assert main_offers(headings) == [
+        "hakket oksekød", "laks", "hakket svinekød", "koteletter", "grøntsager",
+    ]  # fmt: skip
+    first = search_words(headings, {}, date(2026, 12, 20))
+    second = search_words(headings, {}, date(2026, 12, 27))
+    assert len(first) == len(second) == 8
+    assert first != second
+    assert not {"hakket", "oksekød", "nakke"} & set(first)
+    assert {"gryderet", "grønlangkål", "suppe"} & set(first)  # the season
+    # What the family can't have is not looked for.
+    no_pork = search_words(headings, {"avoid": ["pork"]}, date(2026, 12, 20))
+    assert not [w for w in no_pork if "kotelet" in w]
+    green = search_words(headings, {"avoid": ["meat"], "allergies": ["fish"]}, date(2026, 12, 20))
+    assert not [w for w in green if "laks" in w]
+    assert any(w.startswith("veget") for w in green)
+    assert any(
+        w.startswith("veget") for w in search_words([], {"min_vegetarian": 1}, date(2026, 5, 4))
+    )
+    assert len(search_words([], {}, date(2026, 5, 4))) >= 5  # no avis: what everybody cooks
+    assert spare_words(headings, {}) == ["oksekød", "laks", "svinekød", "koteletter", "grøntsager"]
+
+
+@pytest.mark.parametrize(
+    ("slug", "dinner"),
+    [
+        ("laks", False), ("frikadeller", True), ("lasagne", True), ("laks-sashimi", False),
+        ("gravad-laks", False), ("boller-i-karry", True), ("boller", False), ("aeggekage", True),
+        ("chokoladekage", False), ("pasta-med-pesto", True), ("pesto-med-basilikum", False),
+        ("laks-i-smoersauce", True), ("smoersauce", False), ("dip-til-chips", False),
+        ("kylling-med-salat", True), ("nemme-opskrifter-med-laks", False), ("", False),
+        ("fiskefrikadeller-med-remoulade", True), ("mad-til-madpakken", False),
+    ],
+)  # fmt: skip
+def test_dinner_addresses(slug: str, dinner: bool) -> None:
+    """Categories, starters and baking are told from a dinner before a page is read."""
+    assert is_dinner_address(f"/{slug}/") is dinner
+
+
+async def test_two_at_a_time(hass: HomeAssistant) -> None:
+    """Never more than two pages of a site at once, in a plan or a search."""
+    finder = sites.RecipeSites(hass)
+    now = most = 0
+
+    async def fetch(hass: HomeAssistant, url: str) -> str:
+        nonlocal now, most
+        now += 1
+        most = max(most, now)
+        await asyncio.sleep(0)
+        now -= 1
+        return PAGE
+
+    with patch.object(sites, "async_fetch_page", side_effect=fetch):
+        urls = [f"{VALDEMARSRO}/ret-{i}/" for i in range(9)]
+        await asyncio.gather(*(finder.async_recipe(url) for url in urls))
+    assert most == sites.AT_A_TIME == 2
+
+
+async def test_pages_are_kept_for_a_month(
+    hass: HomeAssistant, hass_storage: dict[str, Any], freezer: FrozenDateTimeFactory
+) -> None:
+    """What was read is there after a restart, and read again after thirty days; a page
+    without a recipe after ninety. A site's index is kept too."""
+    finder = sites.RecipeSites(hass)
+    url, empty = f"{VALDEMARSRO}/suppe-a/", f"{VALDEMARSRO}/om-os/"
+    finder.kept.put(url, {"name": "Suppe", "ingredients": [], "steps": []})
+    finder.kept.put(empty, None)
+    finder.kept.put(f"{VALDEMARSRO}/nede/", None, failed=True)
+    finder._indexes["valdemarsro"] = sites._Index([sites._named(url, "Suppe")], ["/x"], 0.0)
+    finder._indexes["valdemarsro"].loaded = time.monotonic()
+    await finder.kept.async_save_pages()
+    await finder.kept.async_save_indexes()
+
+    again = sites._Kept(hass)
+    await again.async_load()
+    await again.async_load()
+    assert set(again.pages) == {url, empty}  # one that failed is tried again
+    assert again.indexes["valdemarsro"].fresh()
+    assert again.indexes["valdemarsro"].recipes[0][2] == "Suppe"
+    assert again.page(url) is not None
+    freezer.tick(timedelta(days=31))
+    assert again.page(url) is None
+    assert again.page(empty) is not None
+    freezer.tick(timedelta(days=60))
+    assert again.page(empty) is None
+    with patch.object(sites, "MAX_PAGES", 2):
+        again.put("https://madensverden.dk/ny/", None)
+    assert list(again.pages) == [empty, "https://madensverden.dk/ny/"]
+
+
+async def test_a_slow_site_does_not_hold_up_the_plan(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """After a while the plan is made without the sites; a fault in them is no fault in it."""
+    planner = init_integration.runtime_data.planner
+    await planner.store.async_set_settings(
+        {"recipe_sites": ["valdemarsro"], "recipe_sites_in_plan": True}
+    )
+
+    avis: Any = (None, [])
+    # (The tests' clock stands still, so the time limit itself is played here.)
+    with patch.object(planner.sites, "async_candidates", side_effect=TimeoutError):
+        assert await sites.async_candidates(planner, date(2026, 10, 25), avis=avis) == []
+    with patch.object(planner.sites, "async_candidates", side_effect=RuntimeError):
+        assert await sites.async_candidates(planner, date(2026, 10, 25), avis=avis) == []
+
+
+async def test_links_are_found_once(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock
+) -> None:
+    """The products found for a site's recipe are used for a week; what the family says
+    about a product in the meantime comes first."""
+    planner = init_integration.runtime_data.planner
+    recipe = rc.clean_recipe(
+        {"name": "X", "source": "web", "url": f"{VALDEMARSRO}/x-i-fad/",
+         "ingredients": ["600 g kyllingebryst", "1 broccoli", "1 stk månestøv"]}
+    )  # fmt: skip
+    planner.sites.kept.put(recipe["url"], sites._copy(recipe))
+
+    async def linked() -> dict[str, int | None]:
+        mine = sites._copy(recipe)
+        await sites._async_linked(planner, mine)
+        return {i["name"]: (i.get("product") or {}).get("id") for i in mine["ingredients"]}
+
+    assert await linked() == {"kyllingebryst": 30002, "broccoli": 50002, "månestøv": None}
+    calls = mock_client.async_search_products.call_count
+    assert await linked() == {"kyllingebryst": 30002, "broccoli": 50002, "månestøv": None}
+    assert mock_client.async_search_products.call_count == calls
+    await planner.store.async_reject_product("broccoli", planner.shop, 50002)
+    assert (await linked())["broccoli"] != 50002
+
+
+async def test_a_shop_without_products(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock
+) -> None:
+    """Lidl, Netto: ready is every item known and with an amount; nothing is linked, and
+    what is not in the avis has no price."""
+    planner = init_integration.runtime_data.planner
+    store = planner.store
+    await store.async_set_settings(
+        {"recipe_sites": ["valdemarsro"], "recipe_sites_in_plan": True, "pantry": "salt"}
+    )
+    mock_client.has_prices = False
+    good = rc.clean_recipe(
+        {"name": "Kylling med ris", "source": "web", "url": f"{VALDEMARSRO}/a/", "steps": ["Kog."],
+         "ingredients": ["600 g kyllingebryst", "300 g ris", "1 broccoli", "salt"]}
+    )  # fmt: skip
+    vague = rc.clean_recipe(
+        {"name": "Ret med ting", "source": "web", "url": f"{VALDEMARSRO}/b/", "steps": ["Kog."],
+         "ingredients": ["ris", "broccoli", "1 stk månestøv", "kartofler"]}
+    )  # fmt: skip
+    for recipe in (good, vague):
+        planner.sites.kept.put(recipe["url"], recipe)
+    with patch.object(planner.sites, "async_candidates", AsyncMock(return_value=[good, vague])):
+        found = await sites.async_candidates(
+            planner, date(2026, 10, 25), avis=(None, [replace(OFFERS[1], quantity="1 stk")])
+        )
+    assert [r["name"] for r in found] == ["Kylling med ris"]
+    assert found[0]["open"] == []
+    assert found[0]["price"]["on_offer"] == ["broccoli"]
+    assert found[0]["price"]["unpriced"] == ["kyllingebryst", "ris"]
+    mock_client.async_search_products.assert_not_called()
+    status = links(good, "salt", products=False)
+    assert status["ready"]
+    assert links(vague, "salt", products=False)["missing"] == 4
+
+
+async def test_the_sites_are_all_there_is(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """Six new pages beside REMA's recipes, only when the family said yes; in a shop
+    without products the sites they chose are the recipes there are, and more are read."""
+    planner = init_integration.runtime_data.planner
+    avis: Any = (None, [])
+    day = date(2026, 10, 25)
+    read = AsyncMock(return_value=[])
+    with patch.object(planner.sites, "async_candidates", read):
+        await planner.store.async_set_settings({"recipe_sites": ["valdemarsro"]})
+        assert await sites.async_candidates(planner, day, avis=avis) == []
+        read.assert_not_called()
+        await sites.async_candidates(planner, day, avis=avis, alone=True)
+        assert read.call_args.kwargs["new_pages"] == sites.NEW_ALONE
+        await planner.store.async_set_settings(
+            {"recipe_sites": ["valdemarsro"], "recipe_sites_in_plan": True}
+        )
+        await sites.async_candidates(planner, day, avis=avis)
+        assert read.call_args.kwargs["new_pages"] == sites.NEW_PAGES == 6

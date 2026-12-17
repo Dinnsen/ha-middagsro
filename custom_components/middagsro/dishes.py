@@ -8,10 +8,12 @@ main dish, not the side), and the AI is asked again about what it got wrong.
 from __future__ import annotations
 
 from datetime import date
+from functools import lru_cache
 import re
 from typing import Any
 
-from .safety import FOOD_LABELS, FOOD_WORDS, has_food, is_own_word, own_words
+from .allergens import HAS, judge
+from .safety import FOOD_LABELS, diet_words, is_own_word, own_of, rules_of
 from .words import _NEUTRAL_WORDS, _stem, _tokens
 
 # "Ovnbagt laks med ...": what comes before these is the dish, after them the sides.
@@ -29,6 +31,9 @@ _HOW = {
     "pandestegt", "pandestegte", "langtidsstegt", "braiseret", "dampet", "dampede", "sund",
     "sunde", "børnevenlig", "børnevenlige", "familiens", "mormors", "farmors", "dag", "eller",
     "samt", "evt", "fx",
+    # For whom, not what: "Glutenfri karbonader" and "Glutenfri lasagne" are two dishes.
+    "glutenfri", "glutenfrie", "laktosefri", "laktosefrie", "mælkefri", "æggefri", "vegansk",
+    "veganske", "vegetarisk", "vegetariske", "plantebaseret", "plantebaserede",
 }  # fmt: skip
 # A compound that ends in one of these is that kind of dish (minipizza is pizza):
 # only kinds that define the dish, not "suppe" or "gryde" (tomatsuppe is not græskarsuppe).
@@ -43,6 +48,7 @@ _GENERIC = {"pasta", "ris", "nudl", "kartoffel", "kartofl", "bulgur", "couscous"
 _NO_DISH = ("ikke hjemme", "spiser ude", "fri aften", "ude at spise", "ingen aftensmad")
 
 
+@lru_cache(maxsize=8192)
 def dish_key(name: str, kinds: bool = True) -> frozenset[str]:
     """The words that say which dish it is: "Ovnbagt laks med pasta" -> {laks}.
 
@@ -123,11 +129,6 @@ def _sides(name: str) -> set[str]:
     }
 
 
-def _shared(a: str, b: str, strict: bool = False) -> set[str]:
-    key_a, key_b = dish_key(a, not strict), dish_key(b, not strict)
-    return {x for x in key_a for y in key_b if _same_word(x, y, strict)}
-
-
 def same_dish(a: str, b: str, strict: bool = False) -> bool:
     """Are two dinners the same dish ("Laks med pasta" and "Ovnbagt laks med ris")?
 
@@ -154,19 +155,23 @@ def same_dish(a: str, b: str, strict: bool = False) -> bool:
     return True
 
 
-def repeated_main(dish: str, earlier: str) -> str:
-    """The main a dish has in common with an earlier one, as the dish writes it
-    ("laks"), for telling the AI what not to choose."""
-    shared = _shared(dish, earlier)
-    for word in _tokens(dish):
-        if _stem(word) in shared:
-            return word
-    return next(iter(sorted(shared)), "")
-
-
 def matches_any(name: str, names: list[str], strict: bool = False) -> str | None:
     """The first of the names that is the same dish, if any."""
     return next((other for other in names if same_dish(name, other, strict)), None)
+
+
+def disliked_as(name: str, disliked: list[str]) -> str | None:
+    """The dish the family doesn't like that this is, if any. Not liking "Glutenfri
+    karbonader" says nothing about the ordinary ones."""
+    mine = set(diet_words(name))
+    return next(
+        (
+            bad
+            for bad in disliked
+            if same_dish(name, bad, strict=True) and set(diet_words(bad)) <= mine
+        ),
+        None,
+    )
 
 
 def in_text(name: str, text: str) -> bool:
@@ -183,77 +188,6 @@ def in_text(name: str, text: str) -> bool:
 # ------------------------------------------------------------------ wishes for a day
 
 _WEEKDAYS = ("mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag")
-# "fløde skal bruges inden tirsdag", "ingen fisk fredag": not a dish for the day.
-_NOT_A_DISH = re.compile(
-    r"\b(?:inden|før|senest|efter|ingen|ikke|uden|undgå|bruges|brug|holder|udløber|ude|hjemme)\b"
-)
-_FILLER = {
-    "vi",
-    "vil",
-    "gerne",
-    "have",
-    "har",
-    "på",
-    "om",
-    "til",
-    "spise",
-    "spiser",
-    "skal",
-    "der",
-    "være",
-    "er",
-    "en",
-    "et",
-    "den",
-    "det",
-    "de",
-    "lave",
-    "laver",
-    "lav",
-    "aften",
-    "aftensmad",
-    "middag",
-    "dag",
-    "dagen",
-    "og",
-    "så",
-    "også",
-    "ønsker",
-    "ønske",
-    "kunne",
-    "godt",
-    "lyst",
-}
-
-
-def day_wishes(note: str, dates: list[str]) -> dict[str, str]:
-    """The dishes the family asked for on a weekday in the plan's wishes.
-
-    "Frikadeller på onsdag", "torsdag: tacos", "vi vil gerne have lasagne lørdag":
-    one weekday and a dish per sentence; "fløde skal bruges inden tirsdag" is not a dish.
-    Returns {date: dish} for the plan's dates.
-    """
-    wishes: dict[str, str] = {}
-    for part in re.split(r"[.,;\n!]|\bog så\b", note or ""):
-        lowered = part.lower()
-        named = [i for i, day in enumerate(_WEEKDAYS) if re.search(rf"\b{day}(?:en)?\b", lowered)]
-        if len(named) != 1 or _NOT_A_DISH.search(lowered):
-            continue
-        weekday = named[0]
-        words = [
-            w
-            for w in re.findall(r"[a-zæøåé-]+", part, re.IGNORECASE)
-            if w.lower().rstrip("en") not in _WEEKDAYS
-            and w.lower() not in _WEEKDAYS
-            and w.lower() not in _FILLER
-        ]
-        dish = " ".join(words).strip(" -")
-        if not dish or not dish_key(dish):
-            continue
-        when = next((d for d in dates if date.fromisoformat(d).weekday() == weekday), None)
-        if when is not None:
-            wishes[when] = dish
-    return wishes
 
 
 def fits_wish(dish: str, wish: str) -> bool:
@@ -284,24 +218,26 @@ def household_portions(settings: dict[str, Any]) -> float:
 _FREE_FROM_HANDLED = {"gluten", "lactose"}
 
 
-def food_conflicts(names: list[str], settings: dict[str, Any]) -> list[tuple[str, str]]:
+def food_conflicts(
+    names: list[str], settings: dict[str, Any], *, title: bool = False
+) -> list[tuple[str, str]]:
     """The ingredients the family can't have, with the rule each breaks:
-    ("fløde", "mælkeallergi"). Allergies first, then what they avoid."""
-    rules = [
-        ("allergy", a) for a in settings.get("allergies") or [] if a not in _FREE_FROM_HANDLED
-    ] + [("avoid", a) for a in settings.get("avoid") or []]
-    found: list[tuple[str, str]] = []
+    ("fløde", "mælkeallergi"). Allergies first, then what they avoid.
+
+    ``title``: the names are dishes or a recipe's steps, not things to buy. "Frikadeller"
+    or "pizza" doesn't say what it is made of - its ingredients do - so only the food itself
+    counts there ("kylling med cashewnødder")."""
+    rules = [rule for rule in rules_of(settings) if rule not in _FREE_FROM_HANDLED]
+    own = dict.fromkeys(w for said in own_of(settings) for w in (*said.foods, *said.words))
+    found: dict[tuple[str, str], None] = {}
     for name in names:
-        for _kind, key in rules:
-            if key in FOOD_WORDS and has_food(name, key) and (name, FOOD_LABELS[key]) not in found:
-                found.append((name, FOOD_LABELS[key]))
-        for text in (settings.get("allergies_other"), settings.get("avoid_other")):
-            found += [
-                (name, f"ikke {word}")
-                for word in own_words(str(text or ""))
-                if is_own_word(name, word) and (name, f"ikke {word}") not in found
-            ]
-    return found
+        for rule in rules:
+            if judge(name, rule, own=title)[0] == HAS:
+                found[(name, FOOD_LABELS[rule])] = None
+        for word in own:
+            if is_own_word(name, word):
+                found[(name, f"ikke {word}")] = None
+    return list(found)
 
 
 # ------------------------------------------------------------------ checking a plan
@@ -360,11 +296,40 @@ def fixed_rest_dates(settings: dict[str, Any], dates: list[date]) -> list[date]:
     return [d for d in dates if any(fixed_on(f, d) for f in rests)]
 
 
+def _easter(year: int) -> date:
+    """Easter sunday (the anonymous Gregorian computus)."""
+    a, (b, c) = year % 19, divmod(year, 100)
+    d, e = divmod(b, 4)
+    g = (8 * b + 13) // 25
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    m = (32 + 2 * e + 2 * i - h - k) % 7
+    month, day = divmod(h + m - 7 * ((a + 11 * h + 22 * m) // 451) + 114, 31)
+    return date(year, month, day + 1)
+
+
+_FEASTS = {
+    (12, 24): "Juleaften", (12, 25): "Juledag", (12, 26): "2. juledag", (12, 31): "Nytårsaften",
+    (1, 1): "Nytårsdag",
+}  # fmt: skip
+_EASTER = {-3: "Skærtorsdag", -2: "Langfredag", 0: "Påskedag", 1: "2. påskedag"}
+# The family has its own dinner on these: none is planned or bought unless they ask for it.
+_OWN_DINNER = ("Juleaften", "Juledag", "Nytårsaften")
+
+
+def feast(day: date) -> str:
+    """The holiday a day is ("Juleaften"), where an ordinary weekday's habits don't hold."""
+    named = _FEASTS.get((day.month, day.day))
+    return named or _EASTER.get((day - _easter(day.year)).days, "")
+
+
 def plan_day_kinds(
     settings: dict[str, Any], window: list[date], chosen: dict[str, Any] | None = None
 ) -> dict[str, dict[str, str]]:
     """What each day of a plan is: the fixed days of the settings, with what the
-    family chose for this week instead ("ai", "pick" or a fixed kind)."""
+    family chose for this week instead ("ai", "pick" or a fixed kind).
+
+    A holiday is no rye bread or leftovers day, and Christmas eve is the family's own."""
     out: dict[str, dict[str, str]] = {}
     for day in window:
         iso = day.isoformat()
@@ -377,6 +342,11 @@ def plan_day_kinds(
             if fixed
             else {"kind": "ai", "text": ""}
         )
+        if name := feast(day):
+            if name in _OWN_DINNER:
+                kind = {"kind": "skip", "text": ""}
+            elif kind["kind"] in ("rye", "rest"):
+                kind = {"kind": "ai", "text": ""}
         wanted = (chosen or {}).get(iso)
         if isinstance(wanted, dict) and wanted.get("kind") in (*DAY_KINDS, "ai", "pick"):
             name = str(wanted["kind"])
@@ -399,10 +369,17 @@ def veg_dates(settings: dict[str, Any], dates: list[date]) -> list[date]:
 _NOT_MINCED = ("gullasch", "goulash", "gulasch", "stroganoff", "bourguignon", "oksegryde",
                "kalvegryde", "osso")  # fmt: skip
 _MINCED = ("hakket", "hakkede", "hakkekød", "fars")
-REPEAT_MARK = "fra de seneste uger"
-MINCED_MARK = "laves af kød i tern"
-# The problems Middagsro swaps a day for itself when the AI keeps them (mealplan).
-SWAP_MARKS = (REPEAT_MARK, MINCED_MARK)
+
+
+def count_of(number: int, one: str, more: str) -> str:
+    """ "1 ret", "2 retter"."""
+    return f"{number} {one if number == 1 else more}"
+
+
+def on_day(day: dict[str, Any]) -> str:
+    """A plan's day as the family reads it: "søndag 25/10"."""
+    when = date.fromisoformat(day["date"])
+    return f"{_WEEKDAYS[when.weekday()]} {when.day}/{when.month}"
 
 
 def minced_for_pieces(plan: dict[str, Any], day: dict[str, Any]) -> str | None:
@@ -426,9 +403,8 @@ def check_plan(
     due_ids: set[str],
     note: str = "",
     disliked: list[str] | None = None,
-    wishes: dict[str, str] | None = None,
 ) -> list[str]:
-    """What a plan gets wrong, each as a line the AI (and the family) understands.
+    """What a plan gets wrong, each as a line the family understands.
 
     Repeats of the last weeks' dishes count by their main dish; a favourite that is
     due, or a dish the family asked for in the note, may of course repeat.
@@ -436,42 +412,32 @@ def check_plan(
     problems: list[str] = []
     days = plan.get("days") or []
     cooked = [d for d in days if is_cooked(d)]
-    # A dish the family asked for on a day (in the wishes, or chosen themselves).
-    for day in days:
-        wish = (wishes or {}).get(day["date"])
-        if wish and not fits_wish(str(day.get("dish") or ""), wish):
-            problems.append(
-                f'{day["weekday"]} {day["date"]}: familien har ønsket "{wish}" denne dag, ikke '
-                f'"{day.get("dish")}"'
-            )
     for day in cooked:
         dish = day["dish"]
         if day.get("favorite_id") in due_ids or in_text(dish, note):
             continue
         if (earlier := matches_any(dish, recent)) is not None:
-            main = repeated_main(dish, earlier)
+            same = dish.strip().lower() == earlier.strip().lower()
             problems.append(
-                f'{day["weekday"]} {day["date"]}: "{dish}" gentager "{earlier}" {REPEAT_MARK} '
-                "– vælg en helt anden hovedret" + (f", uden {main}" if main else "")
+                f'{on_day(day)}: "{dish}" har I fået inden for de seneste uger'
+                if same
+                else f'{on_day(day)}: "{dish}" ligner "{earlier}", som I har fået for nylig'
             )
     for day in cooked:
         if (minced := minced_for_pieces(plan, day)) is not None:
             problems.append(
-                f'{day["weekday"]} {day["date"]}: "{day["dish"]}" {MINCED_MARK}, ikke af '
-                f'"{minced}" – brug oksekød i tern, eller vælg en ret til det hakkede kød'
+                f'{on_day(day)}: "{day["dish"]}" laves af kød i tern, ikke af "{minced}"'
             )
     for day in cooked:
-        if (bad := matches_any(day["dish"], disliked or [], strict=True)) is not None:
+        if (bad := disliked_as(day["dish"], disliked or [])) is not None:
             problems.append(
-                f'{day["weekday"]} {day["date"]}: "{day["dish"]}" er en variant af "{bad}", '
-                "som familien ikke kan lide"
+                f'{on_day(day)}: "{day["dish"]}" er en variant af "{bad}", som I ikke kan lide'
             )
     seen: list[dict[str, Any]] = []
     for day in cooked:
         if (twice := matches_any(day["dish"], [d["dish"] for d in seen])) is not None:
             problems.append(
-                f'{day["weekday"]} {day["date"]}: "{day["dish"]}" er samme ret som '
-                f'"{twice}" tidligere på ugen'
+                f'{on_day(day)}: "{day["dish"]}" er samme ret som "{twice}" tidligere på ugen'
             )
         seen.append(day)
     # A fixed day is the family's own rule: leftovers on thursdays, or a dish.
@@ -485,7 +451,7 @@ def check_plan(
             if kind == "veg":
                 if day.get("type") != "vegetar" and not day.get("uses_leftovers_from"):
                     problems.append(
-                        f"{day['weekday']} {day['date']}: skal være en vegetarret (fast "
+                        f"{on_day(day)}: skal være en vegetarret (fast "
                         f'vegetardag), ikke "{day["dish"]}"'
                     )
                 continue
@@ -495,8 +461,7 @@ def check_plan(
                 rest_days.add(day["date"])
                 if not (day.get("uses_leftovers_from") or _IS_LEFTOVERS.match(day["dish"])):
                     problems.append(
-                        f"{day['weekday']} {day['date']}: skal være rester ({text}), ikke "
-                        f'"{day["dish"]}"'
+                        f'{on_day(day)}: skal være rester ({text}), ikke "{day["dish"]}"'
                     )
             elif (
                 dish_key(text)
@@ -504,8 +469,7 @@ def check_plan(
                 and not (same_dish(day["dish"], text) or in_text(day["dish"], text))
             ):
                 problems.append(
-                    f'{day["weekday"]} {day["date"]}: skal være "{text}" (fast dag), ikke '
-                    f'"{day["dish"]}"'
+                    f'{on_day(day)}: skal være "{text}" (fast dag), ikke "{day["dish"]}"'
                 )
     # A fixed leftovers day is one of the leftover days, not one more.
     leftovers = [
@@ -517,9 +481,7 @@ def check_plan(
     wanted = max(settings.get("leftover_days") or 0, len(rest_days))
     if len(days) > 1 and len(leftovers) != wanted:
         problems.append(
-            f"Der er {len(leftovers)} restedage, men der skal være præcis {wanted}"
-            + (" (de faste restedage tæller med)" if rest_days else "")
-            + (' (type "rester" med uses_leftovers_from)' if wanted > len(rest_days) else "")
+            f"{count_of(len(leftovers), 'dag', 'dage')} med rester; I har bedt om {wanted}"
         )
     banned = {int(w) for w in settings.get("no_leftover_weekdays") or []}
     for day in leftovers:
@@ -527,17 +489,14 @@ def check_plan(
             continue  # the family's own fixed leftovers day
         if date.fromisoformat(day["date"]).weekday() in banned:
             problems.append(
-                f"{day['weekday']} {day['date']}: familien vil ikke have rester om "
-                f"{_WEEKDAYS[date.fromisoformat(day['date']).weekday()]}en – lav en ny ret"
+                f"{on_day(day)}: I vil ikke have rester om "
+                f"{_WEEKDAYS[date.fromisoformat(day['date']).weekday()]}en"
             )
     for day in leftovers:
         source = day.get("uses_leftovers_from")
         before = next((d for d in days if d["date"] == source), None)
         if source and (before is None or not before.get("makes_leftovers")):
-            problems.append(
-                f"{day['weekday']} {day['date']}: rester af {source}, men den dag laver ikke "
-                "dobbelt portion (makes_leftovers)"
-            )
+            problems.append(f"{on_day(day)}: rester af en ret, der ikke laves i dobbelt portion")
     # What the family can't eat: in no dish, and on no line of the list.
     lines_by_name = {
         str(line.get("name") or "").lower(): line for line in plan.get("shopping") or []
@@ -551,7 +510,7 @@ def check_plan(
         ]
         for ingredient, rule in food_conflicts(names, settings):
             problems.append(
-                f'{day["weekday"]} {day["date"]}: "{day["dish"]}" bruger {ingredient}, men '
+                f'{on_day(day)}: "{day["dish"]}" bruger {ingredient}, men '
                 f"familien har {rule} – lav retten uden, eller vælg en anden ret"
             )
     used = {name.lower() for day in cooked for name in day.get("uses") or []}
@@ -566,15 +525,19 @@ def check_plan(
     vegetarian = sum(1 for d in cooked if d.get("type") == "vegetar")
     low, high = settings.get("min_vegetarian") or 0, settings.get("max_vegetarian") or 0
     if vegetarian < low:
-        problems.append(f"Kun {vegetarian} vegetarretter; der skal være mindst {low}")
+        problems.append(
+            f"{count_of(vegetarian, 'vegetarret', 'vegetarretter')}; I har bedt om mindst {low}"
+        )
     elif vegetarian > high:
-        problems.append(f"{vegetarian} vegetarretter; der må højst være {high}")
+        problems.append(
+            f"{count_of(vegetarian, 'vegetarret', 'vegetarretter')}; I har bedt om højst {high}"
+        )
     limit = settings.get("max_cook_minutes_weekday") or 0
     for day in cooked:
         when = date.fromisoformat(day["date"])
         if limit and when.weekday() < 5 and (day.get("active_minutes") or 0) > limit:
             problems.append(
-                f'{day["weekday"]} {day["date"]}: "{day["dish"]}" tager {day["active_minutes"]} '
+                f'{on_day(day)}: "{day["dish"]}" tager {day["active_minutes"]} '
                 f"minutters aktiv tilberedning; højst {limit} på hverdage"
             )
     return problems

@@ -129,3 +129,50 @@ async def test_websocket_and_state(
     await client.send_json({"id": 3, "type": "middagsro/state"})
     recipes = (await client.receive_json())["result"]["recipes"]
     assert [(r["ready"], r["missing"]) for r in recipes] == [(True, 0), (False, 2)]
+
+
+def test_what_is_at_home() -> None:
+    """Olive oil is oil; corn flour is not flour, and tomatoes in oil are not oil."""
+    for item, name, home in (
+        ("olie", "olivenolie", True), ("olie", "soltørrede tomater i olie", False),
+        ("olie", "sesamolie", False), ("mel", "hvedemel", True), ("mel", "majsmel", False),
+        ("peber", "friskkværnet peber", True), ("peber", "rød chilipeber", False),
+        ("peber", "cayennepeber", False), ("smør", "jordnøddesmør", False), ("smør", "smør", True),
+        ("sukker", "vaniljesukker", False), ("salt", "havsalt", True),
+        ("eddike", "balsamicoeddike", False),
+    ):  # fmt: skip
+        assert lk.is_bought({"name": name}, [item]) is not home, name
+    status = lk.links(
+        _recipe({"name": "salt"}, {"name": "vand"}, {"name": "x", "basic": True}), "salt"
+    )
+    assert [r["home"] for r in status["ingredients"]] == [True, False, True]
+    assert not status["ready"]  # nothing to buy is nothing to plan a list from
+
+
+async def test_sure_and_the_others(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """A suggestion says whether it may be linked unasked; a linked item what else there is."""
+    planner = init_integration.runtime_data.planner
+    recipe = _recipe(
+        {"name": "broccoli", "amount": "1"},
+        {"name": "broccoli", "amount": "1", "link": {"wrong": [50002]}},
+        {"name": "hakket oksekød", "amount": "500 g", "product": {"id": 1, "name": "X"}},
+    )
+    found = (await lk.async_suggest(planner, recipe))["suggestions"]
+    assert [(f["index"], f["sure"]) for f in found] == [(0, True), (1, False)]
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "middagsro/recipes/links", "recipe": recipe,
+                            "others": True})  # fmt: skip
+    result = (await client.receive_json())["result"]
+    assert result["suggestions"] == []
+    assert list(result["options"]) == ["2"]
+    assert 30001 in [p["id"] for p in result["options"]["2"]]
+
+    # Saved from the panel: their own choice knows the day and the shop.
+    await client.send_json({"id": 2, "type": "middagsro/recipes/save", "recipe": {
+        "name": "R", "ingredients": [{"name": "broccoli", "product": {"id": 50001, "name": "B"},
+                                      "link": {"by": "family"}}, {"name": "løg"}]}})  # fmt: skip
+    saved = (await client.receive_json())["result"]
+    assert saved["ingredients"][0]["link"]["shop"] == "REMA 1000"
+    assert saved["ingredients"][0]["link"]["at"]

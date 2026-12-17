@@ -26,7 +26,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
 from .conftest import make_product
-from .test_mealplan import SHOPPING, START, FakeAI, _generate, ai_answer
+from .test_mealplan import START, FakeAI, _generate, ai_answer
 
 DK = ZoneInfo("Europe/Copenhagen")
 
@@ -271,6 +271,6 @@ async def test_told_when_offers_are_not_read(
     """A plan made without the week's offers says so."""
     mock_client.async_get_offers.side_effect = RemaError("Tjek is down")
     planner = init_integration.runtime_data.planner
-    await _generate(planner, FakeAI(ai_answer(mp.plan_dates(START, 7), SHOPPING)))
+    await _generate(planner, FakeAI(ai_answer(mp.plan_dates(START, 7))))
     plan = planner.store.latest_plan
     assert {"requirement": mp.NO_OFFERS, "ok": False} in plan["checklist"]

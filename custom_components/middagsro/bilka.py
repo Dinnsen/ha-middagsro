@@ -38,7 +38,6 @@ BILKA_ID = "93f13"  # Bilka on Tjek (chains.CHAINS)
 SITE = "https://www.bilkatogo.dk"
 INDEX = "prod_BILKATOGO_PRODUCTS"
 STORE = "1653"  # the webshop's delivery warehouse
-FILTERS = f"isInAssortmentIn:{STORE} AND inStockStore:{STORE} AND nonsearchable:false"
 ATTRIBUTES = [
     "id", "name", "brand", "netcontent", "price", "sales_price", "categories",
     "targetOrganic", "isInCurrentLeaflet", "images", "storeData",

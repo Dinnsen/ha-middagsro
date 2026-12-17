@@ -82,6 +82,7 @@ async def test_subscribe(
     msg = await client.receive_json()
     assert msg["type"] == "event"
     assert msg["event"]["latest_plan"]["id"] == "plan-1"
+    assert msg["event"]["receipts"] is None  # most of the state, and no card shows them
 
     # Two changes in a row are sent once.
     planner = init_integration.runtime_data.planner

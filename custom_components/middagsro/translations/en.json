@@ -242,6 +242,9 @@
     "recipe_failed": {
       "message": "The recipe could not be written: {error}"
     },
+    "undo_gone": {
+      "message": "The plan has been changed since, so this can't be undone here."
+    },
     "day_not_skipped": {
       "message": "That day is not skipped."
     },
@@ -377,8 +380,20 @@
     "review_needed": {
       "message": "{count} must be checked before the list is sent – see the yellow box at the top of the shopping list."
     },
+    "ai_timeout": {
+      "message": "The AI did not answer within {minutes} minutes"
+    },
+    "no_dinners": {
+      "message": "No meal plan could be made: {reason}. Choose recipe sites in the settings, or save some recipes"
+    },
+    "store_lost": {
+      "message": "Middagsro's stored settings, allergies among them, can't be read, so it has stopped. Restore a Home Assistant backup. To start over instead, remove Middagsro under Devices & services and add it again."
+    },
     "ai_no_dinners": {
       "message": "The AI answered without dinners for {count} of the days. Your meal plan is not changed. Try again in a moment."
+    },
+    "unsafe_changed": {
+      "message": "The item is not what you saw any more: {item} ({why}). Look at it again before you say yes."
     },
     "unsafe_items": {
       "message": "Not sent: {items}. This does not fit the allergies and foods to avoid in your settings. Change the product, or press Behold on it if it is fine."

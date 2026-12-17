@@ -125,6 +125,7 @@ async def test_review_answers_are_remembered(
         "product_id": 60002,
         "name": "SPAGHETTI",
         "rejected": [],
+        "exact": True,
         "at": store.choice_for("spaghetti", "REMA 1000")["at"],
     }
     assert not mp.needs_review(pasta)

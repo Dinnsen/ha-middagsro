@@ -39,6 +39,8 @@ from zoneinfo import ZoneInfo
 import aiohttp
 from yarl import URL
 
+from .allergens import declaration_text
+
 _LOGGER = logging.getLogger(__name__)
 
 LOGIN_API_URL = "https://cphapp.rema1000.dk/api/oauth2/login"
@@ -738,6 +740,14 @@ def parse_nutrition(entries: Any) -> dict[str, float]:
     return out if "kcal" in out else {}
 
 
+def parse_declaration(entry: Any) -> str:
+    """The ingredient text of one product out of REMA's answer: ``declaration`` is always a
+    string, empty for what has none (fruit), else HTML with the allergens in bold and at the
+    end what it may have traces of (seen 17 December 2026). ``warnings`` is an array that was
+    empty in the answers seen, so it isn't read."""
+    return declaration_text(entry.get("declaration")) if isinstance(entry, dict) else ""
+
+
 # A week's avis runs about a week (sunday to saturday); a "Meget mere" avis runs
 # for weeks, without offers of its own.
 WEEK_AVIS_MAX_DAYS = 10
@@ -952,6 +962,7 @@ class RemaClient:
         self._tjek_failed_at: float | None = None
         self._favorites: tuple[float, list[Product]] | None = None
         self._nutrition: dict[int, dict[str, float]] = {}
+        self._declarations: dict[int, str] = {}
         self._offer_products: dict[
             str, tuple[float, tuple[tuple[int, ...], tuple[str, ...], tuple[str, ...]]]
         ] = {}
@@ -1941,6 +1952,34 @@ class RemaClient:
             for pid in list(cache)[:1500]:  # the oldest looked up
                 del cache[pid]
         return {pid: cache[pid] for pid in product_ids if cache.get(pid)}
+
+    async def async_get_declarations(self, product_ids: list[int]) -> dict[int, str]:
+        """The ingredient texts of products as REMA writes them, cached: empty for what has
+        none. One that couldn't be asked about is left out."""
+        cache = self._declarations
+        semaphore = asyncio.Semaphore(6)
+
+        async def lookup(pid: int) -> None:
+            async with semaphore:
+                try:
+                    data = await self._async_request(
+                        "GET",
+                        f"/v3/products/{pid}",
+                        params={"include": "declaration,nutrition_info,warnings"},
+                    )
+                except RemaError as err:
+                    _LOGGER.debug("The ingredients of %s were not found: %s", pid, err)
+                    return
+            entry = (data or {}).get("data") if isinstance(data, dict) else None
+            cache[pid] = parse_declaration(entry)
+
+        await asyncio.gather(
+            *(lookup(pid) for pid in dict.fromkeys(product_ids) if pid not in cache)
+        )
+        if len(cache) > 1000:
+            for pid in list(cache)[:500]:  # the oldest looked up
+                del cache[pid]
+        return {pid: cache[pid] for pid in product_ids if pid in cache}
 
     async def async_get_offers(self, catalog_id: str, max_offers: int = 1000) -> list[Offer]:
         """Return all offers in a tilbudsavis (or in several: "a,b"), each once."""

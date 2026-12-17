@@ -24,7 +24,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .conftest import make_plan, make_product
 from .test_etilbud import Website, lidl, lines, log_in, site
-from .test_mealplan import SHOPPING, START, FakeAI, _generate, ai_answer
+from .test_mealplan import START, FakeAI, _generate, ai_answer
 
 __all__ = ["lidl", "site"]
 DATES = plan_dates(START, 7)
@@ -227,12 +227,19 @@ async def updated(entry: MockConfigEntry, answer: Any, gate: asyncio.Event | Non
     first = planner.store.latest_plan["id"]
     fake = FakeAI(answer)
 
-    async def slow(_hass: Any, **kwargs: Any) -> Any:
-        if gate is not None:
-            await planner.async_send(first, "all", strict=False)  # the other phone
-        return await fake(_hass, **kwargs)
+    offers = planner._async_offers
 
-    with patch("homeassistant.components.ai_task.async_generate_data", new=slow):
+    async def slow(start: Any) -> Any:
+        if gate is not None:
+            for day in planner.store.latest_plan["days"]:
+                day.pop("new_dish", None)  # approved
+            await planner.async_send(first, "all", strict=False)  # the other phone
+        return await offers(start)
+
+    with (
+        patch("homeassistant.components.ai_task.async_generate_data", new=fake),
+        patch.object(planner, "_async_offers", new=slow),
+    ):
         planner.async_start_update(first)
         await planner._task
     return str(first)
@@ -241,14 +248,14 @@ async def updated(entry: MockConfigEntry, answer: Any, gate: asyncio.Event | Non
 @pytest.fixture
 async def made(init_integration: MockConfigEntry, ai_task: str) -> MockConfigEntry:
     planner = init_integration.runtime_data.planner
-    await _generate(planner, FakeAI(ai_answer(DATES, SHOPPING[:2])))
+    await _generate(planner, FakeAI(ai_answer(DATES)))
     assert planner.status["state"] == "idle"
     return init_integration
 
 
 async def test_update_while_the_other_phone_sends(made: MockConfigEntry, mock_client: Any) -> None:
     rema = Rema(mock_client)
-    first = await updated(made, ai_answer(DATES, SHOPPING[:2]), asyncio.Event())
+    first = await updated(made, ai_answer(DATES), asyncio.Event())
     planner = made.runtime_data.planner
     assert planner.store.latest_plan["id"] == first
     assert "allerede sendt" in planner.status["message"]
@@ -260,20 +267,32 @@ async def test_update_while_the_other_phone_sends(made: MockConfigEntry, mock_cl
 @pytest.mark.parametrize(
     "answer",
     [
-        {"days": [], "shopping": []},
-        {"days": [{"date": DATES[0].isoformat(), "dish": "Tacos"}], "shopping": []},
+        {"days": []},
+        {"days": [{"date": DATES[0].isoformat(), "id": "ny", "dish": "Tacos"}]},
     ],
 )
 async def test_update_with_an_empty_answer(made: MockConfigEntry, answer: Any) -> None:
-    """The plan the family has isn't given up for "Fri aften" seven times."""
-    first = await updated(made, answer)
+    """Whatever the AI says, an update keeps the dinners the family has."""
     planner = made.runtime_data.planner
+    before = [day["dish"] for day in planner.store.latest_plan["days"]]
+    await updated(made, answer)
+    assert planner.status["state"] == "idle"
+    assert len(planner.store.plans) == 1
+    assert [day["dish"] for day in planner.store.latest_plan["days"]] == before
+
+
+async def test_update_with_nothing_to_cook(made: MockConfigEntry) -> None:
+    """New settings that leave no recipe for the days: the plan they have stays."""
+    planner = made.runtime_data.planner
+    first = planner.store.latest_plan["id"]
+    await planner.store.async_set_settings({**planner.store.settings, "avoid_other": "spaghetti"})
+    await updated(made, {"days": []})
+    assert planner.status["state"] == "error"
     assert [plan["id"] for plan in planner.store.plans] == [first]
-    assert "ikke ændret" in planner.status["message"]
 
 
 async def test_updated_plan_takes_the_old_ones_place(made: MockConfigEntry) -> None:
-    first = await updated(made, ai_answer(DATES, SHOPPING[:2]))
+    first = await updated(made, ai_answer(DATES))
     plans = made.runtime_data.store.plans
     assert len(plans) == 1
     assert plans[0]["updated_from"] == first
@@ -380,7 +399,7 @@ async def test_update_keeps_the_familys_own_items(made: MockConfigEntry) -> None
     planner = made.runtime_data.planner
     plan = planner.store.latest_plan
     await pe.async_add_text(planner, plan["id"], "Lys til kagen")
-    first = await updated(made, ai_answer(DATES, SHOPPING[:2]))
+    first = await updated(made, ai_answer(DATES))
     plan = planner.store.latest_plan
     assert plan["updated_from"] == first
     assert [line["name"] for line in plan["shopping"] if line.get("added")] == ["Lys til kagen"]

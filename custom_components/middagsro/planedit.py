@@ -1,17 +1,18 @@
 """Changes to a meal plan after it is made.
 
-- Swap one dish for another (the AI suggests three), with its shopping items
-  and recipe.
+- Swap one dish for another (three suggestions, candidates.py), with its recipe.
 - The basic items (pantry) the recipes use, which are not on the shopping
   list, and putting one on it after all.
 - Adding a REMA product found by searching, and removing an added item.
+
+A command changes the days, or what the family says about a line, and nothing more:
+the shopping list is made to follow by needs.py.
 """
 
 from __future__ import annotations
 
 import copy
 from datetime import date, datetime, timedelta
-import json
 import logging
 import math
 import re
@@ -21,44 +22,29 @@ import uuid
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from . import candidates as cd
 from .amounts import package_size
-from .api import Offer, RemaError
-from .dishes import TEXT_TYPE, is_cooked, matches_any
-from .ingredients import spec_for
-from .matching import choice_key, named_apart, noon
+from .api import RemaError
+from .dishes import TEXT_TYPE, household_portions, is_cooked
+from .gate import settle
+from .matching import broad_choice_key, choice_key, noon
 from .mealie import MealieError
 from .mealplan import (
-    ALLERGY_DA,
-    AVOID_DA,
     WEEKDAYS_DA,
     MealPlanner,
     _failed,
-    _household_lines,
     _invalid,
-    _names_match,
     _tokens,
-    fit_amounts,
-    late_offers,
+    line_category,
     line_packages,
     line_spec,
-    nutrition_target,
     plan_total,
-    put_exact_products,
-    recipe_factor,
-    rule_lines,
     to_base,
 )
-from .recipes import (
-    async_save_recipe,
-    disliked_names,
-    favorite_recipe,
-    find_recipe,
-    ingredient_texts,
-    prompt_recipes,
-    recipe_from_day,
-)
-from .safety import approve
-from .words import _uses_item, pantry_words
+from .needs import async_sync, cooked_day, follow_dinners, in_pantry, know_lines, line_of, take_off
+from .recipes import async_save_recipe, favorite_recipe, find_recipe, recipe_from_day
+from .safety import approve, as_shown, take_back
+from .words import pantry_words
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -82,52 +68,13 @@ def _plan_and_day(
     day = next((d for d in plan["days"] if d["date"] == day_date), None)
     if day is None:
         raise _invalid("day_not_found")
+    know_lines(plan, planner.store.settings)
     return plan, day
-
-
-def cooked_day(plan: dict[str, Any], day: dict[str, Any]) -> dict[str, Any]:
-    """The day a dish is cooked: for a leftovers day, the day it is from."""
-    source = day.get("uses_leftovers_from")
-    if not source and day.get("type") != "rester":
-        return day
-    found = next((d for d in plan["days"] if d["date"] == source), None)
-    if found is None:
-        found = next(
-            (
-                d
-                for d in reversed(plan["days"])
-                if d["date"] < day["date"]
-                and not d.get("uses_leftovers_from")
-                and d.get("type") != "rester"
-            ),
-            None,
-        )
-    return found or day
 
 
 def is_leftovers_day(day: dict[str, Any]) -> bool:
     """A day that eats the leftovers of another day's dinner."""
     return bool(day.get("uses_leftovers_from")) or day.get("type") == "rester"
-
-
-def release_source(plan: dict[str, Any], day: dict[str, Any]) -> dict[str, Any] | None:
-    """A leftovers day stops being one: the day its food was from no longer makes
-    a double portion, unless another day still eats the leftovers. Returns that
-    day when it changed."""
-    if not is_leftovers_day(day):
-        return None
-    source = cooked_day(plan, day)
-    day["uses_leftovers_from"] = None
-    if source is day:
-        return None
-    still = any(
-        other is not day and other.get("uses_leftovers_from") == source["date"]
-        for other in plan["days"]
-    )
-    if still or not source.get("makes_leftovers"):
-        return None
-    source["makes_leftovers"] = False
-    return source
 
 
 def leftovers_dish(dish: str) -> str:
@@ -141,352 +88,18 @@ def update_total(plan: dict[str, Any]) -> None:
     plan["over_budget"] = bool(budget) and plan["total"] > budget
 
 
-async def _async_offers(planner: MealPlanner, plan: dict[str, Any]) -> list[Offer]:
-    """The offers of the avis the plan is built on (none if it can't be read)."""
-    catalog = plan.get("catalog") or {}
-    if not catalog.get("id"):
-        return []
-    try:
-        return await planner.client.async_get_offers(catalog["id"])
-    except RemaError as err:
-        _LOGGER.debug("Could not load the offers for the plan: %s", err)
-        return []
-
-
-def _rules(settings: dict[str, Any], weekday: bool) -> list[str]:
-    """The family's rules that a dish must follow."""
-    out: list[str] = []
-    allergies = [ALLERGY_DA[a] for a in settings["allergies"]]
-    if settings["allergies_other"].strip():
-        allergies.append(settings["allergies_other"].strip())
-    if allergies:
-        out.append(f"- Allergier – må ALDRIG indgå: {', '.join(allergies)}.")
-    avoid = [AVOID_DA[a] for a in settings["avoid"]]
-    if settings["avoid_other"].strip():
-        avoid.append(settings["avoid_other"].strip())
-    if avoid:
-        out.append(f"- Undgå helt: {', '.join(avoid)}.")
-    if settings["disliked_dishes"]:
-        out.append("- Familien kan ikke lide: " + "; ".join(settings["disliked_dishes"]) + ".")
-    if weekday:
-        out.append(f"- Højst {settings['max_cook_minutes_weekday']} minutters aktiv tilberedning.")
-    if settings["wishes"].strip():
-        out.append(f"- Ønsker: {settings['wishes'].strip()}")
-    out += rule_lines(settings)
-    if target := nutrition_target(settings):
-        out.append(f"- Næring: {target}.")
-    return out
-
-
-def _offer_lines(offers: list[Offer], when: date, late: dict[int, date]) -> list[str]:
-    """The avis's offers that can be bought for a dish on a day, as "o<i> | ..." lines."""
-    lines = []
-    for idx, offer in enumerate(offers):
-        starts = late.get(idx)
-        if starts and starts > when:
-            continue
-        price = f"{offer.price:g} kr." if offer.price is not None else "?"
-        lines.append(f"o{idx} | {offer.heading} | {price} | {offer.quantity or ''}".rstrip(" |"))
-    return lines
-
-
-def _describe(line: dict[str, Any]) -> str:
-    text = str(line["name"])
-    if line.get("amount") and line.get("unit") and line["unit"] != "pk":
-        text += f" ({line['amount']:g} {line['unit']})"
-    return text
-
-
-# ------------------------------------------------------------------ the list follows the plan
-
-
-def _key(name: str) -> str:
-    return spec_for(name).key
-
-
-def resolve_uses(plan: dict[str, Any], day: dict[str, Any]) -> tuple[list[str], list[str]]:
-    """The shopping lines a dish's items are, by name or by what the thing is
-    ("KYLLINGEBRYSTFILET" is the line "Kyllingebryst"), and the items that are
-    on no line."""
-    lines = plan["shopping"]
-    by_name = {str(line["name"]).lower(): line for line in lines}
-    resolved: list[str] = []
-    missing: list[str] = []
-    for name in day.get("uses") or []:
-        line = by_name.get(str(name).lower())
-        if line is None:
-            key = _key(str(name))
-            line = next(
-                (
-                    candidate
-                    for candidate in lines
-                    if (candidate.get("key") or _key(candidate["name"])) == key
-                    and not named_apart(candidate["name"], str(name))
-                ),
-                None,
-            )
-        if line is None:
-            missing.append(str(name))
-        elif line["name"] not in resolved:
-            resolved.append(line["name"])
-    return resolved, missing
-
-
-async def async_sync_shopping(planner: MealPlanner, plan: dict[str, Any]) -> list[dict[str, Any]]:
-    """Make the shopping list follow the plan after a day was changed by hand.
-
-    Every dinner's items are on the list (an item the AI named but left off is
-    added), lines no dinner uses any more leave it (not the family's own: weekly
-    items, added items, items already sent or bought elsewhere), and the amounts
-    follow the recipes (down as well as up, unless set by hand). Only for plans
-    whose dishes say which items they use. Returns the lines removed.
-    """
-    cooked = [d for d in plan["days"] if is_cooked(d)]
-    if not cooked or not all("uses" in d for d in cooked):
-        return []
-    pantry = pantry_words(planner.store.settings["pantry"])
-    new_lines: list[dict[str, Any]] = []
-    for day in cooked:
-        resolved, missing = resolve_uses(plan, day)
-        # The recipe's basic items (salt, karry ...): the family has them.
-        basic = [
-            text.lower()
-            for ingredient in day.get("ingredients") or []
-            if ingredient.get("basic")
-            for text in (
-                str(ingredient.get("name") or ""),
-                str((ingredient.get("product") or {}).get("name") or ""),
-            )
-            if text
-        ]
-        for name in missing:
-            if any(_uses_item(item, name) for item in pantry) or any(
-                text in name.lower() for text in basic
-            ):
-                continue  # the family has it
-            line = planner._clean_line({"name": name, "search": name, "category": "Andet"})
-            if line is None:
-                continue
-            plan["shopping"].append(line)
-            new_lines.append(line)
-            resolved.append(line["name"])
-        day["uses"] = resolved
-    used = {str(name).lower() for d in cooked for name in d["uses"]}
-    removed = [
-        line
-        for line in plan["shopping"]
-        if str(line["name"]).lower() not in used
-        and not (
-            line.get("must_have")
-            or line.get("added")
-            or line.get("sent")
-            or line.get("pantry")
-            or line.get("bought")
-            or line.get("freezer_taken")
-        )
-    ]
-    if removed:
-        plan["shopping"] = [line for line in plan["shopping"] if line not in removed]
-    if new_lines:
-        offers = await _async_offers(planner, plan)
-        first = date.fromisoformat(plan["start_date"])
-        await planner._async_price_lines(
-            new_lines, offers, planner.price_time(first), late_offers(offers, first)
-        )
-    fit_amounts(plan, lower=True)
-    update_total(plan)
-    return removed
-
-
 async def async_sync_plan(planner: MealPlanner, plan_id: str) -> dict[str, Any]:
     """Put the plan's shopping list right by hand (and take removed items off the shop's list)."""
     plan = planner.store.get_plan(plan_id)
     if plan is None:
         raise _invalid("plan_not_found")
-    removed = await async_sync_shopping(planner, plan)
-    await planner.async_unlist(removed)
+    await async_sync(planner, plan)
     await planner.store.async_save()
     planner._notify()
     return plan
 
 
 # ------------------------------------------------------------------ swapping
-
-
-def build_swap_prompt(
-    *,
-    settings: dict[str, Any],
-    plan: dict[str, Any],
-    day: dict[str, Any],
-    offer_lines: list[str],
-    mealie: list[dict[str, Any]] | None = None,
-    own: list[dict[str, Any]] | None = None,
-    earlier: list[str] | None = None,
-    shop: str = "REMA 1000",
-    vegetarian: bool = False,
-) -> str:
-    """Ask the AI for three other dishes for a day."""
-    when = date.fromisoformat(day["date"])
-    others = [
-        d["dish"]
-        for d in plan["days"]
-        if d["date"] != day["date"] and d.get("uses_leftovers_from") != day["date"]
-    ]
-    out = [
-        f"Du er en erfaren dansk madplanlægger. Familien handler i {shop}.",
-        (
-            f"Familien mangler aftensmad {WEEKDAYS_DA[when.weekday()]} {day['date']}. "
-            "Foreslå TRE retter, der er forskellige fra hinanden."
-        )
-        if day.get("type") in NO_DISH
-        else (
-            f"Familien vil skifte aftensmaden {WEEKDAYS_DA[when.weekday()]} {day['date']}: "
-            f"{day['dish']}. Foreslå TRE andre retter, der er forskellige fra hinanden."
-        ),
-        "",
-        "HUSSTAND:",
-        *_household_lines(settings),
-        "",
-        "KRAV:",
-        *_rules(settings, when.weekday() < 5),
-        "- Ikke de andre retter i ugen: " + "; ".join(others) + ".",
-    ]
-    if earlier:
-        out.append(
-            "- Heller ikke retter fra de seneste uger, eller varianter af dem: "
-            + "; ".join(earlier)
-            + "."
-        )
-    if day.get("makes_leftovers"):
-        out.append("- Retten laves i dobbelt portion; resten spises en anden dag.")
-    if vegetarian:
-        out.append("- Alle tre retter SKAL være vegetarretter (intet kød og ingen fisk).")
-    elif day.get("type") == "vegetar":
-        out.append("- Gerne en vegetarret, da den gamle var det.")
-    if offer_lines:
-        out += [
-            "",
-            f"Brug gerne ugens tilbud i {shop} (id | vare | pris | mængde):",
-            *offer_lines,
-        ]
-    if mealie:
-        out += [
-            "",
-            "Familiens egne opskrifter i Mealie – foreslå gerne dem, der passer (skriv deres id "
-            "i mealie, og brug opskriftens navn som dish):",
-            *(f"{r['slug']} | {r['name']}" for r in mealie),
-        ]
-    if own:
-        out += [
-            "",
-            "Fra familiens opskriftssamling (retter de synes om, ❤️ = favorit) – foreslå gerne "
-            "en, der passer (skriv dens id i recipe_id, og brug opskriftens navn som dish):",
-            *(f"{r['id']} | {'❤️ ' if r['favorite'] else ''}{r['name']}" for r in own),
-        ]
-    out += [
-        "",
-        "SVARFORMAT: Svar KUN med gyldig JSON uden markdown, præcis sådan:",
-        json.dumps(
-            {
-                "options": [
-                    {
-                        "dish": "Kyllingewok med nudler og broccoli",
-                        "type": "normal | vegetar",
-                        "active_minutes": 20,
-                        "total_minutes": 25,
-                        "why": "Én kort sætning, fx hvilket tilbud den bruger",
-                        "mealie": None,
-                        "recipe_id": None,
-                    }
-                ]
-            },
-            ensure_ascii=False,
-        ),
-    ]
-    return "\n".join(out)
-
-
-def build_swap_items_prompt(
-    *,
-    settings: dict[str, Any],
-    plan: dict[str, Any],
-    day: dict[str, Any],
-    dish: str,
-    offer_lines: list[str],
-    known_uses: bool,
-    ingredients: list[str] | None = None,
-    shop: str = "REMA 1000",
-) -> str:
-    """Ask the AI for the shopping items of the new dish."""
-    others = [
-        d["dish"]
-        for d in plan["days"]
-        if d["date"] != day["date"]
-        and not d.get("uses_leftovers_from")
-        and d.get("type") != "rester"
-    ]
-    servings = int(day.get("servings") or 4)
-    out = [
-        f"Du er en erfaren dansk madplanlægger. Familien handler i {shop}.",
-        f'Aftensmaden {day["date"]} bliver "{dish}".'
-        if day.get("type") in NO_DISH
-        else f'Retten "{day["dish"]}" {day["date"]} skiftes ud med "{dish}".',
-        f"Den skal laves til {servings} personer"
-        + (" i dobbelt portion (rester en anden dag)." if day.get("makes_leftovers") else "."),
-        "",
-        "HUSSTAND:",
-        *_household_lines(settings),
-        "",
-        "Indkøbslisten har nu: " + ", ".join(_describe(line) for line in plan["shopping"]) + ".",
-        f"Ugens andre retter: {'; '.join(others)}.",
-        f"Basisvarer familien har (skal IKKE på listen): {settings['pantry'].strip() or 'salt og peber'}.",
-        "",
-        "Svar med:",
-        "- add: de varer, der skal købes til den nye ret (navn, mængde som tal, enhed g/kg/ml/l "
-        "eller pk/stk, søgeord til REMA's varesøgning, kategori og evt. tilbuddets id). Står en "
-        "vare allerede på listen, og skal der mere til, så skriv kun den ekstra mængde.",
-        "- uses: navnene på ALLE de varer fra listen og fra add, som den nye ret bruger.",
-        "Brug de nemmeste hverdagsvarer (hakkede tomater på dåse til kødsovs, ikke friske tomater).",
-        *([f"Familiens egen opskrift bruger: {', '.join(ingredients)}."] if ingredients else []),
-        *(
-            [
-                "Står der en REMA-vare i parentes, så brug den vares navn som søgeord – det er "
-                "den vare, opskriften er lavet til. Basisvarer kommer kun på listen, hvis "
-                "familien ikke har dem."
-            ]
-            if ingredients and any("(REMA-vare:" in i for i in ingredients)
-            else []
-        ),
-    ]
-    if not known_uses:
-        out.append(
-            "- remove: navnene på de varer på listen, som KUN blev købt til den gamle ret "
-            "(ikke varer, som ugens andre retter også bruger)."
-        )
-    if offer_lines:
-        out += ["", "Ugens tilbud (id | vare | pris | mængde):", *offer_lines]
-    out += [
-        "",
-        "SVARFORMAT: Svar KUN med gyldig JSON uden markdown, præcis sådan:",
-        json.dumps(
-            {
-                "add": [
-                    {
-                        "name": "Kyllingebryst",
-                        "amount": 600,
-                        "unit": "g",
-                        "search": "kyllingebryst",
-                        "category": "Kød",
-                        "offer": "o4",
-                    }
-                ],
-                "uses": ["Kyllingebryst", "Broccoli"],
-                "remove": ["Lasagneplader"],
-            },
-            ensure_ascii=False,
-        ),
-    ]
-    return "\n".join(out)
 
 
 def _clean_option(raw: Any) -> dict[str, Any] | None:
@@ -506,23 +119,11 @@ def _clean_option(raw: Any) -> dict[str, Any] | None:
         "active_minutes": minutes(raw.get("active_minutes")),
         "total_minutes": minutes(raw.get("total_minutes")),
         "why": str(raw.get("why") or "").strip()[:300],
-        "mealie": str(raw["mealie"])[:200] if raw.get("mealie") else None,
-        "recipe_id": str(raw["recipe_id"])[:40] if raw.get("recipe_id") else None,
+        **{
+            key: str(raw[key])[:500] if raw.get(key) else None
+            for key in ("recipe_id", "mealie", "slug", "url", "source")
+        },
     }
-
-
-async def _async_mealie_list(planner: MealPlanner) -> list[dict[str, Any]]:
-    """The family's recipes in Mealie (names), when the plan should start from them."""
-    if not (planner.store.settings["mealie_recipes"] and planner.mealie.available):
-        return []
-    try:
-        return [
-            {"slug": r["slug"], "name": r.get("name") or r["slug"]}
-            for r in await planner.mealie.async_summaries()
-        ][:150]
-    except MealieError as err:
-        _LOGGER.debug("Could not read the recipes in Mealie: %s", err)
-        return []
 
 
 def _target(
@@ -546,72 +147,26 @@ async def async_swap_options(
     leftovers: str = "day",
     vegetarian: bool = False,
 ) -> dict[str, Any]:
-    """Three other dishes for a day (or, with leftovers="source", for the day a
-    leftovers day is from)."""
+    """Three other dishes for a day (or, with leftovers="source", for the day a leftovers
+    day is from): real recipes that fit the week, others when it is asked again."""
     plan, picked = _plan_and_day(planner, plan_id, day_date)
     day, detach = _target(plan, picked, leftovers)
     if detach:  # asked as a day without a dish: nothing of it to replace
         day = {**day, "type": EMPTY_TYPE, "dish": "", "makes_leftovers": False}
-    if not planner.ai_available():
-        raise _invalid("no_ai_task")
-    offers = await _async_offers(planner, plan)
-    when = date.fromisoformat(day["date"])
-    late = late_offers(offers, date.fromisoformat(plan["start_date"]))
-    mealie = await _async_mealie_list(planner)
-    earlier = planner.store.recent_dishes(
-        date.fromisoformat(plan["start_date"]), planner.store.settings["no_repeat_weeks"]
-    )
-    recent = [d["dish"] for d in plan["days"]] + earlier
-    own = prompt_recipes(planner.store, recent)
-    prompt = build_swap_prompt(
-        settings=_with_dislikes(planner),
-        plan=plan,
-        day=day,
-        offer_lines=_offer_lines(offers, when, late),
-        mealie=mealie,
-        own=own,
-        earlier=earlier,
-        shop=planner.shop,
-        vegetarian=vegetarian,
-    )
-    raw = await planner._async_ask_ai(prompt, "REMA 1000 andre retter")
-    options = [o for o in (_clean_option(item) for item in raw.get("options") or []) if o]
-    known = {r["slug"] for r in mealie}
-    ours = {r["id"] for r in own}
-    for option in options:
-        if option["mealie"] not in known:
-            option["mealie"] = None
-        if option["recipe_id"] not in ours:
-            option["recipe_id"] = None
-    # A suggestion the family had in the last weeks is no suggestion.
-    avoid = [
-        d["dish"] for d in plan["days"] if d["date"] != day["date"] and d is not picked
-    ] + earlier
-    fresh = [o for o in options if matches_any(o["dish"], avoid) is None]
-    options = (fresh or options)[:3]
+    seen = planner.suggested.setdefault(f"{plan['id']} {day['date']} {vegetarian}", set())
+    options = await cd.async_swap_options(planner, plan, day, vegetarian=vegetarian, seen=seen)
     if not options:
-        raise _failed("swap_failed", error="AI'en kom ikke med nogen forslag")
+        raise _failed("swap_failed", error="ingen af opskrifterne passer til dagen")
+    names = {o["dish"] for o in options}
+    if names & seen:  # they have been round them all
+        seen.clear()
+    seen |= names
     return {
         "plan_id": plan["id"],
         "date": day["date"],
         "dish": picked["dish"] if detach else day["dish"],
         "options": options,
     }
-
-
-def _with_dislikes(planner: MealPlanner) -> dict[str, Any]:
-    """The settings, with the collection's thumbs-down dishes among the dishes they don't like."""
-    settings = planner.store.settings
-    return {
-        **settings,
-        "disliked_dishes": [*settings["disliked_dishes"], *disliked_names(planner.store)],
-    }
-
-
-def _names(items: Any) -> list[str]:
-    if not isinstance(items, list):
-        return []
-    return [str(n).strip()[:200] for n in items if isinstance(n, str) and n.strip()]
 
 
 async def async_swap_dish(
@@ -621,139 +176,77 @@ async def async_swap_dish(
     option: dict[str, Any],
     leftovers: str = "day",
 ) -> dict[str, Any]:
-    """Put another dish on a day: its shopping items, prices and recipe.
+    """Put another dish on a day, with its recipe; the shopping list follows the recipe.
 
     On a leftovers day the dish is cooked that day, and the day the leftovers
     were from no longer makes a double portion (unless leftovers="source": then
-    that day's dish is changed, and the leftovers follow it).
+    that day's dish is changed, and the leftovers follow it). The AI only writes the recipe
+    of a dish there is none for; when it can't, the day keeps the dish it has.
     """
     plan, picked = _plan_and_day(planner, plan_id, day_date)
     day, detach = _target(plan, picked, leftovers)
     choice = _clean_option(option)
     if choice is None:
         raise _invalid("swap_failed", error="ingen ret valgt")
-    if not planner.ai_available():
+    recipe = await _async_choice(planner, choice)
+    if recipe is None and not planner.ai_available():
         raise _invalid("no_ai_task")
-    settings = _with_dislikes(planner)
-    offers = await _async_offers(planner, plan)
-    first = date.fromisoformat(plan["start_date"])
-    late = late_offers(offers, first)
-    cooked = [
-        d for d in plan["days"] if not d.get("uses_leftovers_from") and d.get("type") != "rester"
-    ]
-    # Plans from 0.7.0 know every dish's items: the old dish's own are found here.
-    known_uses = (
-        detach
-        or day.get("type") in NO_DISH
-        or (bool(day.get("uses")) and all("uses" in d for d in cooked))
-    )
-    recipe: dict[str, Any] | None = None
-    if choice["mealie"]:
-        try:
-            recipe = await planner.mealie.async_recipe(choice["mealie"])
-        except MealieError as err:
-            _LOGGER.debug("Could not read %s from Mealie: %s", choice["mealie"], err)
-    # The family's own recipe for the dish, when they have one they like.
-    own = find_recipe(planner.store, choice["recipe_id"]) or favorite_recipe(
-        planner.store, choice["dish"]
-    )
-    if own is None:
-        choice["recipe_id"] = None
-    else:
-        choice["recipe_id"] = own["id"]
-        if own["ingredients"]:
-            recipe = {"ingredients": ingredient_texts(own)}
-    prompt = build_swap_items_prompt(
-        settings=settings,
-        plan=plan,
-        day={**day, "type": EMPTY_TYPE, "dish": "", "makes_leftovers": False} if detach else day,
-        dish=choice["dish"],
-        offer_lines=_offer_lines(offers, date.fromisoformat(day["date"]), late),
-        known_uses=known_uses,
-        ingredients=recipe["ingredients"] if recipe else None,
-        shop=planner.shop,
-    )
-    raw = await planner._async_ask_ai(prompt, "REMA 1000 ny ret")
-
+    new = copy.deepcopy(day)
     if detach:
-        # Leftovers no more: a day of its own, and the food day cooks one portion.
-        release_source(plan, day)
-        _empty(day)
-    # The old dish's own items leave the list (a deleted dish has none left).
-    if day.get("type") in NO_DISH:
-        remove: set[str] = set()
-    elif known_uses:
-        others = {name.lower() for d in cooked if d is not day for name in d.get("uses") or []}
-        remove = {n.lower() for n in day.get("uses") or []} - others
-    else:
-        remove = {n.lower() for n in _names(raw.get("remove"))}
-    gone = [
-        line
-        for line in plan["shopping"]
-        if not (line.get("must_have") or line.get("added")) and line["name"].lower() in remove
-    ]
-    plan["shopping"] = [line for line in plan["shopping"] if line not in gone]
-    await planner.async_unlist(gone)
-
-    # The new dish's items: more of one already on the list, or a new line.
-    new_lines: list[dict[str, Any]] = []
-    for item in raw.get("add") or []:
-        line = planner._clean_line(item)
-        if line is None:
-            continue
-        same = next(
-            (
-                existing
-                for existing in plan["shopping"]
-                if existing["name"].lower() == line["name"].lower()
-                and existing.get("unit") == line["unit"]
-                and not existing.get("must_have")
-                and not existing.get("sent")  # already in the REMA app: buy the extra apart
-            ),
-            None,
-        )
-        if same is not None and line["amount"]:
-            same["amount"] = (same.get("amount") or 0) + line["amount"]
-            new_lines.append(same)
-            continue
-        plan["shopping"].append(line)
-        new_lines.append(line)
-    await planner._async_price_lines(new_lines, offers, planner.price_time(first), late)
-
-    day.update(
+        _empty(new)  # leftovers no more: a day of its own
+    # Chosen by the family: nothing to approve, and nothing left of the dish before it.
+    for key in ("new_dish", "ai_recipe", "why", "cooked_for", "recipe_error", "nutrition"):
+        new.pop(key, None)
+    new.update(
         dish=choice["dish"],
         type=choice["type"],
         favorite_id=None,
-        active_minutes=choice["active_minutes"] or day.get("active_minutes", 0),
-        total_minutes=choice["total_minutes"] or day.get("total_minutes", 0),
-        uses=_names(raw.get("uses")),
-        mealie=choice["mealie"],
-        recipe_id=choice["recipe_id"],
+        active_minutes=choice["active_minutes"],
+        total_minutes=choice["total_minutes"],
+        uses=[],
+        mealie=recipe.get("mealie") if recipe else None,
+        recipe_id=recipe.get("id") if recipe else None,
+        ingredients=[],
+        steps=[],
+        tip="",
     )
-    day.pop("new_dish", None)  # chosen by the family: nothing to approve
-    if own is not None:
+    if recipe is None:
+        new["ai_recipe"] = True
+    await planner._async_recipe(new, plan)
+    if error := new.get("recipe_error"):
+        _LOGGER.warning("The recipe for %s could not be written: %s", choice["dish"], error)
+        raise _failed("swap_failed", error=error)
+    if own := find_recipe(planner.store, new["recipe_id"]):
         own["times_planned"] = own.get("times_planned", 0) + 1
         own["last_planned"] = day["date"]
-    if own is not None and (
-        exact := put_exact_products(plan, day, own, recipe_factor(planner.store.settings, own, day))
-    ):
-        await planner._async_price_lines(exact, offers, planner.price_time(first), late)
-    update_total(plan)
-    await planner._async_recipe(day, plan)
+    day.clear()
+    day.update(new)
     for leftover in plan["days"]:
         if leftover.get("uses_leftovers_from") == day["date"]:
             leftover["dish"] = leftovers_dish(choice["dish"])
             await planner._async_recipe(leftover, plan)
-    await planner.async_unlist(await async_sync_shopping(planner, plan))
-    update_total(plan)
+    await async_sync(planner, plan, new_days=[day["date"]])
+    await _async_changed(planner, plan)
+    return plan
+
+
+async def _async_choice(planner: MealPlanner, choice: dict[str, Any]) -> dict[str, Any] | None:
+    """The recipe for the dish the family chose: the one suggested, or their own by its name."""
+    try:
+        found = await cd.async_take(planner, choice)
+    except (HomeAssistantError, RemaError, MealieError) as err:
+        _LOGGER.warning("Could not read the recipe for %s: %s", choice["dish"], err)
+        found = None
+    if found is None:
+        found = favorite_recipe(planner.store, choice["dish"])
+    return found if found and found.get("ingredients") else None
+
+
+async def _async_changed(planner: MealPlanner, plan: dict[str, Any]) -> None:
+    """A plan's dinners were changed: save it, fill Mealie's calendar and tell the panel."""
     await planner.store.async_save()
     await planner.async_mealie_sync(plan)
     planner._notify()
-    if day.get("recipe_error"):
-        _LOGGER.warning(
-            "The recipe for %s could not be written: %s", day["dish"], day["recipe_error"]
-        )
-    return plan
 
 
 # ------------------------------------------------------------------ pantry
@@ -788,7 +281,7 @@ def pantry_needs(plan: dict[str, Any], pantry: str) -> list[dict[str, Any]]:
             {"date": day["date"], "dish": day["dish"], "name": ing["name"], "amount": ing["amount"]}
             for day in plan["days"]
             for ing in day.get("ingredients") or []
-            if _uses_item(item, ing.get("name") or "")
+            if in_pantry(ing.get("name") or "", [item])
         ]
         if not uses:
             continue
@@ -952,40 +445,7 @@ async def async_remove_line(planner: MealPlanner, plan_id: str, line_id: str) ->
 
 
 def _is_cooked(day: dict[str, Any]) -> bool:
-    return (
-        not day.get("uses_leftovers_from")
-        and day.get("type") not in ("rester", *NO_DISH)
-        and bool(day.get("dish"))
-    )
-
-
-def _ingredient_lines(plan: dict[str, Any], day: dict[str, Any]) -> set[str]:
-    """Shopping lines (ids) a day's recipe uses, by its items or its ingredients' names."""
-    lines = [
-        line
-        for line in plan["shopping"]
-        if not line.get("must_have") and not line.get("added") and line.get("id")
-    ]
-    if "uses" in day:
-        wanted = {name.lower() for name in day.get("uses") or []}
-        return {line["id"] for line in lines if line["name"].lower() in wanted}
-    found: set[str] = set()
-    for ing in day.get("ingredients") or []:
-        words = set(_tokens(str(ing.get("name") or "")))
-        for line in lines:
-            name = set(_tokens(line["name"]))
-            if name and (name <= words or (words and words <= name)):
-                found.add(line["id"])
-    return found
-
-
-def own_lines(plan: dict[str, Any], day: dict[str, Any]) -> set[str]:
-    """The shopping lines only this dish uses (not shared with another dish)."""
-    others: set[str] = set()
-    for other in plan["days"]:
-        if other is not day and _is_cooked(other):
-            others |= _ingredient_lines(plan, other)
-    return _ingredient_lines(plan, day) - others
+    return is_cooked(day)
 
 
 def _empty(day: dict[str, Any]) -> None:
@@ -1016,17 +476,10 @@ async def async_approve_day(planner: MealPlanner, plan_id: str, day_date: str) -
         raise _invalid("day_not_new")
     recipe = recipe_from_day(day)
     ingredients = []
-    for raw in recipe["ingredients"]:
+    for index, raw in enumerate(recipe["ingredients"]):
         item = dict(raw)
-        line = next(
-            (
-                line
-                for line in plan["shopping"]
-                if line.get("product") and not line.get("must_have") and _names_match(line, item)
-            ),
-            None,
-        )
-        if line is not None:
+        line = line_of(plan, day, index)
+        if line is not None and line.get("product"):
             product = line["product"]
             item["product"] = {
                 "id": product["id"],
@@ -1042,6 +495,21 @@ async def async_approve_day(planner: MealPlanner, plan_id: str, day_date: str) -
     return plan
 
 
+async def async_keep_day(
+    planner: MealPlanner, plan_id: str, day_date: str, why: list[str]
+) -> dict[str, Any]:
+    """The family has the dinner though it doesn't suit them, for the reasons they were
+    shown; none takes it back. What is bought for it is still asked about by itself."""
+    plan, day = _plan_and_day(planner, plan_id, day_date)
+    if why:
+        day["unsafe_ok"] = {"dish": day.get("dish"), "why": why}
+    else:
+        day.pop("unsafe_ok", None)
+    await planner.store.async_save()
+    planner._notify()
+    return plan
+
+
 async def async_clear_day(
     planner: MealPlanner, plan_id: str, day_date: str, skip: bool = False
 ) -> dict[str, Any]:
@@ -1052,57 +520,47 @@ async def async_clear_day(
     items, so it can be taken back (:func:`async_restore_day`).
     """
     plan, day = _plan_and_day(planner, plan_id, day_date)
-    removed = _take_day_away(plan, day)
-    source = day.get("uses_leftovers_from")
-    release_source(plan, day)
-    if source and skip:
-        day["uses_leftovers_from"] = source  # kept aside as it was, for taking it back
+    leftovers = _empty_leftovers(plan, day)
+    aside: dict[str, Any] = {}
     if skip:
         if day.get("mealie_entry"):
             plan.setdefault("skipped_entries", []).append(day["mealie_entry"])
-        aside = plan.setdefault("skipped_days", {})
-        aside[day["date"]] = {
-            "day": copy.deepcopy(day),
-            "lines": copy.deepcopy(removed["lines"]),
-            "leftovers": removed["leftovers"],
-        }
+        aside = {"day": copy.deepcopy(day), "lines": [], "leftovers": leftovers}
+        plan.setdefault("skipped_days", {})[day["date"]] = aside
         plan["days"] = [d for d in plan["days"] if d is not day]
         plan["skipped"] = sorted({*(plan.get("skipped") or []), day["date"]})
     else:
         _empty(day)
         day["mealie"] = None
-    await planner.async_unlist(removed["lines"])
-    await planner.async_unlist(await async_sync_shopping(planner, plan))
-    update_total(plan)
-    await planner.store.async_save()
-    await planner.async_mealie_sync(plan)
-    planner._notify()
+    left = await async_sync(planner, plan)
+    if skip:
+        # What the family said about its items comes back with the day.
+        aside["lines"] = copy.deepcopy(left)
+    await _async_changed(planner, plan)
     return plan
 
 
-def _take_day_away(plan: dict[str, Any], day: dict[str, Any]) -> dict[str, Any]:
-    """Take a day's dish out of the plan: its own items leave the list, and the
-    days that eat its leftovers are emptied. Returns {lines, leftovers} as they were."""
-    removed = own_lines(plan, day) if _is_cooked(day) else set()
-    lines = [line for line in plan["shopping"] if line.get("id") in removed]
-    plan["shopping"] = [line for line in plan["shopping"] if line.get("id") not in removed]
+def _empty_leftovers(plan: dict[str, Any], day: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The days that eat a day's leftovers are emptied, when its dish goes. Returns them as
+    they were."""
     leftovers: dict[str, dict[str, Any]] = {}
     for other in plan["days"]:
         if other is not day and other.get("uses_leftovers_from") == day["date"]:
             leftovers[other["date"]] = copy.deepcopy(other)
             _empty(other)
-    return {"lines": lines, "leftovers": leftovers}
+    return leftovers
 
 
 async def async_restore_day(planner: MealPlanner, plan_id: str, day_date: str) -> dict[str, Any]:
-    """Take a skipped day back: with its dish and items as they were when it was
-    skipped (the leftovers days too, if nothing else was chosen for them), or
-    empty for a new dish when it was skipped before that was kept."""
+    """Take a skipped day back: with its dish, and what the family had said about its items
+    (the leftovers days too, if nothing else was chosen for them), or empty for a new dish
+    when it was skipped before that was kept."""
     plan = planner.store.get_plan(plan_id)
     if plan is None:
         raise _invalid("plan_not_found")
     if day_date not in (plan.get("skipped") or []):
         raise _invalid("day_not_skipped")
+    know_lines(plan, planner.store.settings)
     plan["skipped"] = [d for d in plan["skipped"] if d != day_date]
     aside = (plan.get("skipped_days") or {}).pop(day_date, None)
     if aside:
@@ -1122,11 +580,14 @@ async def async_restore_day(planner: MealPlanner, plan_id: str, day_date: str) -
             if back and other.get("type") == EMPTY_TYPE and not other.get("dish"):
                 other.clear()
                 other.update(back)
+                other["dish"] = leftovers_dish(str(day["dish"]))
         if source := day.get("uses_leftovers_from"):
-            # Leftovers again, if the food day still cooks; else a day to fill.
+            # Leftovers again, if the food day still cooks (whatever it cooks now); else a
+            # day to fill.
             food = next((d for d in plan["days"] if d["date"] == source), None)
             if food is not None and _is_cooked(food):
-                food["makes_leftovers"] = True
+                day["dish"] = leftovers_dish(str(food["dish"]))
+                await planner._async_recipe(day, {**plan, "days": [*plan["days"], day]})
             else:
                 _empty(day)
                 day["mealie"] = None
@@ -1136,12 +597,8 @@ async def async_restore_day(planner: MealPlanner, plan_id: str, day_date: str) -
         _empty(day)
         day["mealie"] = None
     plan["days"] = sorted([*plan["days"], day], key=lambda d: d["date"])
-    # Another day that shared its items may have been changed or deleted meanwhile.
-    await planner.async_unlist(await async_sync_shopping(planner, plan))
-    update_total(plan)
-    await planner.store.async_save()
-    await planner.async_mealie_sync(plan)
-    planner._notify()
+    await async_sync(planner, plan)
+    await _async_changed(planner, plan)
     return plan
 
 
@@ -1154,16 +611,11 @@ async def async_set_day_text(
     if not text:
         raise _invalid("day_text_required")
     plan, day = _plan_and_day(planner, plan_id, day_date)
-    removed = _take_day_away(plan, day)
-    release_source(plan, day)
+    _empty_leftovers(plan, day)
     _empty(day)
     day.update(dish=text, type=TEXT_TYPE, mealie=None, makes_leftovers=False)
-    await planner.async_unlist(removed["lines"])
-    await planner.async_unlist(await async_sync_shopping(planner, plan))
-    update_total(plan)
-    await planner.store.async_save()
-    await planner.async_mealie_sync(plan)
-    planner._notify()
+    await async_sync(planner, plan)
+    await _async_changed(planner, plan)
     return plan
 
 
@@ -1174,8 +626,7 @@ async def async_set_leftovers(
 
     ``source_date``: the day the food is from (default: the nearest day before
     with a dinner). The day's own dish and its own items leave the list, and
-    the food day is cooked in a double portion (its recipe is made again for
-    that, and the list grows to match).
+    the food day is cooked for that day too (its recipe's amounts and the list grow).
     """
     plan, day = _plan_and_day(planner, plan_id, day_date)
     sources = [d for d in plan["days"] if d["date"] < day["date"] and _is_cooked(d)]
@@ -1187,8 +638,7 @@ async def async_set_leftovers(
         raise _invalid("leftovers_no_source")
     if day.get("uses_leftovers_from") == source["date"]:
         return plan
-    removed = _take_day_away(plan, day)
-    release_source(plan, day)
+    _empty_leftovers(plan, day)
     _empty(day)
     day.update(
         type="rester",
@@ -1197,18 +647,59 @@ async def async_set_leftovers(
         mealie=None,
         servings=source.get("servings"),
     )
-    await planner.async_unlist(removed["lines"])
     await planner._async_recipe(day, plan)
-    if not source.get("makes_leftovers"):
-        source["makes_leftovers"] = True
-        try:
-            await planner._async_recipe(source, plan)  # for two dinners
-        except HomeAssistantError as err:
-            _LOGGER.warning("The recipe for %s could not be made again: %s", source["dish"], err)
-    await planner.async_unlist(await async_sync_shopping(planner, plan))
-    update_total(plan)
+    await async_sync(planner, plan)
+    await _async_changed(planner, plan)
+    return plan
+
+
+async def async_set_people(
+    planner: MealPlanner, plan_id: str, day_date: str, people: int
+) -> dict[str, Any]:
+    """How many eat on a day ("8 på lørdag"): the dinner's amounts follow, also when it is
+    eaten as leftovers that day, and the list with them. A guest counts as an adult; fewer
+    than the household is a share of it."""
+    plan, day = _plan_and_day(planner, plan_id, day_date)
+    settings = planner.store.settings
+    follow_dinners(plan, settings)  # the amounts as they are, known to be for those before
+    size, home = len(settings["household"]) or 2, household_portions(settings)
+    people = max(1, min(40, people))
+    if people == size:
+        day.pop("people", None)
+        day.pop("guests", None)
+    else:
+        day["people"] = people
+        day["guests"] = (
+            float(people - size) if people > size else round(home * (people / size - 1), 2)
+        )
+    await async_sync(planner, plan)
+    await _async_changed(planner, plan)
+    return plan
+
+
+async def async_say_home(
+    planner: MealPlanner, plan_id: str, name: str, have: bool
+) -> dict[str, Any]:
+    """The answer to "Tjek hjemme": the family has it, or it goes on the list, as much as the
+    dishes say. A dish chosen later that uses it is a new question."""
+    plan = planner.store.get_plan(plan_id)
+    if plan is None:
+        raise _invalid("plan_not_found")
+    row = next((r for r in plan.get("check_home") or [] if r["name"] == name), None)
+    if row is None:
+        raise _invalid("line_not_found")
+    if not have:
+        line = _new_line(
+            name[:1].upper() + name[1:], name, line_category(name), added=False, at_home=name
+        )
+        if total := _sum_amounts(row["amounts"]):
+            line.update(amount=total[0], unit=total[1])
+        await planner._async_match(line, planner.price_time(date.fromisoformat(plan["start_date"])))
+        plan["shopping"].append(line)
+    said = plan.setdefault("home_said", {})
+    said[name] = sorted({*(said.get(name) or []), *(row.get("dishes") or [])})
+    await async_sync(planner, plan)
     await planner.store.async_save()
-    await planner.async_mealie_sync(plan)
     planner._notify()
     return plan
 
@@ -1216,7 +707,7 @@ async def async_set_leftovers(
 # ------------------------------------------------------------------ moving a dish
 
 # What belongs to the date, not to the dinner: it stays when dinners change places.
-_DATE_KEYS = ("date", "weekday", "mealie_entry")
+_DATE_KEYS = ("date", "weekday", "mealie_entry", "guests", "people")
 
 
 def _move_problems(plan: dict[str, Any]) -> set[tuple[str, str]]:
@@ -1268,9 +759,8 @@ async def async_move_day(
     if new := sorted(_move_problems(plan) - before):
         plan["days"] = saved
         raise _invalid(new[0][0])
-    await planner.store.async_save()
-    await planner.async_mealie_sync(plan)
-    planner._notify()
+    await async_sync(planner, plan)
+    await _async_changed(planner, plan)
     return plan
 
 
@@ -1283,12 +773,17 @@ async def async_review_line(
     line_id: str,
     action: str,
     product_id: int | None = None,
+    shown: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The family's answer to a line: keep the product (and use it for this
     ingredient from now on), choose another, leave the line out as the wrong
     product (and not take it for the ingredient again), leave it out because
     it is in the house already (nothing learned), take it back in, or forget
-    the choice remembered for the ingredient."""
+    the choice remembered for the ingredient.
+
+    ``shown``: the product and the reasons on the family's screen ({for, why}). A yes to
+    something they can't have is for that; the line may have changed since ("unkeep"
+    takes the yes back)."""
     if action == "choose":
         if product_id is None:
             raise _invalid("product_required")
@@ -1299,9 +794,19 @@ async def async_review_line(
     line = next((item for item in plan["shopping"] if item.get("id") == line_id), None)
     if line is None:
         raise _invalid("line_not_found")
+    know_lines(plan, planner.store.settings)
     key = choice_key(line)
     product = line.get("product") or {}
-    if action == "keep":
+    if action != "forget":
+        for said in ("covers", "beside"):
+            line.pop(said, None)  # said anew: about the dinners it is for now
+        line.pop("cleared", None)
+    if action == "keep" and not as_shown(line, shown):
+        raise _invalid("unsafe_changed", item=str(line["name"]), why=", ".join(line["unsafe"]))
+    if action == "unkeep":
+        take_back(line, planner.store.approved)
+        line.pop("reviewed", None)
+    elif action == "keep":
         line["reviewed"] = True
         line.pop("skipped", None)
         approve(line, planner.store.approved)
@@ -1332,14 +837,15 @@ async def async_review_line(
         line.pop("reviewed", None)
         line.pop("have", None)
     elif action == "forget":
-        await planner.store.async_forget_choice(key, planner.shop)
+        for known in {key, broad_choice_key(line)} - {""}:
+            await planner.store.async_forget_choice(known, planner.shop)
         line.pop("remembered", None)
         line.pop("reviewed", None)
         if line.get("note") == "Jeres valg fra en tidligere madplan":
             line["note"] = None
     else:
         raise _invalid("unknown_action", action=action)
-    update_total(plan)
+    await async_sync(planner, plan)
     await planner.store.async_save()
     planner._notify()
     return plan
@@ -1365,7 +871,9 @@ async def async_edit_line(
     line = next((item for item in plan["shopping"] if item.get("id") == line_id), None)
     if line is None:
         raise _invalid("line_not_found")
+    know_lines(plan, planner.store.settings)
     if delete:
+        take_off(plan, line)
         plan["shopping"] = [item for item in plan["shopping"] if item is not line]
         await planner.async_unlist([line])
     elif bought is not None:
@@ -1385,17 +893,19 @@ async def async_edit_line(
             raise _invalid("product_not_found")
         product = products[0]
         spec = line_spec(line)
-        count = packages or (
-            line_packages(line, product, spec.piece_g)
-            if not line.get("added")
-            else int(line.get("packages") or 1)
+        own_number = packages or line.get("packages_set") or line.get("added")
+        count = int(
+            (packages or line.get("packages") or 1)
+            if own_number
+            else line_packages(line, product, spec.piece_g)
         )
         previous = (line.get("product") or {}).get("id")
         planner._apply(line, product, max(1, min(99, count)))
-        line.update(product_id=product.id, avis_item=None, note=None, confidence="high")
+        line.update(product_id=product.id, avis_item=None, note=None)
         for key in ("price_source", "alternatives", "skipped"):
             line.pop(key, None)
         line["reviewed"] = True
+        settle(line)
         # Chosen by hand: the product the family wants for this ingredient from now on.
         if not line.get("must_have") and not line.get("added"):
             await planner.store.async_remember_choice(
@@ -1404,13 +914,14 @@ async def async_edit_line(
     elif packages is not None:
         count = max(1, min(99, packages))
         line["packages"] = count
-        line["packages_set"] = True  # the family's amount: the plan's changes keep it
+        line["packages_set"] = count  # the family's amount: the plan's changes keep it
+        line.pop("covers", None)
         item = line.get("product") or line.get("avis_item") or {}
         price = item.get("price")
         line["cost"] = round(count * price, 2) if price else None
         if line.get("product"):
             line["product_id"] = line["product"]["id"]  # keep it as chosen
-    update_total(plan)
+    await async_sync(planner, plan)
     await planner.store.async_save()
     planner._notify()
     return plan

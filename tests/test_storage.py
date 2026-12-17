@@ -11,9 +11,11 @@ from custom_components.middagsro.storage import (
     DEFAULT_SETTINGS,
     MAX_PLANS,
     RemaPlanStore,
+    StoreLostError,
     clean_settings,
     plan_period,
 )
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
@@ -274,3 +276,84 @@ async def test_timeline(hass: HomeAssistant, hass_storage: dict[str, Any]) -> No
     assert plan_period(late) == ("2026-10-18", "2026-10-23")
     first = store.timeline(date(2026, 10, 19), 6)[:3]
     assert [(e["plan_id"], e["skipped"]) for e in first] == [("late", True)] * 3
+
+
+# ------------------------------------------------------------------ a store that is broken
+
+
+def _stored(hass_storage: dict[str, Any], **data: Any) -> None:
+    key = "middagsro.e.mealplans"
+    hass_storage[key] = {"version": 1, "minor_version": 1, "key": key, "data": data}
+
+
+async def test_broken_records_leave_one_by_one(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """A null plan, a day without a date, a line that is text: the rest is kept, and so is a
+    copy of what could not be used."""
+    good, odd = make_plan("good"), make_plan("odd")
+    odd["days"] = [odd["days"][0], None, {"dish": "Tacos"}, {**odd["days"][1], "steps": "kog"}]
+    odd["shopping"] = [odd["shopping"][0], None, "løg", {"name": None}]
+    lasagne = {"id": "r1", "name": "Lasagne", "ingredients": None, "rating": "like"}
+    _stored(
+        hass_storage,
+        settings={"allergies": ["nuts"], "days": 5, "household": 7, "budget": "mange"},
+        plans=[None, good, odd, {**make_plan("bad"), "end_date": "snart"}, {"id": "x"}, 4],
+        freezer_plans={"a": 1},
+        choices=["x"],
+        holds={"1": {"g": 400, "stk": float("inf")}, "2": 5},
+        approved="ja",
+        watch=3,
+        recipes=[lasagne, {"id": "r2"}, "Tacos", {"id": "r3", "name": "X", "ingredients": [None]}],
+        making={"start": "2026-10-18"},
+        answers=[None, {"plan_id": "good"}],
+    )
+    store = RemaPlanStore(hass, "e")
+    await store.async_load()
+    assert store.settings["allergies"] == ["nuts"] and store.settings["days"] == 5
+    assert store.settings["household"] == DEFAULT_SETTINGS["household"]
+    assert [p["id"] for p in store.plans] == ["good", "odd"]
+    assert (len(store.plans[1]["days"]), len(store.plans[1]["shopping"])) == (1, 1)
+    assert [r["name"] for r in store.recipes] == ["Lasagne"]
+    assert store.making == {"start": "2026-10-18"} and len(store.answers) == 1
+    assert (store.choices, store.approved, store.watch) == ({}, {}, [])
+    assert store.holds == {"1": {"g": 400.0}}
+    kept = hass_storage["middagsro.e.broken"]["data"]["records"]
+    assert {"setting": "household", "value": 7} in kept
+    assert len(kept) >= 10
+    await store.async_save()  # ... and it can be written again
+
+
+@pytest.mark.parametrize("raw", [{"allergies": 1}, {"avoid": "svin"}, ["x"]])
+async def test_never_guess_that_there_are_no_allergies(
+    hass: HomeAssistant, hass_storage: dict[str, Any], raw: Any
+) -> None:
+    _stored(hass_storage, settings=raw)
+    with pytest.raises(StoreLostError):
+        await RemaPlanStore(hass, "e").async_load()
+
+
+async def test_a_store_that_is_gone_is_not_a_new_family(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """Home Assistant sets a broken file aside and hands over nothing: it stops, instead of
+    planning for a family without allergies."""
+    store = RemaPlanStore(hass, "e")
+    await store.async_load()  # a new family: nothing there, and nothing wrong
+    await store.async_save()
+    await RemaPlanStore(hass, "e").async_load()
+    del hass_storage["middagsro.e.mealplans"]
+    with pytest.raises(StoreLostError):
+        await RemaPlanStore(hass, "e").async_load()
+
+
+async def test_setup_stops_and_says_why(
+    hass: HomeAssistant, hass_storage: dict[str, Any], config_entry: Any, mock_client: Any,
+    mock_panel: Any,
+) -> None:  # fmt: skip
+    key = f"middagsro.{config_entry.entry_id}.known"
+    hass_storage[key] = {"version": 1, "minor_version": 1, "key": key, "data": {"since": "x"}}
+    config_entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(config_entry.entry_id)
+    assert config_entry.state is ConfigEntryState.SETUP_ERROR
+    assert config_entry.error_reason_translation_key == "store_lost"

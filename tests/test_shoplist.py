@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -11,9 +12,11 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
 from custom_components.middagsro import shoplist
+from custom_components.middagsro.api import ShoppingListItem
 from custom_components.middagsro.bilka import BILKA_ID
 from custom_components.middagsro.chains import REMA_ID, async_add_offer, async_move_line
 from custom_components.middagsro.etilbud import EtilbudError
+from custom_components.middagsro.mealplan import list_entry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
@@ -434,7 +437,8 @@ async def test_from_the_basket_to_the_lists(
     assert planner.store.get_plan("p")["status"] == "sent"
     assert await ws("list/take_back", plan_id="p") == {"count": 1}
     beef = lines(lidl)[0]
-    assert (beef["packages"], beef.get("buy_at"), beef.get("listed")) == (2, None, None)
+    # Counted again: the dinner takes 500 g.
+    assert (beef["packages"], beef.get("buy_at"), beef.get("listed")) == (1, None, None)
     assert "Lister" in await ws("list/take_back", plan_id="p")
     assert isinstance(await ws("list/take_back", plan_id="x"), str)
     assert isinstance(await ws("list/put", plan_id="x", picks=[{"line_id": "y"}]), str)
@@ -443,7 +447,9 @@ async def test_from_the_basket_to_the_lists(
     line = await ws("plan/add", plan_id="p", name="Kaffe", listed=True)
     assert line["listed"]
     # Moved home again it takes as many packages as it did here.
+    await ws("plan/line", plan_id="p", line_id=beef["id"], packages=2)
     await ws("list/put", plan_id="p", picks=[both[0]])
+    assert lines(lidl)[0]["packages"] == 1
     await async_move_line(planner, "p", lines(lidl)[0]["id"], None)
     assert (lines(lidl)[0]["packages"], lines(lidl)[0]["listed"] is not None) == (2, True)
 
@@ -620,3 +626,22 @@ async def test_a_product_on_offer_keeps_its_link(
         None,
         None,
     ]
+
+
+def test_two_items_of_one_name_are_a_line_each() -> None:
+    """Two rows of the same on the shop's list (an older version made them) are one line
+    each: moving one of them doesn't take both lines along."""
+    line = {"name": "Spaghetti", "amount": 400, "unit": "g", "packages": 1, "sent": "x"}
+    plan = {"start_date": "2026-10-18", "shopping": [{**line, "id": "a"}, {**line, "id": "b"}]}
+    name = list_entry(line)["name"]
+    items = [
+        ShoppingListItem(id=n, name=name, bought=False, amount=1, product_id=None) for n in (1, 2)
+    ]
+    with patch("custom_components.middagsro.shoplist.recent_plans", return_value=[plan]):
+        found = shoplist._lines_of(MagicMock(), items)
+        both = shoplist._lines_of(MagicMock(), [replace(items[0], amount=2)])
+    assert {key: [x["id"] for _p, x in lines] for key, lines in found.items()} == {
+        1: ["a"],
+        2: ["b"],
+    }
+    assert [x["id"] for _p, x in both[1]] == ["a", "b"]

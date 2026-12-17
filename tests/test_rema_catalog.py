@@ -7,7 +7,7 @@ import contextlib
 import copy
 from datetime import timedelta
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
@@ -83,6 +83,7 @@ async def test_sweep_reads_every_dinner_once(
     assert list(catalog.recipes) == ["lasagne", "chili", "suppe"]
     assert catalog.status() == {
         "count": 3, "ready": 2, "swept": catalog.swept, "running": False, "pages": 6,
+        "state": "all", "error": None,
     }  # fmt: skip
     assert not catalog.due()
     assert catalog.due(dt_util.utcnow() + timedelta(days=8))
@@ -195,3 +196,80 @@ async def test_read_now_and_then(
         await task
     assert not slow.running
     assert not slow._unsubs
+
+
+async def test_a_new_family_is_told_how_far_it_is(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock
+) -> None:
+    """The first read is quicker, each page can be used at once, and one that stops is
+    tried again soon; the state says whether there is enough to plan from."""
+    catalog = rc.RemaRecipeCatalog(hass, "ny", mock_client)
+    assert catalog.status()["state"] == "waiting"
+    seen: list[tuple[int, str]] = []
+    pages = [[_entity(f"r{page}{i}", f"Ret {page}{i}") for i in range(3)] for page in range(3)]
+
+    async def read(*, tag: str, page: int, **_: Any) -> dict[str, Any]:
+        seen.append((len(catalog.recipes), catalog.status()["state"]))
+        if page == 3 and len(seen) < 4:
+            raise RemaApiError("HTTP 500", 500)
+        return {"data": pages[page - 1] if tag == rc.SWEEP_TAGS[0] else [],
+                "meta": {"pagination": {"last_page": 3 if tag == rc.SWEEP_TAGS[0] else 1}}}  # fmt: skip
+
+    mock_client.async_get_recipes = AsyncMock(side_effect=read)
+    waits: list[float] = []
+    later: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    def call_later(hass: HomeAssistant, delay: float, action: Any) -> Any:
+        later.append(delay)
+        return lambda: None
+
+    with (
+        patch.object(rc, "SOME", 6),
+        patch("custom_components.middagsro.rema_catalog.asyncio.sleep", side_effect=sleep),
+        patch.object(rc, "async_call_later", side_effect=call_later),
+        patch.object(rc, "async_track_time_interval", return_value=lambda: None),
+    ):
+        catalog.async_start()
+        assert later == [rc.FIRST_READ]
+        await catalog.async_sweep()
+        assert seen == [(0, "waiting"), (3, "waiting"), (6, "some")]
+        assert later == [rc.FIRST_READ, rc.RETRY_FIRST]
+        status = catalog.status()
+        assert (status["state"], status["error"], status["swept"]) == ("some", "HTTP 500", None)
+        assert catalog.progress() == status
+        told: list[int] = []
+        catalog.refreshed = lambda fresh: told.append(len(fresh)) or 0
+        await catalog.async_sweep()
+    assert set(waits) == {rc.FIRST_PAUSE}
+    assert catalog.status()["state"] == "all"
+    assert catalog.progress() is None
+    assert catalog.status()["error"] is None
+    assert told == [9]
+    mock_client.has_prices = False
+    assert catalog.status()["state"] == "none"
+
+
+async def test_old_recipes_get_a_time(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock
+) -> None:
+    """Recipes read before times were worked out get one when they are loaded."""
+    entity = _entity("a", "A")
+    entity["fields"]["customForm"]["totalTime"] = 0
+    entry = rc.entry_from(entity, 0, NOW)
+    assert entry is not None
+    entry.update(total_minutes=None)
+    entry["recipe"].update(total_minutes=0, steps=[{"text": "Bag i 50 min.", "minutes": 0}])
+    entry["recipe"].pop("time_about", None)
+    catalog = rc.RemaRecipeCatalog(hass, "gammel", mock_client)
+    catalog.recipes = {"a": entry}
+    await catalog._async_save()
+    again = rc.RemaRecipeCatalog(hass, "gammel", mock_client)
+    await again.async_load()
+    loaded = again.recipes["a"]
+    assert (loaded["total_minutes"], loaded["time_about"]) == (60, True)
+    recipe = again.recipe("a")
+    assert recipe is not None
+    assert (recipe["total_minutes"], recipe["time_about"]) == (60, True)

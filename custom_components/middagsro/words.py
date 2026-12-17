@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import re
+
+from .lexicon import HOME, PLAIN, THINGS, parts
 
 _ABBREVIATIONS = {
     "hk": "hakket",
@@ -140,7 +143,7 @@ _NEUTRAL_WORDS = {
     "klassiske",
 }
 
-_ACCENTS = str.maketrans("éèêëáàâíìîïóòôúùûüç", "eeeeaaaiiiiooouuuuc")
+_ACCENTS = str.maketrans("éèêëáàâíìîïóòôúùûüçñ", "eeeeaaaiiiiooouuuucn")
 
 # These raw ingredients are prepared at home; meat, cheese and canned tomatoes
 # retain descriptors that identify the product to buy.
@@ -203,6 +206,25 @@ _NOTE_WORDS = {
 }
 
 
+_CUT_WORDS = {"i", "tern", "strimler", "skiver", "hakket", "hakkede"}
+# What a note says about which product it is, not how the dish is made.
+_WHICH_ONE = re.compile(
+    r"\b(?:gluten|laktose|mælke|ægge|nødde|sukker|alkohol)[ -]?frie?t?\b|\bvegansk?e?\b|\bveget\w+\b"
+    r"|\bplantebasered?e?t?\b|\bfuldkorn\w*|\bdybfros\w+|\bfros[ns]\w*|\bfrossen\b|\bfra frost\b"
+    r"|\b(?:på|i) (?:dåse|glas|lage|olie|vand)\b|\b(?:varm|kold)?røgede?t?\b"
+    r"|\d+(?:[.,]\d+)?(?:\s*-\s*\d+(?:[.,]\d+)?)?\s*%",
+    re.IGNORECASE,
+)
+
+
+def which_one(note: str) -> str:
+    """The words of a recipe's note that say which product it is ("evt. laktosefri",
+    "gerne 38 %"), with nothing of how to use it; not what it can be instead."""
+    if re.search(r"\b(?:eller|uden)\b", note, re.IGNORECASE):
+        return ""
+    return " ".join(m.group(0) for m in _WHICH_ONE.finditer(note))
+
+
 def _strip_recipe_notes(text: str) -> str:
     """'Lime, saften herfra (eller citron)' -> 'Lime'; '2 stængler citrongræs' -> 'citrongræs'."""
     name = text
@@ -213,15 +235,28 @@ def _strip_recipe_notes(text: str) -> str:
             name = re.sub(rf"\b{juice}\b", fruit, name, flags=re.IGNORECASE)
 
     def note(match: re.Match[str]) -> str:
-        # "(M)" says the size of the eggs; "(mængde efter smag)" says nothing to buy.
+        # "(M)" says the size of the eggs; "(mængde efter smag)" says nothing to buy,
+        # but "(gerne glutenfri)" and "(pillede, i lage)" say which one it is.
         words = set(_tokens(match.group(1)))
-        return "" if words & (_PREPARATION_TAIL | _NOTE_WORDS) else match.group(0)
+        before = set(_tokens(name[: match.start()]))
+        if not words & (_PREPARATION_TAIL | _NOTE_WORDS) or (
+            before & _KEEP_PREPARATION and words <= _CUT_WORDS
+        ):  # beef is bought in strips, an onion isn't
+            return match.group(0)
+        kept = which_one(match.group(1))
+        return f" ({kept})" if kept else ""
 
     name = re.sub(r"\s*\(([^)]*)\)", note, name)
     head, _sep, tail = name.partition(",")
     tail_words = set(_tokens(tail))
-    if tail_words and not set(_tokens(head)) & _KEEP_PREPARATION and tail_words & _PREPARATION_TAIL:
-        name = head  # "chili, hakket"; "tomater, hakkede" is a can and is kept
+    if (
+        tail_words & _PREPARATION_TAIL
+        and not set(_tokens(head)) & _KEEP_PREPARATION
+        and set(parts(head)) & THINGS  # "kolde, kogte ris": the thing comes after
+    ):
+        kept = which_one(tail)
+        # "chili, hakket"; "tomater, hakkede" is a can and is kept
+        name = f"{head} ({kept})" if kept else head
     words = name.split()
     # "2 stængler citrongræs": the counting word before the thing.
     while len(words) > 1 and (
@@ -251,8 +286,9 @@ def ingredient_name(text: str) -> str:
     name = re.sub(
         r"\b(?:fint|groft)\s+(hakket|hakkede|snittet|snittede)\b", r"\1", name, flags=re.IGNORECASE
     )
+    picked = "" if "kylling" in _tokens(name) else "pillet|"  # no whole chicken, but its meat
     name = re.sub(
-        r"\b(?:presset|pressede|pillet|pillede|skrællet|skrællede|renset|rensede)\b",
+        rf"\b(?:presset|pressede|{picked}pillede|skrællet|skrællede|renset|rensede)\b",
         "",
         name,
         flags=re.IGNORECASE,
@@ -388,16 +424,43 @@ def pantry_words(text: str) -> list[str]:
     return seen
 
 
+# What a basic item covers besides itself: the ways it is said more closely, and what is
+# one of it by another name. Not "jordnøddesmør" for smør, nor "rød peber" (a vegetable)
+# for peber: those are bought.
+_IN_THE_HOUSE: dict[str, frozenset[str]] = {
+    "peber": frozenset({"sort", "hvid", "stødt", "hel"}),
+    "salt": frozenset({"fin", "grov", "havet"}),
+    "smør": frozenset({"usaltet", "saltet", "blød"}),
+    "mel": frozenset({"hvede"}),
+    "sukker": frozenset({"hvid", "melis"}),
+    "eddike": frozenset({"klar", "ris", "hvidvin", "rødvin", "æblecider"}),
+    "bouillon": frozenset({"høne", "grøntsag", "okse"}),
+}
+_ONE_OF_IT: dict[str, frozenset[str]] = {
+    "olie": frozenset({"olivenolie", "rapsolie", "solsikkeolie", "vindruekerneolie", "majsolie"}),
+    "peber": frozenset({"peberkorn"}),
+}
+_TWO_THINGS = re.compile(r",|\bog\b|\beller\b|&|\+", re.IGNORECASE)
+
+
+@lru_cache(maxsize=8192)
 def _uses_item(item: str, ingredient: str) -> bool:
-    """Is a recipe ingredient this basic item? 'rapsolie' is olie; 'mælk' isn't mel."""
-    wanted = _tokens(item)
+    """Is a recipe ingredient this basic item? "Rapsolie til stegning" is olie and "salt og
+    peber" peber; "jordnøddesmør" is not smør, nor "tomater i olie" olie."""
+    wanted = _said(item)
     if not wanted:
         return False
-    words = _tokens(ingredient)
-    return all(
-        any(
-            w == want or (len(want) > 2 and w.endswith(want) and len(w) > len(want) + 2)
-            for w in words
-        )
-        for want in wanted
+    closer = frozenset().union(*(_IN_THE_HOUSE.get(part, frozenset()) for part in wanted))
+    one_of = frozenset().union(*(_ONE_OF_IT.get(part, frozenset()) for part in wanted))
+    for one in (ingredient, *_TWO_THINGS.split(ingredient)):
+        said = _said(re.sub(r"(?<=\w)\s+til\s.*", "", one))
+        if said <= wanted | one_of | closer and (wanted <= said or said & one_of):
+            return True
+    return False
+
+
+def _said(text: str) -> frozenset[str]:
+    """The parts of a name that say what it is, not what to do with it."""
+    return frozenset(
+        p for p in parts(text) if len(p) > 1 and (p in THINGS or not (p in HOME or p in PLAIN))
     )

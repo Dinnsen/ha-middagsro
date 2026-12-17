@@ -11,7 +11,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.middagsro import matching, mealplan as mp
 from custom_components.middagsro.api import Offer, Product
 from custom_components.middagsro.bilka import BILKA_ID
-from custom_components.middagsro.ingredients import lookup, variety_conflict, variety_missing
+from custom_components.middagsro.ingredients import lookup, variety_conflict
 from custom_components.middagsro.words import ingredient_name
 from homeassistant.core import HomeAssistant
 
@@ -78,8 +78,6 @@ def test_varieties() -> None:
     """A colour or a sort the line names must not be another on the product."""
     assert variety_conflict("Rød peberfrugt", "GUL/ORANGE PEBER")
     assert not variety_conflict("Rød peberfrugt", "ØKO. PEBER")
-    assert variety_missing("Rød peberfrugt", "ØKO. PEBER")
-    assert not variety_missing("Rød peber", "RØD PEBER")
     assert variety_conflict("Romainesalat", "ICEBERG SALAT")
     assert variety_conflict("Romainesalat", "ØKO. HJERTESALAT")
     assert not variety_conflict("Salat", "ICEBERG SALAT")

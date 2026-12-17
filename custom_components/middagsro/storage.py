@@ -4,22 +4,29 @@ from __future__ import annotations
 
 import copy
 from datetime import date, datetime, timedelta
+import logging
 import re
 from typing import Any
 import uuid
 
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .chains import SHOPS
 from .const import DOMAIN, SITE_IDS
+from .declarations import Declarations
 from .dishes import DAY_TEXTS, dish_key, fixed_kind, matches_any
 from .safety import mark_plan
 
+_LOGGER = logging.getLogger(__name__)
+
 STORE_VERSION = 1
+# One-time notes in the panel about what is new after an update.
+NOTICES = ("store_choice",)
 MAX_PLANS = 52
+MAX_ANSWERS = 12  # the AI's last answers, kept to find faults by
 MAX_NOTE = 1000
 
 ORGANIC_MODES = ("only", "prefer", "none")
@@ -72,6 +79,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "avoid_other": "",
     "allergies": [],
     "allergies_other": "",
+    # Who can't have nuts isn't given peanuts either, until the family says they are fine.
+    "peanuts_ok": False,
     "household": [
         {"role": "adult", "age": 40, "sex": "male"},
         {"role": "adult", "age": 40, "sex": "female"},
@@ -103,7 +112,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "holidays": {},
     "holiday_people": [],
     "no_leftover_weekdays": [],  # "0".."6" (monday..sunday): never leftovers those days
-    "fixed_days": [{"weekday": 3, "kind": "rye", "text": "Rugbrødsdag"}],
+    "fixed_days": [],
     "max_cook_minutes_weekday": 30,
     "no_repeat_weeks": 3,
     "pantry": "salt, peber, olie, smør, mel, sukker, eddike",
@@ -323,6 +332,7 @@ def clean_settings(raw: dict[str, Any]) -> dict[str, Any]:
         settings["organic"] = "prefer"
     settings["avoid"] = [a for a in settings["avoid"] or [] if a in AVOID_OPTIONS]
     settings["allergies"] = [a for a in settings["allergies"] or [] if a in ALLERGY_OPTIONS]
+    settings["peanuts_ok"] = bool(settings["peanuts_ok"])
     for key in ("avoid_other", "allergies_other", "pantry", "wishes"):
         settings[key] = str(settings[key] or "")[:2000]
     if settings["pantry"] == "salt, peber, olie, smør, mel, sukker, eddike, bouillon":
@@ -397,6 +407,71 @@ def clean_settings(raw: dict[str, Any]) -> dict[str, Any]:
     return settings
 
 
+class StoreLostError(HomeAssistantError):
+    """The family's settings can't be read, and planning without their allergies is worse
+    than not planning."""
+
+
+def _whole_day(day: Any) -> bool:
+    """Is a stored day one the app can show?"""
+    if not isinstance(day, dict) or not isinstance(day.get("dish"), str):
+        return False
+    try:
+        date.fromisoformat(str(day.get("date")))
+    except ValueError:
+        return False
+    return all(
+        isinstance(day.get(key) or [], list) for key in ("ingredients", "steps", "uses")
+    ) and all(isinstance(item, dict) and item.get("name") for item in day.get("ingredients") or [])
+
+
+def mend_plan(plan: Any) -> tuple[dict[str, Any] | None, list[Any]]:
+    """A stored plan without its broken parts, and those parts; no plan when it has no
+    dates or days left."""
+    if not isinstance(plan, dict) or not plan.get("id"):
+        return None, [plan]
+    broken: list[Any] = []
+    try:
+        for key in ("start_date", "end_date"):
+            date.fromisoformat(str(plan.get(key)))
+    except ValueError:
+        return None, [plan]
+    if not isinstance(plan.get("days"), list):
+        return None, [plan]
+    out = dict(plan)
+    out["days"] = [d for d in plan["days"] if _whole_day(d)]
+    broken += [d for d in plan["days"] if not _whole_day(d)]
+    lines = plan.get("shopping") if isinstance(plan.get("shopping"), list) else []
+    good = [
+        line
+        for line in lines or []
+        if isinstance(line, dict) and isinstance(line.get("name"), str) and line["name"]
+    ]
+    broken += [line for line in lines or [] if line not in good]
+    out["shopping"] = good
+    if not out["days"]:
+        return None, [plan]
+    return out, broken
+
+
+def mend_recipe(recipe: Any) -> dict[str, Any] | None:
+    """A stored recipe the app can use, or None."""
+    if not isinstance(recipe, dict) or not recipe.get("id"):
+        return None
+    if not isinstance(recipe.get("name"), str) or not recipe["name"].strip():
+        return None
+    if not all(isinstance(recipe.get(key) or [], list) for key in ("ingredients", "steps")):
+        return None
+    items = recipe.get("ingredients") or []
+    if not all(isinstance(i, dict) and isinstance(i.get("name"), str) for i in items):
+        return None
+    for key in ("ingredients", "steps"):
+        recipe[key] = recipe.get(key) or []
+    recipe.setdefault("rating", None)
+    recipe.setdefault("favorite", False)
+    return recipe
+
+
 def ensure_line_ids(plan: dict[str, Any]) -> None:
     """Give every shopping line an id, so the panel can change one."""
     for line in plan.get("shopping") or []:
@@ -417,12 +492,28 @@ def plan_period(plan: dict[str, Any]) -> tuple[str, str]:
 # The settings a plan is made from: changing one of them offers to update the plan.
 PLAN_SETTINGS = (
     "days", "budget", "monthly_budget", "budget_period", "weekly_budget", "recipe_planner", "organic", "organic_max_extra_pct", "avoid",
-    "avoid_other", "allergies", "allergies_other", "household", "portion_percent",
+    "avoid_other", "allergies", "allergies_other", "peanuts_ok", "household", "portion_percent",
     "must_haves", "lunch_count", "lunch_weekdays", "lunch_calendar", "lunch_ideas", "min_vegetarian", "max_vegetarian", "leftover_days", "no_leftover_weekdays",
     "fixed_days", "max_cook_minutes_weekday", "pantry", "wishes", "egg_min", "milk_organic",
     "produce_organic", "nutrition_enabled", "protein_pct", "carb_pct", "fat_pct", "kcal_min",
     "kcal_max", "chains", "plan_all_chains",
 )  # fmt: skip
+
+
+def _settings_or_default(raw: dict[str, Any], broken: list[Any]) -> dict[str, Any]:
+    """The stored settings cleaned; one that can't be is left out and the rest are kept."""
+    try:
+        return clean_settings(raw)
+    except (TypeError, ValueError, AttributeError, KeyError):
+        good = {}
+        for key, value in raw.items():
+            try:
+                clean_settings({key: value})
+            except (TypeError, ValueError, AttributeError, KeyError):
+                broken.append({"setting": key, "value": value})
+            else:
+                good[key] = value
+        return clean_settings(good)
 
 
 def merge_settings(
@@ -448,6 +539,16 @@ def merge_settings(
     return merged
 
 
+# What each part of the store must be; another shape is left out, with a copy.
+_SHAPES: dict[str, type] = {
+    **dict.fromkeys(
+        ("plans", "freezer_plans", "recipes", "answers", "watch", "own_favorites", "purchases",
+         "seen", "favorites"), list,
+    ),
+    **dict.fromkeys(("choices", "holds", "approved", "watch_sent", "making"), dict),
+}  # fmt: skip
+
+
 class RemaPlanStore:
     """Persist settings, favourites and plan history for one account."""
 
@@ -469,6 +570,7 @@ class RemaPlanStore:
         self.recipes: list[dict[str, Any]] = []  # the recipe collection (recipes.py)
         # Every item has a price (REMA 1000); another shop has only its offers'.
         self.prices = True
+        self.shop = ""  # the shop this is the store of ("REMA 1000"), set at setup
         # The watch list (watch.py), the family's own favourite products, and the offers
         # already told about (key -> when it ends), so each is told once.
         self.watch: list[dict[str, Any]] = []
@@ -479,15 +581,53 @@ class RemaPlanStore:
         self.budget_told = ""
         # One-time notes in the panel the family has read (e.g. "store_choice").
         self.seen: list[str] = []
+        # Has the family said who they are? If not, the panel asks before the first plan.
+        self.set_up = False
         # What the family said yes to though a rule speaks against it (safety.py).
         self.approved: dict[str, list[str]] = {}
+        # The shop's own ingredient texts of the products (declarations.py).
+        self.declarations = Declarations(hass, entry_id)
+        # The plan being made ({"start", "at"}), so a restart in the middle of it can be told.
+        self.making: dict[str, str] | None = None
+        # The AI's last answers as they came, never shown or sent anywhere: to find faults by.
+        self.answers: list[dict[str, Any]] = []
+        # A note beside the store that there was one: a store that is gone is then known from
+        # a family that has just begun.
+        self._noted = False
+        self._known: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry_id}.known")
+        self._broken: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry_id}.broken")
+        # What one package of a product is enough for, as the family said (needs.py).
+        self.holds: dict[str, dict[str, float]] = {}
 
     async def async_load(self) -> None:
         """Load from disk."""
-        data = await self._store.async_load() or {}
-        self.settings = clean_settings(data.get("settings") or {})
-        self.plans = list(data.get("plans") or [])
-        self.freezer_plans = list(data.get("freezer_plans") or [])
+        stored = await self._store.async_load()
+        known = await self._known.async_load()
+        if stored is None and known:
+            # Home Assistant set the file aside (it could not be read), or it is gone.
+            raise StoreLostError("The stored settings, allergies among them, are gone")
+        self._noted = bool(known)
+        if stored is not None:
+            await self._async_note()
+        data: dict[str, Any] = stored if isinstance(stored, dict) else {}
+        raw = data.get("settings") or {}
+        if not isinstance(raw, dict) or any(
+            not isinstance(raw.get(key) or [], list) for key in ("allergies", "avoid")
+        ):
+            # What the family can't have can't be read: never guess that it is nothing.
+            raise StoreLostError("The allergies in the stored settings can't be read")
+        broken: list[Any] = []
+        for key in [k for k, shape in _SHAPES.items() if not isinstance(data.get(k), shape)]:
+            if (value := data.pop(key, None)) is not None:
+                broken.append({key: value})
+        self.settings = _settings_or_default(raw, broken)
+        for plans, key in ((self.plans, "plans"), (self.freezer_plans, "freezer_plans")):
+            plans.clear()
+            for plan in data.get(key) or []:
+                mended, parts = mend_plan(plan)
+                broken += parts
+                if mended is not None:
+                    plans.append(mended)
         self.note = str(data.get("note") or "")
         self.freezer_note = str(data.get("freezer_note") or "")[:2000]
         self.settings_changed = str(data.get("settings_changed") or "")
@@ -496,33 +636,81 @@ class RemaPlanStore:
             for key, value in (data.get("choices") or {}).items()
             if isinstance(value, dict)
         }
-        self.recipes = [r for r in data.get("recipes") or [] if isinstance(r, dict) and r.get("id")]
+        self.recipes = []
+        for recipe in data.get("recipes") or []:
+            if (kept := mend_recipe(recipe)) is not None:
+                self.recipes.append(kept)
+            else:
+                broken.append(recipe)
+        self.making = data.get("making")
+        self.answers = [a for a in data.get("answers") or [] if isinstance(a, dict)]
+        if broken:
+            await self._async_put_aside(broken)
         self.watch = [w for w in data.get("watch") or [] if isinstance(w, dict) and w.get("key")]
         self.own_favorites = [
             p for p in data.get("own_favorites") or [] if isinstance(p, dict) and p.get("id")
         ]
-        sent = data.get("watch_sent")
-        self.watch_sent = (
-            {str(k): str(v) for k, v in sent.items()} if isinstance(sent, dict) else {}
-        )
+        self.watch_sent = {str(k): str(v) for k, v in (data.get("watch_sent") or {}).items()}
         self.purchases = [
             p
             for p in data.get("purchases") or []
             if isinstance(p, dict) and p.get("id") and p.get("date") and p.get("amount")
         ]
         self.budget_told = str(data.get("budget_told") or "")
+        self.holds = {
+            str(key): {
+                str(unit): float(q)
+                for unit, q in each.items()
+                if isinstance(q, (int, float)) and 0 < q < 1e6
+            }
+            for key, each in (data.get("holds") or {}).items()
+            if isinstance(each, dict)
+        }
         self.approved = {
             str(key): [str(why) for why in reasons]
             for key, reasons in (data.get("approved") or {}).items()
             if isinstance(reasons, list)
         }
+        await self.declarations.async_load()
         self.seen = [str(n) for n in data.get("seen") or [] if isinstance(n, str)][:50]
+        # From before it was kept: a family with a plan, or settings of its own, has.
+        self.set_up = bool(data.get("set_up", self.plans or self.settings_changed or raw))
         for plan in [*self.plans, *self.freezer_plans]:
-            mark_plan(plan, self.settings, self.approved)
+            self.mark(plan)
             ensure_line_ids(plan)
         # The favourite dishes and the dishes they don't like are recipes now.
         self._adopt_favorites(data.get("favorites") or [])
         self._adopt_dislikes()
+
+    async def _async_put_aside(self, broken: list[Any]) -> None:
+        """Records that can't be used leave the store one by one; a copy is kept beside it."""
+        _LOGGER.warning(
+            "%d broken records in Middagsro's storage were left out (a copy is in %s)",
+            len(broken),
+            self._broken.key,
+        )
+        before = await self._broken.async_load() or {}
+        kept = [*(before.get("records") or []), *broken]
+        await self._broken.async_save({"records": kept[-200:], "at": dt_util.now().isoformat()})
+
+    def log_answer(self, plan: dict[str, Any], raw: str, prompt: int) -> None:
+        """Keep the AI's answer behind a plan (saved with the plan)."""
+        self.answers = [
+            {
+                "plan_id": plan["id"],
+                "start": plan["start_date"],
+                "at": dt_util.now().isoformat(),
+                **(plan.get("made") or {}),
+                "prompt": prompt,
+                "answer": raw,
+            },
+            *self.answers,
+        ][:MAX_ANSWERS]
+
+    async def async_making(self, start: str | None) -> None:
+        """Note that a plan is being made, or (None) that it is done."""
+        self.making = {"start": start, "at": dt_util.now().isoformat()} if start else None
+        await self.async_save()
 
     # ------------------------------------------------------------- favourites (recipes)
 
@@ -591,11 +779,21 @@ class RemaPlanStore:
             r["name"] for r in self.recipes if r.get("rating") == "dislike"
         ][:100]
 
+    async def _async_note(self) -> None:
+        if not self._noted:
+            self._noted = True
+            await self._known.async_save({"since": dt_util.now().isoformat()})
+
+    def mark(self, plan: dict[str, Any]) -> None:
+        """Look a plan through for what the family can't have (safety.py)."""
+        today = dt_util.now().date().isoformat()
+        mark_plan(plan, self.settings, self.approved, self.declarations.texts, today)
+
     async def async_save(self) -> None:
         """Write to disk."""
         for plan in [*self.plans, *self.freezer_plans]:
             ensure_line_ids(plan)
-            mark_plan(plan, self.settings, self.approved)
+            self.mark(plan)
         await self._store.async_save(
             {
                 "settings": self.settings,
@@ -613,9 +811,14 @@ class RemaPlanStore:
                 "purchases": self.purchases,
                 "budget_told": self.budget_told,
                 "seen": self.seen,
+                "set_up": self.set_up,
                 "approved": self.approved,
+                "making": self.making,
+                "answers": self.answers,
+                "holds": self.holds,
             }
         )
+        await self._async_note()
 
     # ------------------------------------------------------------- the family's choices
 
@@ -628,9 +831,21 @@ class RemaPlanStore:
         choice = self.choices.get(self._choice_key(key, shop))
         return choice if choice and choice.get("product_id") else None
 
+    def _exact_choice(self, key: str, shop: str) -> dict[str, Any]:
+        """What is remembered for an ingredient of just this name, to write in. Choices
+        were once kept for the whole kind ("hakket oksekød", whatever the %): one of
+        those gives way when the family answers for the name itself (``exact``)."""
+        choice = self.choices.get(self._choice_key(key, shop))
+        if choice is None or not choice.get("exact"):
+            choice = self.choices[self._choice_key(key, shop)] = {"exact": True}
+        return choice
+
     def rejected_products(self, key: str, shop: str) -> set[int]:
-        """The products the family said no to for an ingredient."""
+        """The products the family said no to for an ingredient. What an old choice for
+        the whole kind took the place of was no "no": it may be right for another name."""
         choice = self.choices.get(self._choice_key(key, shop)) or {}
+        if not choice.get("exact") and choice.get("product_id"):
+            return set()
         return {int(i) for i in choice.get("rejected") or [] if isinstance(i, int)}
 
     async def async_remember_choice(
@@ -640,7 +855,7 @@ class RemaPlanStore:
         one it replaced."""
         if not key:
             return
-        choice = self.choices.setdefault(self._choice_key(key, shop), {})
+        choice = self._exact_choice(key, shop)
         rejected = [i for i in choice.get("rejected") or [] if i != product_id]
         if instead_of and instead_of != product_id and instead_of not in rejected:
             rejected.append(instead_of)
@@ -660,7 +875,7 @@ class RemaPlanStore:
         """The family left a line out: that product is not what the ingredient is."""
         if not key:
             return
-        choice = self.choices.setdefault(self._choice_key(key, shop), {})
+        choice = self._exact_choice(key, shop)
         rejected = [i for i in choice.get("rejected") or [] if i != product_id]
         rejected.append(product_id)
         choice["rejected"] = rejected[-10:]
@@ -698,6 +913,8 @@ class RemaPlanStore:
         book_since = self.settings.get("book_receipts_since")
         old = {key: self.settings.get(key) for key in PLAN_SETTINGS}
         self.settings = clean_settings(raw)
+        if not self.set_up:  # a new family has nothing to read about what was before
+            self.set_up, self.seen = True, [*self.seen, *NOTICES]
         self._adopt_dislikes()
         if old != {key: self.settings.get(key) for key in PLAN_SETTINGS}:
             self.settings_changed = dt_util.now().isoformat()

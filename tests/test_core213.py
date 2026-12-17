@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.middagsro import amounts, mealplan as mp, structures
+from custom_components.middagsro import amounts, mealplan as mp
 from custom_components.middagsro.api import RemaError
 from custom_components.middagsro.bilka import BILKA_ID
 from custom_components.middagsro.ingredients import CATALOG, catalogue_entry, words_are
 from custom_components.middagsro.shops import next_shops
-from custom_components.middagsro.storage import clean_settings
 from homeassistant.core import HomeAssistant
 
 from .conftest import make_product
@@ -76,34 +73,6 @@ async def test_a_guessed_key_is_asked_about(
     assert line["confidence"] == "medium"
 
 
-def test_prompt_and_structure_have_the_key() -> None:
-    settings = clean_settings({})
-    dates = mp.plan_dates(date(2026, 11, 1), 7, set())
-    prompt = mp.build_prompt(
-        settings=settings,
-        dates=dates,
-        catalog=None,
-        offers=[],
-        favorites_due=[],
-        favorites_optional=[],
-        recent_dishes=[],
-    )
-    assert "Varenøgler: " in prompt
-    assert "hakket oksekød" in prompt.split("Varenøgler: ")[1]
-    assert '"key": "laks"' in prompt
-    lib = structures.schema_library()
-    plan = structures.plan_structure(lib)
-    base = {"name": "Laks", "amount": 600, "unit": "g", "search": "laks", "category": "Fisk"}
-
-    def shopping(line: dict[str, Any]) -> dict[str, Any]:
-        answer = {"title": "Uge 45", "summary": "", "days": [], "shopping": [line]}
-        return plan(answer)["shopping"][0]  # type: ignore[no-any-return]
-
-    assert shopping({**base, "key": "laks"})["key"] == "laks"
-    assert shopping({**base, "key": None})["key"] is None
-    assert "key" not in shopping(base)
-
-
 def test_needs_in_every_unit() -> None:
     """A thing written as 300 g and as 1 pk is both; each is counted in packages."""
     beef = make_product(1, "HAKKET OKSEKØD", 40, underline="500 GR.")
@@ -120,10 +89,10 @@ def test_needs_in_every_unit() -> None:
     amounts.add_amounts(onions, {"amount": 200, "unit": "g"}, 100)
     assert onions == {"name": "Løg", "amount": 400, "unit": "g"}
 
-    # Something counted that a bag doesn't say: the bag still covers it.
+    # Two pita more than a pack of eight holds.
     pita: dict[str, Any] = {"name": "Pitabrød", "amount": 2, "unit": "stk"}
     amounts.add_amounts(pita, {"amount": 1, "unit": "pk"})
-    assert mp.line_packages(pita, make_product(2, "PITA", 15, underline="375 GR.")) == 1
+    assert mp.line_packages(pita, make_product(2, "PITA", 15, underline="375 GR.")) == 2
     assert mp.packages_needed(None, None, beef, need={"stk": 2}) == 1
     assert amounts.base_need({"name": "Salt"}) == {}
     assert amounts.base_need({"name": "x", "amount": 2, "unit": "spande"}) == {}
@@ -193,53 +162,6 @@ async def test_bbq_is_barbecue(
     assert breast["product"] is None
 
 
-async def test_repeated_days_are_swapped(
-    hass: HomeAssistant, init_integration: MockConfigEntry, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A day the AI kept repeating is swapped as Skift ret does it; a day that can't
-    be (only repeats suggested, or the AI failing) keeps its warning."""
-    from custom_components.middagsro import planedit  # noqa: PLC0415
-    from homeassistant.exceptions import HomeAssistantError  # noqa: PLC0415
-
-    from .conftest import make_plan  # noqa: PLC0415
-
-    planner = init_integration.runtime_data.planner
-    plan = make_plan("rep", start="2026-11-01")
-    days = plan["days"]
-    plan["checklist"] = [
-        {"requirement": "Fredag er altid pizzadag", "ok": True},
-        *(
-            {"requirement": f'{d["weekday"]} {d["date"]}: "{d["dish"]}" gentager "x" fra de '
-             "seneste uger – vælg en helt anden hovedret", "ok": False}
-            for d in days
-        ),
-        {"requirement": 'mandag 2099-01-01: "Tacos" gentager "x" fra de seneste uger', "ok": False},
-    ]  # fmt: skip
-    await init_integration.runtime_data.store.async_add_plan(plan)
-    swapped: list[tuple[str, str]] = []
-
-    async def options(planner: Any, plan_id: str, day: str) -> dict[str, Any]:
-        if day == days[1]["date"]:
-            raise HomeAssistantError("AI'en svarer ikke")
-        dishes = ["Ovnbagt laks"] if day == days[2]["date"] else ["Ovnbagt laks", "Tacos"]
-        return {"options": [{"dish": d} for d in dishes]}
-
-    async def swap(planner: Any, plan_id: str, day: str, option: dict[str, Any]) -> dict[str, Any]:
-        swapped.append((day, option["dish"]))
-        return plan
-
-    monkeypatch.setattr(planedit, "async_swap_options", options)
-    monkeypatch.setattr(planedit, "async_swap_dish", swap)
-    await planner._async_swap_repeats(plan, ["Laks med pasta"])
-    assert swapped == [(days[0]["date"], "Tacos")]
-    left = [c["requirement"][:20] for c in plan["checklist"] if not c["ok"]]
-    assert len(left) == 3  # the AI failing, only repeats, and a day not in the plan
-    assert not any(
-        c["requirement"].startswith(f"{days[0]['weekday']} {days[0]['date']}")
-        for c in plan["checklist"]
-    )
-
-
 async def test_the_pasta_the_line_is_called(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock
 ) -> None:
@@ -272,10 +194,10 @@ async def test_the_pasta_the_line_is_called(
     assert line["product"]["name"] == "PASTA SKRUER"
     assert line["confidence"] == "medium"
 
-    assert choice_key(line) == "pasta fettuccine spinat"
+    assert choice_key(line) == "fettuccine spinat pasta"
     assert choice_key(planner._clean_line({"name": "Pasta"})) == "pasta"
-    assert choice_key(planner._clean_line({"name": "Rød peberfrugt"})) == "peberfrugt rød"
-    assert choice_key(planner._clean_line({"name": "Laksefilet"})) == "laks"
+    assert choice_key(planner._clean_line({"name": "Rød peberfrugt"})) == "rød peberfrugt"
+    assert choice_key(planner._clean_line({"name": "Laksefilet"})) == "laksefilet"
 
 
 async def test_a_brand_in_the_name_is_on_the_package(
@@ -297,4 +219,4 @@ async def test_a_brand_in_the_name_is_on_the_package(
     )
     await planner._async_match(line)
     assert line["product"]["name"] == "SØDMÆLKSBRØD"
-    assert line["confidence"] == "high"
+    assert line["confidence"] == "medium"  # one of their breads: the family says if it is it

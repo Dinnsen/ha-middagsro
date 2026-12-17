@@ -641,6 +641,7 @@ async def test_plan_preflight_and_duplicate_send(
     await data.store.async_add_plan(plan)
     with (
         patch.object(data.planner, "_async_refresh_lines", AsyncMock()),
+        patch("custom_components.middagsro.needs.async_sync", AsyncMock()),
         patch.object(
             shop.cart,
             "async_list",

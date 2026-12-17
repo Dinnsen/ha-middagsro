@@ -36,17 +36,7 @@ def storage_contents() -> dict[str, Any]:
 
 
 def test_new_dishes_and_waiting() -> None:
-    plan = {
-        "days": [
-            {"date": "2026-10-18", "dish": "Tacos", "type": "normal"},
-            {"date": "2026-10-19", "dish": "Lasagne", "type": "normal", "recipe_id": "r1"},
-            {"date": "2026-10-20", "dish": "Rester", "type": "rester", "uses_leftovers_from": "x"},
-            {"date": "2026-10-21", "dish": "Pizza", "type": "fast"},
-            {"date": "2026-10-22", "dish": "Spiser ude", "type": "egen"},
-        ]
-    }
-    assert [d["dish"] for d in mp.new_dish_days(plan, {})] == ["Tacos"]
-    plan["days"][0]["new_dish"] = True
+    plan = {"days": [{"dish": "Tacos", "new_dish": True}, {"dish": "Lasagne", "recipe_id": "r1"}]}
     assert mp.waiting_dishes(plan) == ["Tacos"]
 
 
@@ -79,25 +69,31 @@ async def test_plan_on_the_weeks_recipes(
     ai_task: str,
     hass_ws_client: WebSocketGenerator,
 ) -> None:
-    """The AI chooses among the candidates; a dish that is none of them waits for
-    approval, and the list is not sent before it is approved."""
+    """The AI chooses among the recipes; a dish the family asked for that none of them is gets
+    a recipe, waits for approval, and the list is not sent before it is approved."""
     planner = init_integration.runtime_data.planner
     store = init_integration.runtime_data.store
-    ids = [r["id"] for r in store.recipes]
-    answer = ai_answer(mp.plan_dates(START, 7), [])
-    cooked = [d for d in answer["days"] if d["type"] != "rester"]
-    for day, recipe_id in zip(cooked, ids[:4], strict=False):
-        day["recipe_id"] = recipe_id
+    await store.async_set_note("Sushi onsdag")
+    ids = {r["id"] for r in store.recipes}
+    answer = {
+        "days": [
+            *({"date": f"2026-10-{18 + i}", "id": f"r{i + 1}"} for i in range(3)),
+            {"date": "2026-10-21", "id": "ny", "dish": "Sushi", "why": "ønsket"},
+            # Not asked for: a recipe is used instead.
+            {"date": "2026-10-22", "id": "ny", "dish": "Opfundet gryde"},
+        ]
+    }
     ai = FakeAI(answer)
     await _generate(planner, ai)
     assert planner.status["state"] == "idle", planner.status
-    prompt = ai.prompts[0]
-    assert "UGENS KANDIDATER" in prompt and ids[0] in prompt
-    assert "FAMILIENS OPSKRIFTSSAMLING" not in prompt
+    assert "onsdag 2026-10-21: Sushi onsdag" in ai.prompts[0]
     plan = store.latest_plan
     assert plan is not None
     new = [d for d in plan["days"] if d.get("new_dish")]
-    assert [d["dish"] for d in new] == [cooked[4]["dish"]]
+    assert [(d["dish"], d["date"], d["ai_recipe"]) for d in new] == [("Sushi", "2026-10-21", True)]
+    assert new[0]["ingredients"] and new[0]["steps"]
+    cooked = [d for d in plan["days"] if d["type"] in ("normal", "vegetar") and d not in new]
+    assert all(d["recipe_id"] in ids for d in cooked)
     beef = next(line for line in plan["shopping"] if line.get("swapped_from"))
     assert beef["offer_name"] == "Hakket oksekød 8-12%"
 
@@ -122,38 +118,31 @@ async def test_plan_on_the_weeks_recipes(
     assert any(line.get("sent") for line in sent["shopping"])
 
 
-async def test_too_many_new_dishes_and_too_few_candidates(
+async def test_new_dishes_only_for_the_days_the_recipes_cant_fill(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, ai_task: str
 ) -> None:
-    """More than two dishes outside the candidates is sent back to the AI; too few
-    candidates, or the setting off, and the plan is made as before."""
+    """Enough recipes: what the AI makes up is left out. Too few: only for the missing days."""
     planner = init_integration.runtime_data.planner
     store = init_integration.runtime_data.store
-    ai = FakeAI(ai_answer(mp.plan_dates(START, 7), []))
+    ai = FakeAI(ai_answer(mp.plan_dates(START, 7)))
     await _generate(planner, ai)
-    assert len(ai.prompts) == mp.MAX_AI_ROUNDS
-    assert "ikke blandt kandidaterne" in ai.prompts[1]
-
-    store.recipes = store.recipes[:2]
-    ai = FakeAI(ai_answer(mp.plan_dates(START, 7), []))
-    await _generate(planner, ai)
-    assert "UGENS KANDIDATER" not in ai.prompts[0]
+    assert len(ai.prompts) == 1 and "Listen er kort" not in ai.prompts[0]
     assert not any(d.get("new_dish") for d in store.latest_plan["days"])
 
-    await store.async_set_settings({**store.settings, "recipe_planner": False})
-    ai = FakeAI(ai_answer(mp.plan_dates(START, 7), []))
+    store.plans.clear()
+    store.recipes = store.recipes[:2]
+    ai = FakeAI(ai_answer(mp.plan_dates(START, 7)))
     await _generate(planner, ai)
-    assert "UGENS KANDIDATER" not in ai.prompts[0]
+    assert "Listen er kort" in ai.prompts[0]
+    days = store.latest_plan["days"]
+    assert sum(bool(d.get("new_dish")) for d in days) == 3  # five dinners, two recipes
+    assert {d["recipe_id"] for d in days if d.get("recipe_id")} == {r["id"] for r in store.recipes}
 
-    # Pricing the recipes fails: the plan is made as before.
-    await store.async_set_settings({**store.settings, "recipe_planner": True})
-    with patch(
-        "custom_components.middagsro.candidates.async_candidates",
-        AsyncMock(side_effect=RemaError("nede")),
-    ):
-        ai = FakeAI(ai_answer(mp.plan_dates(START, 7), []))
-        await _generate(planner, ai)
-    assert "UGENS KANDIDATER" not in ai.prompts[0]
+    # REMA not answering: the recipes are priced by the offers alone, and the plan is made.
+    store.plans.clear()
+    mock_client.async_get_products = AsyncMock(side_effect=RemaError("nede"))
+    await _generate(planner, FakeAI(ai_answer(mp.plan_dates(START, 7))))
+    assert planner.status["state"] == "idle"
 
 
 async def test_rema_candidates_are_saved_when_chosen(
@@ -176,16 +165,17 @@ async def test_rema_candidates_are_saved_when_chosen(
     entry = rc.entry_from(entity, 0, NOW)
     assert entry is not None
     planner.rema_catalog.recipes = {entry["slug"]: entry}
-    answer = ai_answer(mp.plan_dates(START, 7), [])
-    cooked = [d for d in answer["days"] if d["type"] != "rester"]
-    for day, recipe_id in zip(
-        cooked, [*(r["id"] for r in store.recipes[:3]), "rema1"], strict=False
-    ):
-        day["recipe_id"] = recipe_id
-    ai = FakeAI(answer)
-    await _generate(planner, ai)
-    assert "rema1 | Kylling i cremet svampesauce med ris" in ai.prompts[0]
-    plan = store.latest_plan
-    assert plan is not None
-    saved = next(r for r in store.recipes if r.get("rema_slug") == entry["slug"])
-    assert any(d.get("recipe_id") == saved["id"] for d in plan["days"])
+    # A full collection doesn't cost the family their plan, nor its recipe: one nobody
+    # uses goes out for it (sider's rule).
+    for full in (True, False):
+        with patch("custom_components.middagsro.recipes.MAX_RECIPES", 0 if full else 500):
+            await _generate(planner, FakeAI({"days": [{"date": "2026-10-18", "id": "r6"}]}))
+        plan = store.latest_plan
+        assert plan is not None
+        day = plan["days"][0]
+        assert day["dish"] == "Kylling i cremet svampesauce med ris"
+        assert day["ingredients"] and not day.get("new_dish")
+        saved = next((r for r in store.recipes if r.get("rema_slug") == entry["slug"]), None)
+        assert saved is not None and day["recipe_id"] == saved["id"]
+        store.recipes.remove(saved)
+        store.plans.clear()

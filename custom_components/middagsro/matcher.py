@@ -18,14 +18,8 @@ from .amounts import line_packages, package_size, packages_needed, to_base
 from .api import DANISH_TIME, TJEK_DEALER_ID, Offer, Product, RemaClient, RemaError, parse_time
 from .bilka import BilkaSearch
 from .errors import _invalid
-from .ingredients import (
-    Spec,
-    allowed,
-    other_thing,
-    qualifier_only,
-    variety_conflict,
-    variety_missing,
-)
+from .gate import asked_for, brand_of, fits, in_offer, lacks, near as is_near, options, settle
+from .ingredients import Spec, allowed, other_thing, qualifier_only, variety_conflict
 from .links import linked_ids
 from .matching import (
     _DESCRIBING,
@@ -36,6 +30,7 @@ from .matching import (
     _percents,
     apply_spec,
     avis_packages,
+    broad_choice_key,
     choice_key,
     distinguishing_words,
     egg_level,
@@ -49,12 +44,13 @@ from .matching import (
     needs_review,
     noon,
     offer_covers,
+    offer_print,
     offer_query,
     plan_total,
     prices_from,
     search_queries,
 )
-from .safety import says_free
+from .safety import free_words, says_free
 from .shops import OtherShop, async_search, next_shops
 from .storage import RemaPlanStore
 from .store_client import genitive, store_name
@@ -71,6 +67,13 @@ if TYPE_CHECKING:
     from .bilka import BilkaSearch
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def is_lost(line: dict[str, Any]) -> bool:
+    """Was a line never found, because the shop didn't answer?"""
+    return bool(line.get("failed")) and not any(
+        line.get(key) for key in ("product", "sent", "bought", "done", "buy_at", "skipped")
+    )
 
 
 class ProductMatcher:
@@ -163,8 +166,9 @@ class ProductMatcher:
         await asyncio.gather(*(look(line) for line in lines))
         plan["total"] = plan_total(plan["shopping"])
 
-    @staticmethod
-    def _buy_elsewhere(line: dict[str, Any], shop: OtherShop, product: Product, here: str) -> None:
+    def _buy_elsewhere(
+        self, line: dict[str, Any], shop: OtherShop, product: Product, here: str
+    ) -> None:
         """A line goes on another shop's list, with that shop's product and price."""
         spec = line_spec(line)
         packages = line_packages(line, product, spec.piece_g)
@@ -178,38 +182,17 @@ class ProductMatcher:
             bought=False,
             packages=packages,
             cost=round(packages * (product.price or 0), 2),
-            confidence="high",
             note=f"Ikke sikkert i {here} – fundet i {shop.name}",
         )
+        line["confidence"] = "medium"
+        settle(line, product, free=self._free(line))
 
     def _sure_elsewhere(self, line: dict[str, Any], products: list[Product]) -> Product | None:
-        """The product of another shop that surely is the line (by REMA's own rules)."""
-        candidates, penalty = self._candidates(line, products, line["search"], limit=15)
-        spec = line_spec(line)
-        sure = []
-        for p in candidates:
-            if not p.price or penalty.get(p.id, 1.0) >= 2:
-                continue
-            if variety_missing(line.get("name") or "", p.name):
-                continue
-            for query in (line["search"], line["name"]):
-                words = [w for w in _tokens(query) if len(w) > 1 and w not in _NEUTRAL_WORDS]
-                head = head_word(query)
-                if words and (
-                    name_fit(words, p.name)[0] == len(words)
-                    or bool(head and head in _tokens(p.name))
-                    or _called(spec, p.name)
-                ):
-                    sure.append(p)
-                    break
-        if not sure:
-            return None
-
-        def cost(p: Product) -> float:
-            count = line_packages(line, p, spec.piece_g)
-            return count * (p.price or 0) * penalty.get(p.id, 1.0)
-
-        return min(sure, key=cost)
+        """The product of another shop that surely is the line, by the same gate and the
+        family's same rules."""
+        requirement = self._requirement(line)
+        good = self._good(line, products, requirement[0] if requirement else None)
+        return self._pick(line, good)[0] if good else None
 
     async def _async_search(self, query: str, at: datetime | None) -> list[Product]:
         """Search REMA, priced now or (at) when the plan is bought."""
@@ -227,99 +210,169 @@ class ProductMatcher:
     async def _async_match(
         self, line: dict[str, Any], at: datetime | None = None, offer: Offer | None = None
     ) -> None:
-        """Pick a REMA product for a shopping line and price it (now, or at a time).
+        """Pick a product for a shopping line and price it (now, or at a time).
 
-        A product the family chose for this ingredient before is taken first,
-        without a search; otherwise the best by name, kind and price, with how
-        sure that is written on the line (``confidence``: high, medium or low,
-        and ``alternatives`` to choose from when it isn't high).
+        The recipe's own product or the family's earlier choice is taken first, without
+        a search; then what the shared table says it is; then the best by name, kind
+        and price. Whatever it was, the gate (gate.py) has the last word on how sure it
+        is (``confidence``: high, medium or low, with ``alternatives`` to choose from
+        when it isn't high).
         """
         line.update(product=None, avis_item=None, packages=1, cost=None, note=None)
-        for key in ("price_source", "alternatives", "reviewed", "remembered", "linked"):
+        for key in ("price_source", "alternatives", "reviewed", "remembered", "linked", "failed"):
             line.pop(key, None)
-        line["confidence"] = "high"
+        line["confidence"] = "medium"
         if not line.get("product_id"):
             line["search"] = ingredient_name(line["search"])
             if "key" not in line:
                 apply_spec(line)
         try:
-            if (
-                not line.get("product_id")
-                and not line.get("must_have")
-                and self.prices
-                and (
-                    # The family's own choice also beats the week's offer.
-                    await self._async_match_remembered(line, at)
-                    or (offer is None and await self._async_match_linked(line, at))
-                )
-            ):
-                return
-            products = await self._async_search(line["search"], at)
-            if not line.get("product_id") and not line.get("must_have"):
-                await self._async_match_by_name(line, products, at, offer)
-                return
-            if not products and line["search"] != line["name"]:
-                products = await self._async_search(line["name"], at)
+            await self._async_find(line, at, offer)
         except RemaError as err:
-            line["note"] = f"Søgning fejlede: {err}"
-            return
+            _LOGGER.debug("Could not look for %s: %s", line["name"], err)
+            line.update(product=None, failed=True, note=f"{self.shop} svarede ikke")
+        settle(line, prices=self.prices, free=self._free(line))
+        if line.get("prefer") == "relevance" and line["confidence"] != "high":
+            # Typed by a person, and nobody is asked: their own words, then.
+            line.update(product=None, packages=1, cost=None)
 
-        if line.get("product_id"):
-            chosen = next((p for p in products if p.id == line["product_id"]), None)
-            if chosen is None:
-                # A recipe's own REMA product: not always among the search results.
-                try:
-                    chosen = next(
-                        iter(await self.client.async_get_products([line["product_id"]], at)), None
-                    )
-                except RemaError:
-                    chosen = None
-            if chosen:
-                packages = (
-                    int(line["amount"] or 1)  # a weekly item: its amount is packages
-                    if line.get("must_have") and not line.get("use_mode")
-                    else line_packages(line, chosen, line_spec(line).piece_g)
-                )
-                self._apply(line, chosen, packages)
-                return
-            if not line.get("must_have"):
-                await self._async_match_by_name(line, products, at, offer)  # by its name, then
-                return
+    async def _async_find(
+        self, line: dict[str, Any], at: datetime | None, offer: Offer | None
+    ) -> None:
+        """Put the product on a line that the first route with an answer gives."""
         if line.get("must_have"):
+            await self._async_match_must_have(line, at)
+            return
+        if line.get("product_id") and await self._async_match_fixed(line, at):
+            return
+        if not self.prices:
+            # Another shop: no products online. An offer the line is about is bought as
+            # the avis has it, at its price; everything else is free text without one.
+            if offer is not None and self._store_only(line, offer):
+                line["note"] = f"Tilbud i {genitive(self.shop)} avis"
+            return
+        if await self._async_match_remembered(line, at):
+            return  # the family's own choice also beats the week's offer
+        if offer is None and await self._async_match_linked(line, at):
+            return
+        await self._async_match_by_name(line, at, offer)
+
+    async def _async_match_must_have(self, line: dict[str, Any], at: datetime | None) -> None:
+        """A weekly item: its own product, or what is called just that."""
+        products = await self._async_search(line["search"], at)
+        if not products and line["search"] != line["name"]:
+            products = await self._async_search(line["name"], at)
+        wanted = line.get("product_id")
+        chosen = next((p for p in products if p.id == wanted), None) if wanted else None
+        if wanted and chosen is None:
+            chosen = await self._async_product(int(wanted), at)
+        if chosen is None:
             priced = [p for p in products if p.price]
-            if priced:
-                count = (
-                    packages_needed(line["amount"], line["unit"], priced[0])
-                    if line.get("use_mode")
-                    else int(line["amount"] or 1)
-                )
-                self._apply(line, priced[0], count)
-            elif self.prices:
+            names = (str(line.get("name") or ""), str(line.get("search") or ""))
+            chosen = next((p for p in priced if any(fits(n, p)[0] for n in names)), None)
+        if chosen is None:
+            if self.prices:
                 line["note"] = "Ingen vare fundet – tilføjes som fritekst"
             return
+        if not line.get("use_mode"):
+            packages = int(line["amount"] or 1)  # a weekly item: its amount is packages
+        elif wanted:
+            packages = line_packages(line, chosen, line_spec(line).piece_g)
+        else:
+            packages = packages_needed(line["amount"], line["unit"], chosen)
+        self._apply(line, chosen, packages)
+
+    async def _async_product(self, product_id: int, at: datetime | None) -> Product | None:
+        """One product by its number: not always among the search results."""
+        try:
+            found = await self.client.async_get_products([product_id], at)
+        except RemaError:
+            return None
+        return next((p for p in found if p.id == product_id), None)
+
+    async def _async_match_fixed(self, line: dict[str, Any], at: datetime | None) -> bool:
+        """The product a recipe names, or the family put on the line: that one. But a
+        recipe doesn't know the family's rules (organic milk and eggs), and one that
+        names another thing than it asks for (BRØD for pitabrød) is searched again."""
+        chosen = next(
+            (p for p in await self._async_search(line["search"], at) if p.id == line["product_id"]),
+            None,
+        ) or await self._async_product(int(line["product_id"]), at)
+        if chosen is None:
+            return False
+        if line.get("recipe") and not line.get("packages_set") and self.prices:
+            requirement = self._requirement(line)
+            name = str(line.get("name") or "")
+            broken = requirement is not None and not requirement[0](chosen)
+            trusted = bool(line.get("trusted"))
+            if broken or not fits(self._asked(line), chosen, chosen=trusted)[0]:
+                fixed = line["product_id"]
+                own = self.store.choice_for(choice_key(line), self.shop)
+                if not own or own.get("product_id") != fixed:
+                    other = dict(line, product_id=None, search=name)
+                    apply_spec(other)
+                    await self._async_match_by_name(other, at, None)
+                    if other.get("product") and fits(self._asked(line), other["product"])[0]:
+                        line.update(other)
+                        return True
+                    self._apply(line, chosen, self._packages(line, chosen))
+                    line["confidence"] = "low" if broken else "medium"
+                    if broken and requirement:
+                        line["note"] = f"Opskriftens vare opfylder ikke kravet om {requirement[1]}"
+                    line["alternatives"] = other.get("alternatives") or []
+                    return True
+                line["remembered"] = True
+        self._apply(line, chosen, self._packages(line, chosen))
+        return True
+
+    @staticmethod
+    def _packages(line: dict[str, Any], product: Product) -> int:
+        return line_packages(line, product, line_spec(line).piece_g)
 
     async def _async_match_remembered(self, line: dict[str, Any], at: datetime | None) -> bool:
-        """The product the family chose for this ingredient before, if it is still sold."""
+        """The product the family chose for an ingredient of just this name before, if it
+        is still sold and meets their rules. A choice from when they were kept for the
+        whole kind ("hakket oksekød", whatever the %) counts only when it fits this name."""
         choice = self.store.choice_for(choice_key(line), self.shop)
+        exact = bool(choice and choice.get("exact"))
+        choice = choice or self.store.choice_for(broad_choice_key(line), self.shop)
         if not choice:
             return False
         try:
-            products = await self.client.async_get_products([int(choice["product_id"])], at)
-        except (RemaError, TypeError, ValueError):
+            product = await self._async_product(int(choice["product_id"]), at)
+        except (TypeError, ValueError):
             return False
-        product = next((p for p in products if p.price), None)
-        if product is None:
+        requirement = self._requirement(line)
+        if product is None or not product.price or (requirement and not requirement[0](product)):
             return False
-        spec = line_spec(line)
-        self._apply(line, product, line_packages(line, product, spec.piece_g))
-        line["confidence"] = "high"
+        if not exact and not self._still_theirs(line, product):
+            if line.get("prefer") == "relevance":
+                return False  # typed, and nobody is asked: what they typed
+            # Chosen when a choice was for the whole kind, and not surely this: asked once,
+            # with theirs first. Their answer is for just this name.
+            other = dict(line)
+            await self._async_match_by_name(other, at)
+            self._apply(line, product, self._packages(line, product))
+            line["note"] = "I plejer at vælge denne. Er det også den her?"
+            found = [p for p in (other.get("product"), *(other.get("alternatives") or [])) if p]
+            line["alternatives"] = [p for p in found if p["id"] != product.id][:4]
+            return True
+        self._apply(line, product, self._packages(line, product))
         line["note"] = "Jeres valg fra en tidligere madplan"
         line["remembered"] = True
         return True
 
+    def _still_theirs(self, line: dict[str, Any], product: Product) -> bool:
+        """Is an old choice surely for this ingredient too? It fits, or only says more of
+        what the name leaves open (MINIMÆLK for "mælk", 4-7 % for "hakket oksekød")."""
+        name = self._asked(line)
+        return fits(name, product)[0] or (
+            fits(name, product, chosen=True)[0] and not lacks(name, product)
+        )
+
     async def _async_match_linked(self, line: dict[str, Any], at: datetime | None) -> bool:
-        """The product the shared table says the line is (links.py), when it is sold
-        and meets the family's rules; the family's organic rule picks among them."""
+        """The product the shared table says the line is (links.py), when it is sold,
+        fits the words (a table name has no %) and meets the family's rules."""
         ids = linked_ids(self.shop, str(line.get("name") or ""))
         if not ids:
             return False
@@ -328,25 +381,65 @@ class ProductMatcher:
         except RemaError:
             return False
         requirement = self._requirement(line)
-        rejected = self.store.rejected_products(choice_key(line), self.shop)
-        name = str(line.get("name") or "")
-        candidates = [
-            p
-            for p in products
-            if p.id in ids
-            and p.price
-            and p.id not in rejected
-            and (requirement is None or requirement[0](p))
-            and not variety_conflict(name, p.name)
-        ]
-        if not candidates:
+        good = self._good(
+            line, [p for p in products if p.id in ids], requirement[0] if requirement else None
+        )
+        if not good:
             return False
-        chosen, _, _ = self._choose(line, candidates, {})
-        spec = line_spec(line)
-        self._apply(line, chosen, line_packages(line, chosen, spec.piece_g))
-        line["confidence"] = "high"
+        chosen, _, _ = self._choose(line, good, {})
+        self._apply(line, chosen, self._packages(line, chosen))
         line["linked"] = True
         return True
+
+    def _good(
+        self,
+        line: dict[str, Any],
+        products: list[Product],
+        require: Callable[[Product], bool] | None,
+    ) -> list[Product]:
+        """The products that surely are what a line is called, and the family may want."""
+        name = self._asked(line)
+        rejected = self._rejected(line)
+        return [
+            p
+            for p in products
+            if p.price
+            and p.id not in rejected
+            and (require is None or require(p))
+            and fits(name, p)[0]
+        ]
+
+    def _free(self, line: dict[str, Any]) -> list[str]:
+        """What the family must have said on the product ("glutenfri" for the pasta)."""
+        return free_words({"name": line.get("name")}, self.store.settings)
+
+    def _asked(self, line: dict[str, Any]) -> str:
+        return asked_for(line, self._free(line))
+
+    def _rejected(self, line: dict[str, Any]) -> set[int]:
+        """The products the family said no to for an ingredient of just this name."""
+        return self.store.rejected_products(choice_key(line), self.shop)
+
+    @staticmethod
+    def _of_brand(name: str, products: list[Product]) -> list[Product]:
+        """Those of the maker the line names ("Schulstad brød"), when there are any."""
+        wanted = brand_of(name)
+        named = [p for p in products if wanted & brand_of(f"{p.name} {p.underline or ''}")]
+        return named or products
+
+    def _pick(
+        self, line: dict[str, Any], good: list[Product]
+    ) -> tuple[Product, Callable[[Product], tuple[float, bool, float]], list[Product]]:
+        """The best of the products that all surely are the line: the plainest name and
+        the best price for what it needs."""
+        good = self._of_brand(str(line.get("name") or ""), good)
+        found, penalty = self._candidates(line, good, line["search"], limit=len(good))
+        if len(found) < len(good):
+            found, penalty = self._candidates(line, good, str(line["name"]), limit=len(good))
+        if not found:
+            found = good
+            penalty = {p.id: kind_penalty(line, p, [], True) + 1.0 for p in good}
+        return self._choose(line, found, penalty)
 
     def _requirement(
         self, line: dict[str, Any]
@@ -371,81 +464,11 @@ class ProductMatcher:
             return lambda p: p.is_organic, label, [f"økologisk {search}", f"øko {search}"]
         return None
 
-    async def _async_search_candidates(
-        self,
-        line: dict[str, Any],
-        first: list[Product],
-        require: Callable[[Product], bool] | None,
-        at: datetime | None = None,
-        offer: Offer | None = None,
-        offered: list[Product] | None = None,
-    ) -> tuple[list[Product], dict[int, float]]:
-        """Try the search terms in turn until a product matches by name.
-
-        With an avis offer, first look for the product the offer is for
-        (``offered``: those products as REMA has them, then searching for the
-        offer's own name); only then for anything that fits.
-        """
-        queries = search_queries(line)
-        found: dict[str, list[Product]] = {queries[0]: first}
-        if offer is not None and offered:
-            candidates, penalty = self._candidates(
-                line,
-                self._avis_priced(offered, offer),
-                line["search"],
-                require,
-                offer,
-                limit=len(offered),
-            )
-            if candidates:
-                return candidates, penalty
-        passes: list[tuple[Offer | None, list[str]]] = []
-        if offer is not None:
-            passes.append((offer, [*queries, offer_query(offer, line["name"])]))
-        passes.append((None, queries))
-        poor: tuple[list[Product], dict[int, float]] | None = None
-        for this_offer, terms in passes:
-            for query in terms:
-                if query not in found:
-                    try:
-                        found[query] = await self._async_search(query, at)
-                    except RemaError:
-                        found[query] = []
-                candidates, penalty = self._candidates(
-                    # With an offer, the products must still be what the line asks
-                    # for, also when found by the offer's own name.
-                    line,
-                    found[query]
-                    if this_offer is None
-                    else self._avis_priced(found[query], this_offer),
-                    query if this_offer is None else line["search"],
-                    require,
-                    this_offer,
-                )
-                if not candidates:
-                    continue
-                if this_offer is not None or min(penalty.get(p.id, 1.0) for p in candidates) < 5:
-                    return candidates, penalty
-                # Only something else by that name ("laks": smoked salmon);
-                # the line's own name ("Laksefilet") may find the real thing.
-                poor = poor or (candidates, penalty)
-        return poor or ([], {})
-
     async def _async_match_by_name(
-        self,
-        line: dict[str, Any],
-        first: list[Product],
-        at: datetime | None = None,
-        offer: Offer | None = None,
+        self, line: dict[str, Any], at: datetime | None = None, offer: Offer | None = None
     ) -> None:
-        """Choose the best product by name, the family's rules and price."""
-        if not self.prices:
-            # Another shop: no products online. An offer the line is about is bought as
-            # the avis has it, at its price; everything else is free text without one.
-            line["note"] = None
-            if offer is not None and self._store_only(line, offer):
-                line["note"] = f"Tilbud i {genitive(self.shop)} avis"
-            return
+        """Choose the best product by name, the family's rules and price: one that surely
+        is the line when any search finds it, else the likeliest for them to look at."""
         offered = await self._async_offered(offer, at)
         if (
             offer is not None
@@ -456,87 +479,158 @@ class ProductMatcher:
             return
         requirement = self._requirement(line)
         require = requirement[0] if requirement else None
-        note: str | None = None
-        candidates, penalty = await self._async_search_candidates(
-            line, first, require, at, offer, offered
-        )
-        if not candidates and requirement:
+        names = options(str(line.get("name") or ""))
+        if len(names) > 1:
+            await self._async_match_either(line, names, at, require)
+            return
+        seen: dict[str, list[Product]] = {}
+        good = await self._async_search_good(line, at, offer, offered, require, seen)
+        if not good and requirement:
             # None of the usual results meet the rule: search for it directly.
             for query in requirement[2]:
-                try:
-                    products = await self._async_search(query, at)
-                except RemaError:
-                    continue
-                for words in (line["search"], line["name"]):
-                    candidates, penalty = self._candidates(line, products, words, require)
-                    if candidates:
-                        break
-                if candidates:
+                if good := self._good(line, await self._async_hits(query, at), require):
                     break
-            if not candidates:
-                candidates, penalty = await self._async_search_candidates(line, first, None, at)
+        if good:
+            chosen, fit, rest = self._pick(line, good)
+            self._apply(line, chosen, self._packages(line, chosen))
+            others = sorted((p for p in rest if p.id != chosen.id), key=fit)[:4]
+            if others:
+                line["alternatives"] = [_alternative(p) for p in others]
+            return
+        await self._async_suggest_one(line, at, requirement, seen)
+
+    async def _async_hits(self, query: str, at: datetime | None) -> list[Product]:
+        """What a search finds, or nothing when it fails (another may do)."""
+        try:
+            return await self._async_search(query, at)
+        except RemaError:
+            return []
+
+    async def _async_search_good(
+        self,
+        line: dict[str, Any],
+        at: datetime | None,
+        offer: Offer | None,
+        offered: list[Product] | None,
+        require: Callable[[Product], bool] | None,
+        seen: dict[str, list[Product]],
+    ) -> list[Product]:
+        """Try the search terms in turn until one finds products that surely are the line
+        (``seen``: what each of them found).
+
+        With an avis offer the products it is for come first (as REMA has them, then by
+        the offer's own name), when they are what the line asks for.
+        """
+        queries = search_queries(line)
+        if offer is not None:
+            if offered and (good := self._good(line, self._avis_priced(offered, offer), require)):
+                return good
+            for query in (queries[0], offer_query(offer, line["name"])):
+                hits = self._avis_priced(await self._async_hits(query, at), offer)
+                on_offer = [
+                    p for p in hits if offer_covers(offer, p.id, p.name, p.underline, p.is_organic)
+                ]
+                if good := self._good(line, on_offer, require):
+                    return good
+        # The first may fail: the shop can't be asked, and that is the answer, not "not found".
+        seen[queries[0]] = await self._async_search(queries[0], at)
+        if good := self._good(line, seen[queries[0]], require):
+            return good
+        for query in queries[1:]:
+            seen[query] = await self._async_hits(query, at)
+            if good := self._good(line, seen[query], require):
+                return good
+        return []
+
+    async def _async_match_either(
+        self,
+        line: dict[str, Any],
+        names: list[str],
+        at: datetime | None,
+        require: Callable[[Product], bool] | None,
+    ) -> None:
+        """ "Rød eller gul peberfrugt": the best of each, for the family to choose from."""
+        found: list[Product] = []
+        seen: dict[str, list[Product]] = {}
+        for name in names[:3]:
+            one = dict(line, name=name, search=ingredient_name(name))
+            one.pop("key", None)
+            apply_spec(one)
+            rule = self._requirement(one)
+            if good := await self._async_search_good(
+                one, at, None, None, rule[0] if rule else require, seen
+            ):
+                best = self._pick(one, good)[0]
+                if best.id not in {p.id for p in found}:
+                    found.append(best)
+        if not found:
+            await self._async_suggest_one(line, at, None, seen)
+            return
+        self._apply(line, found[0], self._packages(line, found[0]))
+        line["alternatives"] = [_alternative(p) for p in found[1:]]
+        line["note"] = "Vælg mellem " + " og ".join(names)
+
+    async def _async_suggest_one(
+        self,
+        line: dict[str, Any],
+        at: datetime | None,
+        requirement: tuple[Callable[[Product], bool], str, list[str]] | None,
+        seen: dict[str, list[Product]],
+    ) -> None:
+        """Nothing surely is the line. What comes nearest is shown for the family to say
+        yes or no to: the right kind of thing as the line's product, otherwise only
+        something to choose from - better a line of free text than a wrong product."""
+        name = str(line.get("name") or "")
+        near: list[Product] = []
+        hits: list[Product] = []
+        penalty: dict[int, float] = {}
+        for query, found in seen.items():
+            hits.extend(p for p in found if p.id not in {h.id for h in hits})
+            candidates, fit = self._candidates(line, found, query)
+            near.extend(p for p in candidates if p.id not in {n.id for n in near})
+            penalty |= fit
+        spec = line_spec(line)
+        fitting = [
+            p
+            for p in hits
+            if p.price
+            and allowed(spec, p.department, p.category, p.name, p.underline) is not False
+            and not other_thing(spec, p.name)
+        ]
+        near = near or [p for p in fitting if not lacks(name, p)]
+        line["confidence"] = "low"
+        note: str | None = None
+        if requirement:
+            meets = [p for p in near if requirement[0](p)]
+            if not meets and near:
                 note = f"Ingen vare opfylder kravet om {requirement[1]} – billigste valgt"
-        if not candidates:
+            near = meets or near
+        likely = [p for p in near if any(is_near(n, p) for n in (name, line.get("catalog") or ""))]
+        fewest = min((lacks(name, p) for p in likely), default=0)
+        likely = self._of_brand(name, [p for p in likely if lacks(name, p) == fewest])
+        if likely:
+            chosen, order, rest = self._choose(line, likely, penalty)
+            self._apply(line, chosen, self._packages(line, chosen))
+            if penalty.get(chosen.id, 1.0) < 5 and not note:
+                line["confidence"] = "medium"
+            line["note"] = note
+            others = sorted((p for p in rest if p.id != chosen.id), key=order)
+        else:
             # Better a free-text line than a wrong product.
             line["note"] = (
                 "Ingen sikker vare fundet – vælg en vare"
                 if getattr(self.client, "cart", None) is not None
                 else "Ingen sikker vare fundet – tilføjes som fritekst"
             )
-            line["confidence"] = "low"
-            # What it could be: products of the right kind, even if not by that name.
-            spec = line_spec(line)
-            possible = [
-                p
-                for p in first
-                if p.price
-                and allowed(spec, p.department, p.category, p.name, p.underline) is not False
-                and not other_thing(spec, p.name)
-            ]
-            line["alternatives"] = [_alternative(p) for p in possible[:4]]
-            return
-        spec = line_spec(line)
-        chosen, fit, candidates = self._choose(line, candidates, penalty)
-        self._apply(line, chosen, line_packages(line, chosen, spec.piece_g))
-        if note:
-            line["note"] = note
-        # How sure the choice is, and what else it could have been.
-        strong = False
-        for query in (line["search"], line["name"]):
-            words = [w for w in _tokens(query) if len(w) > 1 and w not in _NEUTRAL_WORDS]
-            head = head_word(query)
-            found, _ = name_fit(words, chosen.name) if words else (0, 1.0)
-            if bool(words) and (
-                found == len(words)
-                or bool(head and head in _tokens(chosen.name))
-                or _called(spec, chosen.name)
-            ):
-                strong = True
-        known_kind = allowed(
-            spec, chosen.department, chosen.category, chosen.name, chosen.underline
-        )
-        fit_penalty = penalty.get(chosen.id, 1.0)
-        if "vej selv" in (chosen.underline or "").lower().replace('"', ""):
-            fit_penalty -= 5.0  # the only way the shop sells it, then; not a doubt
-        if fit_penalty >= 5 or note:
-            line["confidence"] = "low"
-        elif (
-            not strong
-            or (known_kind is None and spec.entry is None)
-            or fit_penalty >= 2
-            or variety_missing(line.get("name") or "", chosen.name)
-            or not is_named(
-                distinguishing_words(str(line.get("name") or ""), spec),
-                f"{chosen.name} {chosen.underline or ''}",
-            )
-            or bool(line.get("guessed"))
-        ):
-            line["confidence"] = "medium"
-        else:
-            line["confidence"] = "high"
-        others = sorted((p for p in candidates if p.id != chosen.id), key=fit)[:4]
-        if line["confidence"] != "high" or (others[:1] and penalty.get(others[0].id, 1.0) < 1.5):
-            line["alternatives"] = [_alternative(p) for p in others]
+            others = []
+        # What it could be as well: products of the right kind, even if not by that name.
+        others += [p for p in (*near, *hits) if p in fitting]
+        taken = {(line.get("product") or {}).get("id")}
+        line["alternatives"] = []
+        for p in others:
+            if p.id not in taken and len(line["alternatives"]) < 4:
+                taken.add(p.id)
+                line["alternatives"].append(_alternative(p))
 
     def _choose(
         self, line: dict[str, Any], candidates: list[Product], penalty: dict[int, float]
@@ -566,9 +660,17 @@ class ProductMatcher:
             )
             if len(sizes) > 1 and len({size[0] for size in sizes}) == 1:
                 usual = sizes[len(sizes) // 2][1]
+                per = min(
+                    (p.price or 0) / size[1]
+                    for p in candidates
+                    if (size := package_size(p.underline)) and size[1] == usual
+                )
                 for p in candidates:
                     size = package_size(p.underline)
-                    if size and size[1] < usual * 0.6:
+                    # ... but a kilo of sugar is no mini of the two-kilo bag, if it is
+                    # the cheaper one by weight too.
+                    cheaper = need is None and size and (p.price or 0) / size[1] <= per
+                    if size and size[1] < usual * 0.6 and not cheaper:
                         size_penalty[p.id] = 5.0
 
         def package_cost(product: Product) -> float:
@@ -655,8 +757,7 @@ class ProductMatcher:
         except RemaError:
             return None
 
-    @staticmethod
-    def _store_only(line: dict[str, Any], offer: Offer) -> bool:
+    def _store_only(self, line: dict[str, Any], offer: Offer) -> bool:
         """Put an offer REMA's webshop doesn't have on the list as the avis has it.
 
         Tjek's name for it ("REMA 1000 laksefilet 600g") at the avis's price.
@@ -667,19 +768,10 @@ class ProductMatcher:
         *partivare*. Only when it is what the line asks for (no meatballs for
         kebab when the AI picked the wrong offer).
         """
-        label = (
-            offer.product_names[0]
-            if len(offer.product_names) == 1
-            else f"{offer_query(offer, line['name'])} (tilbud)"
-        )
-        fits = False
-        for text in (line["search"], line["name"]):
-            words = [w for w in _tokens(text) if len(w) > 1 and w not in _NEUTRAL_WORDS]
-            if words:
-                matched, cost = name_fit(words, f"{label} {offer.heading}")
-                fits = fits or (matched == len(words) and cost < 5)
-        if not fits:
+        piece = in_offer(self._asked(line), offer.heading, offer_print(offer))
+        if piece is None:
             return False
+        label = offer.product_names[0] if len(offer.product_names) == 1 else f"{piece} (tilbud)"
         packages = avis_packages(
             line.get("amount"), line.get("unit"), offer, line_spec(line).piece_g
         )
@@ -726,7 +818,7 @@ class ProductMatcher:
         # family said no to for this ingredient, or one the catalogue knows is
         # another thing ("skalotteløg" for løg).
         spec = line_spec(line)
-        rejected = self.store.rejected_products(choice_key(line, spec), self.shop)
+        rejected = self._rejected(line)
         trusted: set[int] = set()
         kept: list[Product] = []
         for p in priced:
@@ -940,13 +1032,17 @@ class ProductMatcher:
             if plan is None:
                 raise _invalid("plan_not_found")
             fixed = (
-                "sent", "bought", "must_have", "added", "product_id", "buy_at", "reviewed", "skipped",
+                "sent", "bought", "must_have", "added", "buy_at", "reviewed", "skipped", "chain_only",
             )  # fmt: skip
             todo = [
                 line
                 for line in plan["shopping"]
-                if not any(line.get(key) for key in fixed) and not line.get("chain_only")
+                if not any(line.get(key) for key in fixed)
+                # A product is chosen when it is on the line; a linked one that wasn't found
+                # while the shop was down is looked for again.
+                and not (line.get("product_id") and line.get("product"))
             ]
+            lost = [x for x in plan["shopping"] if x not in todo and is_lost(x)]
             for line in todo:
                 line.pop("key", None)  # read again by today's catalogue
                 line["search"] = ingredient_name(str(line.get("search") or line["name"]))
@@ -954,16 +1050,7 @@ class ProductMatcher:
             kept = merge_lines(todo, plan.get("days") or [])
             gone = {id(line) for line in todo} - {id(line) for line in kept}
             plan["shopping"] = [line for line in plan["shopping"] if id(line) not in gone]
-            offers = await self._async_plan_offers(plan, kept)
-            at = self.price_time(date.fromisoformat(plan["start_date"]))
-            semaphore = asyncio.Semaphore(SEARCH_CONCURRENCY)
-
-            async def match(line: dict[str, Any]) -> None:
-                async with semaphore:
-                    offer = offers.get(str(line.get("offer_name") or ""))
-                    await self._async_match_on_day(line, at, offer)
-
-            await asyncio.gather(*(match(line) for line in kept))
+            await self._async_find_again(plan, [*kept, *lost])
             await self._async_ai_choices(plan)
             await self._async_next_shops(plan)
             plan["total"] = plan_total(plan["shopping"])
@@ -972,6 +1059,19 @@ class ProductMatcher:
             await self.store.async_save()
             self._notify()
             return plan
+
+    async def _async_find_again(self, plan: dict[str, Any], lines: list[dict[str, Any]]) -> None:
+        """Match lines as when the plan was made, with the offers they are built on."""
+        offers = await self._async_plan_offers(plan, lines)
+        at = self.price_time(date.fromisoformat(plan["start_date"]))
+        semaphore = asyncio.Semaphore(SEARCH_CONCURRENCY)
+
+        async def match(line: dict[str, Any]) -> None:
+            async with semaphore:
+                offer = offers.get(str(line.get("offer_name") or ""))
+                await self._async_match_on_day(line, at, offer)
+
+        await asyncio.gather(*(match(line) for line in lines))
 
     async def _async_plan_offers(
         self, plan: dict[str, Any], lines: list[dict[str, Any]]

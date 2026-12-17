@@ -20,34 +20,17 @@ def test_structures_validate_answers() -> None:
     """The schemas accept what the AI should answer and refuse what it shouldn't."""
     lib = structures.schema_library()
     assert hasattr(lib, "Schema")
-    plan = structures.plan_structure(lib)
-    answer = {
-        "title": "Uge 45",
-        "summary": "Nemt",
-        "days": [
-            {
-                "date": "2026-11-02",
-                "dish": "Tacos",
-                "type": "normal",
-                "favorite_id": None,
-                "uses_leftovers_from": None,
-                "makes_leftovers": True,
-                "servings": 4,
-                "active_minutes": 20,
-                "total_minutes": 30,
-                "uses": ["Hakket oksekød"],
-            }
-        ],
-        "shopping": [
-            {"name": "Hakket oksekød", "amount": 500, "unit": "g", "search": "hakket oksekød",
-             "category": "Kød", "offer": "o1"}
-        ],
-        "checklist": [],
-        "deviations": "",
-    }  # fmt: skip
-    assert plan(answer)["days"][0]["dish"] == "Tacos"
+    pick = structures.pick_structure(lib, ["r1", "r2", "rester"])
+    day = {"date": "2026-11-02", "id": "r1", "why": "nemt"}
+    assert pick({"days": [day]})["days"][0]["id"] == "r1"
     with pytest.raises(lib.Invalid):
-        plan({**answer, "days": [{**answer["days"][0], "type": "fest"}]})
+        pick({"days": [{**day, "id": "r7"}]})  # not one it was shown
+    with pytest.raises(lib.Invalid):
+        pick({"days": [day], "shopping": [{"name": "Laks"}]})  # no list from the AI
+    swap = structures.swap_structure(lib, ["r1"])
+    assert swap({"options": [{"id": "r1"}]})
+    with pytest.raises(lib.Invalid):
+        swap({"options": [{"id": "r2"}]})
     recipe = structures.recipe_structure(lib)
     assert recipe(
         {"ingredients": [{"name": "løg", "amount": "1"}], "steps": [{"text": "Hak.", "minutes": 2}]}
@@ -99,7 +82,8 @@ async def test_ask_ai_falls_back_without_a_structure(
 async def test_ai_helps_choose_between_products(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, ai_task: str
 ) -> None:
-    """The AI picks among the products found for uncertain lines; the lines stay marked."""
+    """The AI picks among the products found for uncertain lines; the gate says how sure
+    its pick is."""
     planner = init_integration.runtime_data.planner
     plan = make_plan("choices")
     beef, parsley, pasta = plan["shopping"]
@@ -149,8 +133,7 @@ async def test_ai_helps_choose_between_products(
     )
     assert "sure |" not in prompts[0]  # chosen by the family already: not asked about
     assert parsley["product"]["id"] == 80002
-    assert parsley["confidence"] == "medium"
-    assert parsley["note"] == "AI'en valgte denne blandt mulighederne – tjek den"
+    assert parsley["confidence"] == "high" and not parsley.get("note")  # parsley is parsley
     assert [a["id"] for a in parsley["alternatives"]] == [80001]
     assert parsley["cost"] == 9.0
     assert pasta["product"]["id"] == 60002

@@ -17,6 +17,7 @@ from custom_components.middagsro import matching, mealplan as mp, planedit as pe
 from custom_components.middagsro.api import Offer, RemaError
 from custom_components.middagsro.chains import ChainError
 from custom_components.middagsro.const import DOMAIN
+from custom_components.middagsro.recipes import clean_recipe
 from custom_components.middagsro.storage import clean_settings
 import homeassistant.components.ai_task as ai_task_component  # noqa: F401 - patched in the tests
 from homeassistant.core import HomeAssistant
@@ -135,98 +136,15 @@ def test_plan_summary() -> None:
     assert summary["dishes"][2] == "Kyllingewok med broccoli"
 
 
-def test_prompt_with_every_rule() -> None:
-    """Every setting ends up in the instructions for the AI."""
-    settings = clean_settings(
-        {
-            "allergies": ["nuts"],
-            "allergies_other": "kiwi",
-            "avoid": ["pork"],
-            "avoid_other": "svampe",
-            "disliked_dishes": ["Fiskefrikadeller"],
-            "organic": "only",
-            "egg_min": "organic",
-            "milk_organic": True,
-            "produce_organic": True,
-            "must_haves": [{"name": "Kaffe", "amount": 1}],
-            "fixed_days": [{"weekday": 3, "kind": "fixed", "text": "Rugbrødsdag"}],
-        }
-    )
-    dates = mp.plan_dates(START, 7, {SKIP})
-    prompt = mp.build_prompt(
-        settings=settings,
-        dates=dates,
-        catalog=UPCOMING,
-        offers=OFFERS,
-        favorites_due=[{"id": "f1", "text": "Lasagne"}],
-        favorites_optional=[{"id": "f2", "text": "Laks", "frequency": "on_offer"}],
-        recent_dishes=["Tacos"],
-        feedback="For dyrt",
-        skipped=[SKIP],
-        note="Fløde skal bruges inden tirsdag",
-    )
-    for part in (
-        "Familiens ønsker til netop denne madplan",
-        "Fløde skal bruges inden tirsdag",
-        '"title": "Madplan uge 43"',
-        "springes over",
-        "onsdag 2026-10-21",
-        "nødder, kiwi",
-        "svinekød, svampe",
-        "Fiskefrikadeller",
-        "Tacos",
-        "udelukkende økologiske",
-        "økologiske æg",
-        "Mælk skal være økologisk",
-        "Frugt og grønt skal være økologisk",
-        "RETTELSER FRA SIDSTE FORSØG – det vigtigste: For dyrt",
-        "[f1] Lasagne",
-        "[f2] Laks (kun på tilbud)",
-        "Faste ugevarer",
-        "torsdag 2026-10-22: Rugbrødsdag",
-        "UGENS TILBUD I REMA 1000 (Uge 43)",
-        "o0 | Hakket oksekød 8-12% | 40 kr. (før 50) | 500 g 500 g",
-        "o1 | Broccoli | 10 kr.",
-        "days skal have præcis 6 elementer",
-    ):
-        assert part in prompt, part
-
-    plain = mp.build_prompt(
-        settings=clean_settings(
-            {
-                "leftover_days": 0,
-                "organic": "none",
-                "egg_min": "free_range",
-                "pantry": "",
-                "wishes": "",
-                "budget": 0,
-                "household": [],
-            }
-        ),
-        dates=[START],
-        catalog=None,
-        offers=[OFFERS[1]],
-        favorites_due=[],
-        favorites_optional=[],
-        recent_dishes=[],
-    )
-    assert "Ingen restedage" in plain
-    assert "billigste varer" in plain
-    assert "mindst frilandsæg" in plain
-    assert "- 2 voksne" in plain
-    assert "UGENS TILBUD I REMA 1000 (Ugens tilbud)" in plain
-    assert "skal koste under" not in plain
-
-
 def test_recipe_prompt_with_the_dish_items() -> None:
-    """With the overview's items for the dish, only those are in the recipe prompt."""
+    """With items chosen for the dish, only those are in the recipe prompt."""
     plan = make_plan(start="2026-10-12")
     plan["shopping"][0]["product"] = {"name": "HK. OKSEKØD 8-12%"}
     plan["shopping"][1]["avis_item"] = {"name": "Persille"}
     day = {**plan["days"][0], "uses": ["hakket oksekød", "Persille"]}
     prompt = mp.build_recipe_prompt(settings=clean_settings({}), day=day, plan=plan)
     assert "Rettens varer fra indkøbslisten" in prompt
-    assert "Hakket oksekød (500 g) [købes som HK. OKSEKØD 8-12%], Persille (1 bundt)." in prompt
+    assert "Hakket oksekød [købes som HK. OKSEKØD 8-12%], Persille." in prompt
     assert ", Spaghetti" not in prompt  # another dish's item
     assert "hakkede tomater på dåse" in prompt
     # Names the AI got wrong: the whole week's shopping, as before.
@@ -234,34 +152,40 @@ def test_recipe_prompt_with_the_dish_items() -> None:
         settings=clean_settings({}), day={**day, "uses": ["Kartofler"]}, plan=plan
     )
     assert "Ugens indkøb" in other
+    # A plan on its way has no list yet: nothing is said of one.
+    new = mp.build_recipe_prompt(
+        settings=clean_settings({}), day={**day, "uses": []}, plan={"shopping": []}
+    )
+    assert "indkøb (" not in new
 
 
 def test_recipe_prompt() -> None:
-    """The recipe prompt follows the household and the week's shopping."""
+    """The recipe prompt follows the family's rules; it is for four, and scaled afterwards."""
     settings = clean_settings(
         {
             "allergies": ["egg"],
             "allergies_other": "kiwi",
             "avoid": ["spicy"],
             "avoid_other": "svampe",
+            "portion_percent": 200,
         }
     )
     plan = make_plan(start="2026-10-12")
     day = plan["days"][0]  # Monday, makes leftovers
     prompt = mp.build_recipe_prompt(settings=settings, day=day, plan=plan)
-    assert "Lav dobbelt portion" in prompt
+    assert "præcis 4 voksenportioner" in prompt
+    assert "Lav dobbelt portion" not in prompt and "200 %" not in prompt
     assert "æg, kiwi" in prompt
     assert "stærk mad, svampe" in prompt
     assert "Højst 30 minutters" in prompt
-    assert "Hakket oksekød (500 g)" in prompt
-    assert "Persille (1 bundt), Spaghetti." in prompt
+    assert "Hakket oksekød [købes som HK. OKSEKØD 8-12%], Persille, Spaghetti." in prompt
 
     weekend = mp.build_recipe_prompt(
         settings=clean_settings({"pantry": ""}),
         day={**day, "date": "2026-10-17", "makes_leftovers": False},
         plan={"shopping": []},
     )
-    assert "Højst" not in weekend
+    assert "Højst" not in weekend.split("Krav til opskriften")[0].split("højst 10")[0]
     assert "Familiens ønsker" not in weekend
     noted = mp.build_recipe_prompt(
         settings=clean_settings({}), day=day, plan={"shopping": [], "note": "Brug fløden"}
@@ -279,62 +203,50 @@ def test_recipe_prompt() -> None:
 DISHES = ("Tacos", "Lasagne", "Risotto med svampe", "Pandekager", "Omelet", "Falafel", "Gullasch")
 
 
-def ai_answer(
-    dates: list[date], shopping: list[dict[str, Any]], dishes: tuple[str, ...] = DISHES
-) -> dict[str, Any]:
-    """An AI answer for a plan over some dates, keeping the family's rules.
-
-    Leftover days (as many as the settings allow for that many days) are the
-    third and the fifth, from the day before each.
-    """
+def ai_answer(dates: list[date], dishes: tuple[str, ...] = DISHES) -> dict[str, Any]:
+    """The AI's answer for a family with too few recipes: a new dish for each day, and
+    leftovers on the third and the fifth day (as many as there is room for)."""
     leftovers = {2, 4}
     for _ in range(2 - min(2, (len(dates) - 1) // 2)):
         leftovers.remove(max(leftovers))
-    days = []
     names = iter(dishes)
-    for idx, day in enumerate(dates):
-        leftover = idx in leftovers
-        dish = days[-1]["dish"] if leftover else next(names)
-        days.append(
-            {
-                "date": day.isoformat(),
-                "dish": f"Rester af {dish[:1].lower()}{dish[1:]}" if leftover else dish,
-                "type": "rester" if leftover else "normal",
-                "uses_leftovers_from": dates[idx - 1].isoformat() if leftover else None,
-                "makes_leftovers": idx + 1 in leftovers,
-                "servings": "4",
-                "active_minutes": 20,
-                "total_minutes": "35",
-                "uses": ["Spaghetti", 5, " "] if idx == 0 else "ikke en liste",
-            }
-        )
     return {
-        "title": "Madplan uge 43",
-        "summary": "Hyggelig uge",
-        "days": days,
-        "shopping": shopping,
-        "checklist": [{"requirement": "Budget", "ok": True}, "ikke en dict"],
-        "deviations": "",
+        "days": [
+            {"date": day.isoformat(), "id": "rester"}
+            if idx in leftovers
+            else {"date": day.isoformat(), "id": "ny", "dish": next(names), "why": "hyggeligt"}
+            for idx, day in enumerate(dates)
+        ],
     }
 
 
-SHOPPING = [
-    {"name": "Hakket oksekød", "amount": 1000, "unit": "g", "search": "hakket oksekød",
-     "category": "Kød", "offer": "o0"},
-    {"name": "Æg", "amount": 6, "unit": "stk", "search": "æg", "category": "Mejeri"},
-    {"name": "Letmælk", "amount": "1", "unit": "L", "search": "letmælk", "category": "Mejeri"},
-    {"name": "Spaghetti", "amount": 500, "unit": "g", "search": "spaghetti", "category": "Kolonial"},
-    {"name": "Løg", "amount": 2, "unit": "stk", "search": "løg", "category": "Frugt & grønt"},
-    {"name": "Persille", "amount": 1, "unit": "bundt", "search": "persille",
-     "category": "Frugt & grønt"},
-    {"name": "Broccoli", "amount": 2, "unit": "stk", "search": "broccoli",
-     "category": "Frugt & grønt", "offer": "o1"},
-    {"amount": 1},
+# What the first dinner of a plan uses in the tests about the list: for four adults. The
+# family here eats 2.9 portions, so 1000 g is 725 g.
+BASKET = [
+    {"name": "Hakket oksekød", "amount": "1000 g"},
+    {"name": "Æg", "amount": "6 stk"},
+    {"name": "Letmælk", "amount": "1 l"},
+    {"name": "Spaghetti", "amount": "500 g"},
+    {"name": "Løg", "amount": "2 stk"},
+    {"name": "Persille", "amount": "1 bundt"},
+    {"name": "Broccoli", "amount": "2 stk"},
+    {"amount": "1"},
     "ikke en dict",
-]  # fmt: skip
+]
+
+
+def cooks(*items: Any) -> Any:
+    """A FakeAI's recipes: the first dinner uses these items, the others spaghetti."""
+
+    def recipe(kwargs: dict[str, Any]) -> dict[str, Any]:
+        first = str(kwargs["task_name"]).endswith(START.isoformat())
+        return {**RECIPE, "ingredients": [*items] if first else RECIPE["ingredients"]}
+
+    return recipe
+
 
 RECIPE = {
-    "ingredients": [{"name": "spaghetti", "amount": "500 g"}, {"amount": "1"}],
+    "ingredients": [{"name": "spaghetti", "amount": "400 g"}, {"amount": "1"}],
     "steps": [{"text": "Kog pastaen.", "minutes": "10"}, "Server.", ""],
     "tip": "Gem lidt pastavand.",
     "active_minutes": 15,
@@ -370,6 +282,21 @@ class FakeAI:
         self.recipe = recipe
         self.prompts: list[str] = []
         self.entities: list[str | None] = []
+        self.answer: Any = None
+
+    def with_items(self, recipe: dict[str, Any], task: str) -> dict[str, Any]:
+        """The week's last dinner uses what the plan's answer has on the list: what no
+        recipe uses is not bought."""
+        answer = self.answer if isinstance(self.answer, dict) else {}
+        cooked = [d["date"] for d in answer.get("days") or [] if not d.get("uses_leftovers_from")]
+        if not cooked or not task.endswith(max(cooked)):
+            return recipe
+        items = [
+            {"name": i["name"], "amount": f"{i.get('amount')} {i.get('unit')}"}
+            for i in answer.get("shopping") or []
+            if isinstance(i, dict) and i.get("name") and i["name"] != "Spaghetti"
+        ]
+        return {**recipe, "ingredients": [*recipe["ingredients"], *items]}
 
     async def __call__(self, hass: HomeAssistant, **kwargs: Any) -> SimpleNamespace:
         await asyncio.sleep(0)  # like a real AI call, let the event loop run
@@ -380,8 +307,11 @@ class FakeAI:
             answer = self.plans.pop(0) if len(self.plans) > 1 else self.plans[0]
             if isinstance(answer, Exception):
                 raise answer
+            self.answer = json.loads(answer) if isinstance(answer, str) else answer
             return SimpleNamespace(data=answer)
         recipe = self.recipe(kwargs) if callable(self.recipe) else self.recipe
+        if recipe is RECIPE:
+            recipe = self.with_items(recipe, kwargs["task_name"])
         if isinstance(recipe, Exception):
             raise recipe
         return SimpleNamespace(data=recipe)
@@ -413,7 +343,7 @@ class FakeAgent:
         if self.error:
             response.async_set_error(intent.IntentResponseErrorCode.UNKNOWN, self.error)
             return ConversationResult(response=response)
-        task = "REMA 1000 madplan" if "days skal have" in text else "REMA 1000 opskrift"
+        task = "REMA 1000 madplan" if "Du vælger aftensmad" in text else "REMA 1000 opskrift"
         answer = await self.ai(
             hass, task_name=task, entity_id=kwargs.get("agent_id"), instructions=text
         )
@@ -440,7 +370,7 @@ async def test_conversation_agent(hass: HomeAssistant, init_integration: MockCon
     assert planner.ai_available()
 
     dates = mp.plan_dates(START, 7, set())
-    agent = FakeAgent(FakeAI(ai_answer(dates, SHOPPING)))  # type: ignore[arg-type]
+    agent = FakeAgent(FakeAI(ai_answer(dates)))  # type: ignore[arg-type]
     with patch("homeassistant.components.conversation.async_converse", new=agent):
         planner.async_start_generation(START)
         await planner._task
@@ -452,7 +382,7 @@ async def test_conversation_agent(hass: HomeAssistant, init_integration: MockCon
     assert any(day["steps"] for day in plan["days"])  # the recipes too
 
     # The agent answers with an error: the plan fails with its message.
-    failing = FakeAgent(FakeAI(ai_answer(dates, SHOPPING)), error="LiteLLM: model not found")  # type: ignore[arg-type]
+    failing = FakeAgent(FakeAI(ai_answer(dates)), error="LiteLLM: model not found")  # type: ignore[arg-type]
     with patch("homeassistant.components.conversation.async_converse", new=failing):
         planner.async_start_generation(START)
         await planner._task
@@ -477,14 +407,12 @@ async def test_plan_follows_food_budget(
     """With a monthly food budget, a plan may cost what is left of its week."""
     store = init_integration.runtime_data.store
     await store.async_set_settings({**store.settings, "monthly_budget": 3100})  # 100 kr. a day
-    dates = mp.plan_dates(START, 7, set())
-    ai = FakeAI(json.dumps(ai_answer(dates, SHOPPING)))  # type: ignore[arg-type]
+    ai = FakeAI(json.dumps(ai_answer(mp.plan_dates(START, 7, set()))))  # type: ignore[arg-type]
     await _generate(init_integration.runtime_data.planner, ai)
     plan = store.latest_plan
     assert plan is not None
     # The week's 700 kr., and 400 kr. from wednesday to saturday that nothing was spent of.
     assert plan["budget"] == 1100
-    assert "tilbage af ugens madbudget" in ai.prompts[0]
 
 
 async def test_generate_plan(
@@ -496,9 +424,9 @@ async def test_generate_plan(
     """A plan is made, priced by the family's rules and stored with recipes."""
     planner = init_integration.runtime_data.planner
     store = init_integration.runtime_data.store
-    await store.async_set_note("Fløde skal bruges inden tirsdag")
+    await store.async_set_note("Noget hyggeligt")
     dates = mp.plan_dates(START, 7, {SKIP})
-    ai = FakeAI(json.dumps(ai_answer(dates, SHOPPING)))  # type: ignore[arg-type]
+    ai = FakeAI(json.dumps(ai_answer(dates)), recipe=cooks(*BASKET))  # type: ignore[arg-type]
     await _generate(planner, ai, skip={SKIP})
 
     assert planner.status["state"] == "idle"
@@ -509,49 +437,50 @@ async def test_generate_plan(
     assert plan["week"] == 43
     assert plan["skipped"] == ["2026-10-21"]
     # The wishes were used for this plan only.
-    assert "Fløde skal bruges inden tirsdag" in ai.prompts[0]
-    assert plan["note"] == "Fløde skal bruges inden tirsdag"
+    assert "Noget hyggeligt" in ai.prompts[0]
+    assert plan["note"] == "Noget hyggeligt"
     assert store.note == ""
     assert [d["date"] for d in plan["days"]] == [d.isoformat() for d in dates]
-    assert "onsdag 2026-10-21" in ai.prompts[0]
-    assert "[fav1] Lasagne" in ai.prompts[0]
+    assert "2026-10-21" not in ai.prompts[0]  # nothing to choose that day
+    assert len(ai.prompts) == 1  # one question, and no list from the AI
     assert set(ai.entities) == {"ai_task.assistant"}
 
     chosen = {line["name"]: line for line in plan["shopping"]}
     assert chosen["Hakket oksekød"]["product"]["id"] == 30001  # on offer
-    assert chosen["Hakket oksekød"]["packages"] == 2
+    assert chosen["Hakket oksekød"]["packages"] == 2  # 1000 g for four is 725 g here
     assert chosen["Hakket oksekød"]["offer_name"] == "Hakket oksekød 8-12%"
     assert chosen["Æg"]["product"]["id"] == 40003  # organic within 20 %
     assert chosen["Letmælk"]["product"]["id"] == 20496  # organic milk required
     assert chosen["Spaghetti"]["product"]["id"] == 60003  # gluten-free
-    # The fake recipe uses 500 g of spaghetti in each of the four dishes: 2 kg, 5 packs.
-    assert chosen["Spaghetti"]["packages"] == 5
     assert chosen["Løg"]["product"]["id"] == 50003  # not hvidløg
     assert chosen["Persille"]["product"] is None
     assert "fritekst" in chosen["Persille"]["note"]
-    # Built on the (non-organic) broccoli offer: that broccoli, at the avis price.
-    assert chosen["Broccoli"]["product"]["id"] == 50001
-    assert chosen["Broccoli"]["price_source"] == "avis"
+    assert chosen["Broccoli"]["product"]["id"] == 50002
     assert chosen["Rugbrød"]["product"]["id"] == 70001
     assert chosen["Rugbrød"]["packages"] == 2
     assert len(plan["shopping"]) == 8
-    assert plan["total"] == pytest.approx(80 + 38 + 13.95 + 110 + 8 + 20 + 36)
     assert plan["over_budget"] is False
-    assert plan["checklist"] == [{"requirement": "Budget", "ok": True}]
 
-    leftover = plan["days"][2]
-    assert leftover["steps"][0]["text"] == "Varm resten af Lasagne op, og server den."
-    assert leftover["ingredients"] == []
+    # Every dish is new here (no recipes): marked, and it waits for the family's yes.
     cooked = plan["days"][0]
-    assert cooked["ingredients"] == [{"name": "spaghetti", "amount": "500 g"}]
+    assert (cooked["dish"], cooked["new_dish"], cooked["ai_recipe"]) == ("Tacos", True, True)
+    assert cooked["ingredients"][0] == {"name": "Hakket oksekød", "amount": "725 g"}
     assert cooked["steps"] == [
         {"text": "Kog pastaen.", "minutes": 10},
         {"text": "Server.", "minutes": 0},
     ]
     assert cooked["total_minutes"] == 30
-    assert cooked["uses"] == ["Spaghetti"]
-    assert plan["days"][1]["uses"] == []
-    assert "hakkede tomater på dåse til kødsovs" in ai.prompts[0]
+    assert cooked["servings"] == 3
+    assert mp.waiting_dishes(plan)
+    leftover = plan["days"][2]
+    assert leftover["dish"] == "Rester af lasagne"  # the weekly favourite, double
+    assert leftover["steps"][0]["text"] == "Varm resten af Lasagne op, og server den."
+    assert leftover["ingredients"] == [] and leftover["recipe_id"] is None
+    assert plan["days"][1]["makes_leftovers"]
+    # How it was made is kept with it; the raw answer only in the store.
+    assert plan["made"]["by"] == "ai" and plan["made"]["model"] == "Assistant"
+    assert "Tacos" in store.answers[0]["answer"] and store.answers[0]["plan_id"] == plan["id"]
+    assert any("Kun 0 nye opskrifter" in c["requirement"] for c in plan["checklist"])
 
     issues = ir.async_get(hass)
     assert issues.async_get_issue(DOMAIN, mp.ISSUE_NO_AI_TASK) is None
@@ -573,7 +502,7 @@ async def test_plan_priced_on_its_first_day(
     mock_client.async_search_products.side_effect = search
     planner = init_integration.runtime_data.planner
     dates = mp.plan_dates(START, 7)
-    await _generate(planner, FakeAI(ai_answer(dates, SHOPPING[:2])))
+    await _generate(planner, FakeAI(ai_answer(dates)))
     assert seen
     assert set(seen) == {datetime(2026, 10, 18, 10, tzinfo=UTC)}  # noon danish time
     # A plan that starts today (it is noon now) is priced now.
@@ -584,32 +513,6 @@ async def test_plan_priced_on_its_first_day(
     assert seen == [None]
 
 
-def test_late_offers_in_prompt() -> None:
-    """Offers that start thursday: left out, or marked with their first day."""
-    coffee = Offer(id="o-3", heading="Kyllingelår", description=None, price=39, pre_price=None,
-                   quantity=None, valid_from="2026-10-21T22:00:00+0000",
-                   valid_to="2026-10-24T21:59:59+0000")  # fmt: skip
-    offers = [*OFFERS, coffee]
-    late = mp.late_offers(offers, START)
-    assert late == {2: date(2026, 10, 22)}
-    assert mp.late_offers(offers, date(2026, 10, 22)) == {}
-    kwargs: dict[str, Any] = {
-        "dates": mp.plan_dates(START, 7),
-        "catalog": UPCOMING,
-        "offers": offers,
-        "favorites_due": [],
-        "favorites_optional": [],
-        "recent_dishes": [],
-        "late": late,
-    }
-    once = mp.build_prompt(settings=clean_settings({}), **kwargs)
-    assert "Kyllingelår" not in once
-    assert "gælder først fra" not in once
-    twice = mp.build_prompt(settings=clean_settings({"shop_late_week": True}), **kwargs)
-    assert "o2 | Kyllingelår | 39 kr. | | gælder først fra torsdag 2026-10-22" in twice
-    assert "må KUN bruges i retter på eller efter den dag" in twice
-
-
 async def test_late_offer_bought_on_its_day(
     hass: HomeAssistant,
     init_integration: MockConfigEntry,
@@ -618,6 +521,7 @@ async def test_late_offer_bought_on_its_day(
 ) -> None:
     """With late-week shopping, a thursday offer is bought and priced on thursday."""
     store = init_integration.runtime_data.store
+    planner = init_integration.runtime_data.planner
     await store.async_set_settings(
         {**SETTINGS, "shop_late_week": True, "must_haves": [], "egg_min": "organic"}
     )
@@ -627,7 +531,7 @@ async def test_late_offer_bought_on_its_day(
     eggs = Offer(id="o-4", heading="Skrabeæg M/L", description="10 stk.", price=20,
                  pre_price=None, quantity="10 stk.", valid_from="2026-10-21T22:00:00+0000",
                  valid_to="2026-10-24T21:59:59+0000")  # fmt: skip
-    mock_client.async_get_offers.return_value = [*OFFERS, coffee, eggs]
+    offers = [*OFFERS, coffee, eggs]
     seen: dict[str, datetime | None] = {}
 
     async def search(query: str, limit: int = 24, at: datetime | None = None) -> list[Any]:
@@ -635,21 +539,21 @@ async def test_late_offer_bought_on_its_day(
         return await fake_search(query, limit)
 
     mock_client.async_search_products.side_effect = search
-    shopping = [
-        SHOPPING[0],
+    lines = [
+        {"name": "Hakket oksekød", "amount": 1000, "unit": "g", "search": "hakket oksekød", "offer": "o0"},
         {"name": "Kaffe", "amount": 1, "unit": "pk", "search": "kaffe", "offer": "o2"},
         {"name": "Æg", "amount": 10, "unit": "stk", "search": "æg", "offer": "o3"},
-    ]
-    planner = init_integration.runtime_data.planner
-    await _generate(planner, FakeAI(ai_answer(mp.plan_dates(START, 7), shopping)))
-    plan = store.latest_plan
-    assert plan is not None
-    lines = {line["name"]: line for line in plan["shopping"]}
-    assert lines["Kaffe"]["buy_from"] == "2026-10-22"
+    ]  # fmt: skip
+    late = mp.late_offers(offers, START)
+    assert late == {2: date(2026, 10, 22), 3: date(2026, 10, 22)}
+    assert mp.late_offers(offers, date(2026, 10, 22)) == {}
+    await planner._async_price_lines(lines, offers, planner.price_time(START), late)
+    beef, kaffe, egg = lines
+    assert kaffe["buy_from"] == "2026-10-22"
     # The family's organic eggs are not the thursday offer on skrabeæg: shopping day.
-    assert lines["Æg"]["product"]["name"] == "ØKOLOGISKE ÆG"
-    assert lines["Æg"]["buy_from"] is None
-    assert lines["Hakket oksekød"]["buy_from"] is None
+    assert egg["product"]["name"] == "ØKOLOGISKE ÆG"
+    assert egg["buy_from"] is None
+    assert beef["buy_from"] is None
     assert seen["kaffe"] == datetime(2026, 10, 22, 10, tzinfo=UTC)
     assert seen["hakket oksekød"] == datetime(2026, 10, 18, 10, tzinfo=UTC)
 
@@ -863,7 +767,8 @@ async def test_send_parts(
     """The shopping day's items and the late-week items are sent separately."""
     store = init_integration.runtime_data.store
     plan = make_plan("parts", start="2026-10-18")
-    plan["shopping"][2]["buy_from"] = "2026-10-22"  # spaghetti on thursday
+    plan["shopping"][2]["buy_from"] = "2026-10-20"  # spaghetti on tuesday, for tuesday
+    plan["days"][2]["ingredients"].append(plan["days"][0]["ingredients"].pop())
     await store.async_add_plan(plan)
     planner = init_integration.runtime_data.planner
 
@@ -897,130 +802,63 @@ async def test_send_parts(
     assert sent() == []
 
 
-async def test_generate_over_budget_tries_again(
-    hass: HomeAssistant, init_integration: MockConfigEntry, ai_task: str, freezer: Any
-) -> None:
-    """Over budget: the AI is asked once more and the cheapest plan is kept."""
-    store = init_integration.runtime_data.store
-    await store.async_set_settings({**SETTINGS, "budget": 100, "must_haves": []})
-    planner = init_integration.runtime_data.planner
-    dates = mp.plan_dates(START, 7)
-    cheap = [{"name": "Løg", "amount": 2, "unit": "stk", "search": "løg"}]
-    # Recipes without items of their own (else they would go on the list too).
-    plain = {**RECIPE, "ingredients": []}
-    ai = FakeAI(ai_answer(dates, SHOPPING[:4]), ai_answer(dates, cheap), recipe=plain)
-    await _generate(planner, ai, send=True)
-
-    assert len(ai.prompts) == 2
-    assert "budgettet er 100 kr" in ai.prompts[1]
-    plan = store.latest_plan
-    assert plan is not None
-    assert plan["total"] == 8
-    # send=True: sent when REMA has next week's products, 02:00 on the first day.
-    assert plan["status"] == "draft"
-    assert plan["send_at"] == "2026-10-18T00:05:00+00:00"
-    freezer.move_to(datetime(2026, 10, 18, 0, 6, tzinfo=UTC))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert plan["status"] == "sent"
-    assert "send_at" not in plan
-
-
-async def test_generate_keeps_cheapest_when_still_over(
-    hass: HomeAssistant, init_integration: MockConfigEntry, ai_task: str
-) -> None:
-    """If both tries are over budget, the cheaper one is kept and marked."""
-    store = init_integration.runtime_data.store
-    await store.async_set_settings({**SETTINGS, "budget": 5, "must_haves": []})
-    planner = init_integration.runtime_data.planner
-    dates = mp.plan_dates(START, 7)
-    ai = FakeAI(
-        ai_answer(dates, SHOPPING[4:5]),
-        ai_answer(dates, SHOPPING[:2]),
-        recipe=HomeAssistantError("busy"),
-    )
-    await _generate(planner, ai)
-    plan = store.latest_plan
-    assert plan is not None
-    assert plan["total"] == 8
-    assert plan["over_budget"] is True
-    assert plan["days"][0]["recipe_error"] == "busy"
-
-
-async def test_generate_keeps_the_best_try_when_the_ai_fails_later(
-    hass: HomeAssistant, init_integration: MockConfigEntry, ai_task: str
-) -> None:
-    """The first try is over budget; the AI then fails: the first try is the plan."""
-    store = init_integration.runtime_data.store
-    await store.async_set_settings({**SETTINGS, "budget": 5, "must_haves": []})
-    planner = init_integration.runtime_data.planner
-    dates = mp.plan_dates(START, 7)
-    ai = FakeAI(
-        ai_answer(dates, SHOPPING[4:5]),
-        HomeAssistantError("busy"),
-        recipe={**RECIPE, "ingredients": []},
-    )
-    await _generate(planner, ai)
-    assert planner.status["state"] == "idle"
-    plan = store.latest_plan
-    assert plan is not None
-    assert plan["total"] == 8
-    assert plan["over_budget"] is True
-    assert len(ai.prompts) == 2
-
-
-async def test_generate_prices_only_what_may_be_best(
+async def test_plan_over_the_budget_is_made_cheaper(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, ai_task: str
 ) -> None:
-    """A try that breaks more rules than the best so far is not priced, just corrected."""
+    """The AI's dear dinners are changed for cheaper ones; when that isn't enough, it is said."""
     store = init_integration.runtime_data.store
-    await store.async_set_settings({**SETTINGS, "must_haves": []})
     planner = init_integration.runtime_data.planner
-    dates = mp.plan_dates(START, 7)
-    once = ("Tacos", "Tacos", "Risotto", "Pandekager", "Omelet", "Falafel", "Gullasch")
-    twice = ("Tacos", "Tacos", "Risotto", "Risotto", "Omelet", "Falafel", "Gullasch")
-    ai = FakeAI(
-        ai_answer(dates, SHOPPING[4:5], once),
-        ai_answer(dates, SHOPPING[:4], twice),
-        recipe={**RECIPE, "ingredients": []},
+    mock_client.async_get_products = AsyncMock(
+        side_effect=lambda ids, at=None: [p for p in CATALOGUE if p.id in ids]
     )
-    searched: list[str] = []
-    original = mock_client.async_search_products.side_effect
 
-    async def counting(query: str, limit: int = 15, **kwargs: Any) -> Any:
-        searched.append(query.lower())
-        return await original(query, limit)
+    def own(number: int, name: str, item: str, amount: str, product: int) -> dict[str, Any]:
+        found = next(p for p in CATALOGUE if p.id == product)
+        link = {"id": product, "name": found.name, "underline": found.underline}
+        return clean_recipe(
+            {"name": name, "ingredients": [{"name": item, "amount": amount, "product": link}]}
+        ) | {"id": f"own{number}"}
 
-    mock_client.async_search_products.side_effect = counting
-    await _generate(planner, ai)
-    assert len(ai.prompts) == 3
+    store.recipes = [
+        own(1, "Kylling i fad", "kyllingebryst", "3 kg", 30002),
+        own(2, "Bøf bearnaise", "hakket oksekød", "3 kg", 30001),
+        own(3, "Broccolisuppe", "broccoli", "2 stk", 50001),
+        own(4, "Tomatpasta", "spaghetti", "500 g", 60002),
+    ]
+    settings = {**SETTINGS, "allergies": [], "must_haves": [], "days": 2, "max_vegetarian": 2}
+    await store.async_set_settings({**settings, "budget": 150})
+    dates = mp.plan_dates(START, 2)
+    dear = {"days": [{"date": d.isoformat(), "id": f"r{i}"} for i, d in enumerate(dates, 1)]}
+    await _generate(planner, FakeAI(dear))
     plan = store.latest_plan
     assert plan is not None
-    # The first try (one repeat) is kept over the later ones (two repeats) ...
-    assert [d["dish"] for d in plan["days"]][:2] == ["Tacos", "Tacos"]
-    assert plan["total"] == 8
-    # ... and their minced beef, eggs, milk and spaghetti were never searched for.
-    assert not {"hakket oksekød", "æg", "letmælk"} & set(searched)
-    assert "er samme ret som" in ai.prompts[1]
+    assert {d["dish"] for d in plan["days"]} == {"Broccolisuppe", "Tomatpasta"}
+    assert plan["total"] <= 150 and plan["over_budget"] is False
+    assert plan["made"]["changed"] == 2
+    await store.async_delete_plan(plan["id"])
+    await store.async_set_settings({**settings, "budget": 5})
+    await _generate(planner, FakeAI(dear))
+    assert store.latest_plan is not None and store.latest_plan["over_budget"] is True
 
 
 async def test_generate_errors(
     hass: HomeAssistant, init_integration: MockConfigEntry, ai_task: str
 ) -> None:
-    """Problems while making a plan are shown in the status."""
+    """Without any recipe there is nothing to make a plan of when the AI fails: why is shown."""
     planner = init_integration.runtime_data.planner
     await _generate(planner, FakeAI(HomeAssistantError("Finish reason MAX_TOKENS")))
     assert planner.status["state"] == "error"
     assert "MAX_TOKENS" in planner.status["message"]
+    assert "Vælg madsider" in planner.status["message"]
 
     await _generate(planner, FakeAI("ikke json", "stadig ikke json"))
     assert planner.status["state"] == "error"
 
     await _generate(planner, FakeAI(HomeAssistantError("offline")))
-    assert planner.status["message"] == "offline"
+    assert "offline" in planner.status["message"]
 
     dates = mp.plan_dates(START, 7)
-    await _generate(planner, FakeAI("ikke json", ai_answer(dates, [])))
+    await _generate(planner, FakeAI("ikke json", ai_answer(dates)))
     assert planner.status["state"] == "idle"
 
 
@@ -1040,7 +878,7 @@ async def test_only_weeks_with_an_avis(
     assert planner.avis_end(date(2026, 10, 1)) is None  # before every avis: as before
 
     dates = mp.plan_dates(date(2026, 10, 15), 7)
-    ai = FakeAI(ai_answer(dates, []))
+    ai = FakeAI(ai_answer(dates))
     with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
         plan = await planner.async_generate(date(2026, 10, 15))
     assert [d["date"] for d in plan["days"]] == [d.isoformat() for d in dates]
@@ -1057,12 +895,13 @@ async def test_only_weeks_with_an_avis(
 async def test_generation_guards(
     hass: HomeAssistant, init_integration: MockConfigEntry, freezer: Any
 ) -> None:
-    """No AI, everything skipped or already running."""
+    """Everything skipped or already running; without an AI the plan is tried anyway."""
     freezer.move_to(datetime(2026, 10, 14, 10, tzinfo=UTC))
     planner = init_integration.runtime_data.planner
-    with pytest.raises(ServiceValidationError) as err:
-        planner.async_start_generation(START)
-    assert err.value.translation_key == "no_ai_task"
+    planner.async_start_generation(START)
+    await planner._task
+    assert planner.status["state"] == "error"  # no recipes and no AI
+    assert "ikke valgt en AI" in planner.status["message"]
     assert ir.async_get(hass).async_get_issue(DOMAIN, mp.ISSUE_NO_AI_TASK) is not None
 
     hass.states.async_set("ai_task.assistant", "unknown")
@@ -1179,7 +1018,7 @@ async def test_quick_add_rules(
     result = await planner.async_quick_add("2 x kaffe")
     assert result["free_text"] is True
     assert result["added"] == "2 × kaffe"
-    assert result["note"].startswith("Søgning fejlede")
+    assert result["note"].endswith("svarede ikke")
 
 
 async def test_matching_requirements_fallback(
@@ -1364,7 +1203,7 @@ async def test_auto_generate_keeps_requested_week(
     upcoming = replace(UPCOMING, valid_to=datetime(2026, 10, 23, 21, 59, tzinfo=UTC))
     planner._get_catalogs = lambda: (CURRENT, upcoming)
     dates = mp.plan_dates(date(2026, 10, 19), 7)
-    ai = FakeAI(ai_answer(dates, []))
+    ai = FakeAI(ai_answer(dates))
     with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
         planner.async_check_auto_generate(upcoming)
         assert planner._task is not None
@@ -1399,7 +1238,7 @@ async def test_manual_bilka_week_continues_after_thursday(
     planner._get_catalogs = lambda: (catalog, None)
     dates = mp.plan_dates(date(2026, 11, 8), 7)
     with patch(
-        "homeassistant.components.ai_task.async_generate_data", new=FakeAI(ai_answer(dates, []))
+        "homeassistant.components.ai_task.async_generate_data", new=FakeAI(ai_answer(dates))
     ):
         plan = await planner.async_generate(dates[0])
     assert [day["date"] for day in plan["days"]] == [day.isoformat() for day in dates]
@@ -1458,6 +1297,7 @@ async def test_avis_item_rema_does_not_have_yet(
     }
     assert (fish["packages"], fish["cost"], fish["price_source"]) == (2, 178, "avis")
     assert "vælges, når listen sendes" in fish["note"]
+    await planner.store.async_set_settings({**planner.store.settings, "allergies": []})
     planner._avis_price(fish, LAKS)  # no product: nothing to change
     assert fish["cost"] == 178
 
@@ -1748,40 +1588,6 @@ async def test_send_keeps_what_got_there(
     assert mock_client.async_add_to_list.call_count == 3
 
 
-def test_prompt_fixed_leftovers_day_counts() -> None:
-    """Two leftover days with thursday fixed as leftovers: thursday and one more, not three."""
-    settings = clean_settings(
-        {"leftover_days": 2, "fixed_days": [{"weekday": 3, "text": "Rester"}]}
-    )
-    prompt = mp.build_prompt(
-        settings=settings,
-        dates=mp.plan_dates(START, 7),
-        catalog=UPCOMING,
-        offers=OFFERS,
-        favorites_due=[],
-        favorites_optional=[],
-        recent_dishes=[],
-    )
-    assert (
-        "Præcis 2 dage er restedage i alt – den faste restedag (torsdag 2026-10-22) tæller med, "
-        "så der skal være 1 restedag mere"
-    ) in prompt
-    assert "torsdag 2026-10-22: Rester (fast restedag" in prompt
-    assert "tæller ikke som restedag" not in prompt
-    only = mp.build_prompt(
-        settings=clean_settings(
-            {"leftover_days": 1, "fixed_days": [{"weekday": 3, "text": "Rester"}]}
-        ),
-        dates=mp.plan_dates(START, 7),
-        catalog=UPCOMING,
-        offers=OFFERS,
-        favorites_due=[],
-        favorites_optional=[],
-        recent_dishes=[],
-    )
-    assert "Præcis 1 dag er restedag i alt" in only and "så der skal ikke være andre" in only
-
-
 async def test_update_plan_to_changed_settings(
     hass: HomeAssistant,
     init_integration: MockConfigEntry,
@@ -1792,7 +1598,7 @@ async def test_update_plan_to_changed_settings(
     """Opdater madplan: the plan the family has, put right to the settings changed since."""
     planner = init_integration.runtime_data.planner
     store = init_integration.runtime_data.store
-    await _generate(planner, FakeAI(ai_answer(mp.plan_dates(START, 7), SHOPPING[:2])))
+    await _generate(planner, FakeAI(ai_answer(mp.plan_dates(START, 7))))
     first = store.latest_plan
     assert first is not None and first["created"]
     # Only the settings a plan is made from count as a change.
@@ -1807,7 +1613,7 @@ async def test_update_plan_to_changed_settings(
 
     # A day the family wrote themselves stays as it is.
     await pe.async_set_day_text(planner, first["id"], "2026-10-20", "Skolefest")
-    ai = FakeAI(ai_answer(mp.plan_dates(START, 5), SHOPPING[:2]))
+    ai = FakeAI(ai_answer(mp.plan_dates(START, 5)))
     with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
         await client.send_json({"id": 2, "type": "middagsro/plan/update", "plan_id": first["id"]})
         assert (await client.receive_json())["success"]
@@ -1820,24 +1626,16 @@ async def test_update_plan_to_changed_settings(
     written = [d for d in plan["days"] if d["type"] == "egen"]
     assert [(d["date"], d["dish"]) for d in written] == [("2026-10-20", "Skolefest")]
     assert "2026-10-20" not in plan["skipped"]
-    prompt = ai.prompts[0]
-    assert "Familien har allerede denne madplan: søndag 2026-10-18: Tacos" in prompt
-    assert "behold så mange af retterne som muligt" in prompt
+    # The dishes the family has stay on their days; nothing is asked for what is kept.
+    before = {d["date"]: d["dish"] for d in first["days"]}
+    assert all(d["dish"] == before[d["date"]] for d in plan["days"] if d["type"] == "normal")
+    assert ai.prompts == []
     # Once its list is sent, a plan is not updated: it would be bought twice.
     plan["shopping"][0]["sent"] = True
     with pytest.raises(ServiceValidationError):
         planner.async_start_update(plan["id"])
     with pytest.raises(ServiceValidationError):
         planner.async_start_update("unknown")
-
-
-def test_update_feedback_names_new_days_and_problems() -> None:
-    base = {"days": [{"date": "2026-10-18", "weekday": "søndag", "dish": "Tacos"}]}
-    text = mp.update_feedback(base, ["2026-10-18", "2026-10-19"], ["For mange restedage"])
-    assert "søndag 2026-10-18: Tacos" in text
-    assert "Disse dage er nye og skal have en ret: 2026-10-19." in text
-    assert "- For mange restedage" in text
-    assert "ingen dage" in mp.update_feedback(base, ["2026-10-20"], [])
 
 
 def test_fixed_day_is_kept_simple() -> None:
@@ -1863,53 +1661,6 @@ def test_fixed_day_is_kept_simple() -> None:
     assert recipe.index("FAMILIENS FASTE REGLER") < recipe.index("FAST DAG")
     other = mp.build_recipe_prompt(settings=settings, day=plan["days"][0], plan=plan)
     assert "FAST DAG" not in other and "byg smag" in other
-    prompt = mp.build_prompt(
-        settings=settings,
-        dates=mp.plan_dates(START, 7),
-        catalog=UPCOMING,
-        offers=OFFERS,
-        favorites_due=[],
-        favorites_optional=[],
-        recent_dishes=[],
-    )
-    assert "Lav den PRÆCIS som familien beskriver den" in prompt
-    assert "skriv hver regel som sit eget punkt i checklist" in prompt
-    assert "checklist: kun familiens faste regler" in prompt
-
-
-def test_prompt_offers_only_dinner_the_family_can_eat() -> None:
-    """Household goods, sweets and what the family avoids are left out of the offers."""
-    offers = [
-        *OFFERS,
-        Offer(id="o-3", heading="Toiletpapir", description=None, price=30.0, pre_price=None,
-              quantity=None, valid_from=None, valid_to=None),
-        Offer(id="o-4", heading="Svinekoteletter", description="1 kg", price=50.0, pre_price=None,
-              quantity=None, valid_from=None, valid_to=None),
-        Offer(id="o-5", heading="Rejer", description="300 g", price=40.0, pre_price=None,
-              quantity=None, valid_from=None, valid_to=None),
-    ]  # fmt: skip
-    settings = clean_settings({"avoid": ["pork", "animal_products"], "allergies": ["shellfish"]})
-    prompt = mp.build_prompt(
-        settings=settings, dates=mp.plan_dates(START, 7), catalog=UPCOMING, offers=offers,
-        favorites_due=[], favorites_optional=[], recent_dishes=[],
-    )  # fmt: skip
-    assert "o1 | Broccoli" in prompt
-    assert "Toiletpapir" not in prompt
-    assert "Svinekoteletter" not in prompt
-    assert "Rejer" not in prompt
-    assert "o0 | Hakket oksekød" not in prompt  # vegan: no meat offers either
-    assert "Alle retter er veganske" in prompt
-    assert "hverken i retterne, som tilbehør eller på indkøbslisten" in prompt
-    assert mp.dinner_offer("Kyllingelår", "1 kg", clean_settings({})) is True
-    assert mp.dinner_offer("Vaskemiddel", None, clean_settings({})) is False
-    assert mp.dinner_offer("Vin", None, clean_settings({})) is False
-    assert mp.dinner_offer("Vindruer", None, clean_settings({})) is True
-    vegetarian = mp.build_prompt(
-        settings=clean_settings({"avoid": ["meat"]}), dates=mp.plan_dates(START, 7),
-        catalog=UPCOMING, offers=offers, favorites_due=[], favorites_optional=[], recent_dishes=[],
-    )  # fmt: skip
-    assert "Alle retter er vegetariske" in vegetarian
-    assert "o0 | Hakket oksekød" not in vegetarian
 
 
 NETTO_OFFER = {
@@ -1931,24 +1682,19 @@ OLD_OFFER = {
 }
 
 
-def test_prompt_and_lines_with_other_chains_offers() -> None:
-    """With the plan built across the shops, their offers are in the prompt and a line
-    built on one goes on that shop's list at the offer's price."""
+def test_lines_with_other_chains_offers() -> None:
+    """With the plan built across the shops, an item that is cheaper on another shop's
+    offer goes on that shop's list at the offer's price."""
     chain_offers = [("k0", "9ba51", NETTO_OFFER)]
-    prompt = mp.build_prompt(
-        settings=clean_settings({}),
-        dates=mp.plan_dates(START, 7),
-        catalog=UPCOMING,
-        offers=OFFERS,
-        favorites_due=[],
-        favorites_optional=[],
-        recent_dishes=[],
-        chain_offers=chain_offers,
-    )
-    assert "FAMILIEN HANDLER OGSÅ I NETTO" in prompt
-    assert "TILBUD I NETTO" in prompt
-    assert "k0 | Hakket oksekød 8-12% | 35 kr. (før 50) | 500 g 500 g" in prompt
-    assert "(også en anden butiks, fx k12)" in prompt
+    beef = {"name": "Hakket oksekød", "key": "hakket oksekød", "amount": 900, "unit": "g", "cost": 80.0}  # fmt: skip
+    cheap = {**beef, "cost": 60.0}
+    diet = {**beef, "diet": ["glutenfri"]}
+    onion = {"name": "Løg", "key": "løg", "amount": 2, "unit": "stk", "cost": 5.0}
+    mp.match_chain_offers([beef, onion, diet], chain_offers)
+    assert beef["offer"] == "k0"  # 2 x 35 kr. for 900 g
+    assert "offer" not in onion and "offer" not in diet
+    mp.match_chain_offers([cheap], chain_offers)
+    assert "offer" not in cheap  # 70 kr. there
     lines = [
         {"name": "Hakket oksekød", "offer": "k0", "packages": 2, "cost": 80.0, "product": {"name": "HK. OKSEKØD", "price": 40.0}},
         {"name": "Æg", "offer": "o1", "packages": 1, "cost": 25.0},
@@ -1979,23 +1725,27 @@ async def test_plan_built_on_all_chains(
             raise ChainError("Lidl er nede")
         return [OLD_OFFER, NETTO_OFFER]
 
-    shopping = [{**SHOPPING[0], "offer": "k0"}, SHOPPING[1]]
-    ai = FakeAI(ai_answer(dates, shopping))
+    ai = FakeAI(
+        ai_answer(dates),
+        recipe=cooks(
+            {"name": "hakket oksekød", "amount": "900 g"}, {"name": "æg", "amount": "6 stk"}
+        ),
+    )
+    mock_client.async_get_offers.return_value = []  # nothing on offer at home
     with patch.object(planner.chains, "async_offers", AsyncMock(side_effect=offers)):
         await _generate(planner, ai)
     assert planner.status["state"] == "idle"
     plan = store.latest_plan
     assert plan is not None
-    assert "TILBUD I NETTO" in ai.prompts[0] and "Gammelt tilbud" not in ai.prompts[0]
-    assert "TILBUD I LIDL" not in ai.prompts[0]
     beef = next(line for line in plan["shopping"] if line["name"] == "Hakket oksekød")
     assert beef["buy_at"] == "9ba51" and beef["chain_price"] == 35.0 and beef["chain_planned"]
     eggs = next(line for line in plan["shopping"] if line["name"] == "Æg")
     assert not eggs.get("buy_at")
-    # Off: nothing from the other chains in the prompt.
+    # Another shop answering with rubbish is no hindrance.
+    with patch.object(planner.chains, "async_offers", AsyncMock(side_effect=ValueError("<html>"))):
+        assert await planner._async_chain_offers(dates) == []
+    # Off: nothing from the other chains is read.
     await store.async_set_settings({**store.settings, "plan_all_chains": False})
-    ai = FakeAI(ai_answer(dates, SHOPPING[:2]))
     with patch.object(planner.chains, "async_offers", AsyncMock(side_effect=offers)) as read:
-        await _generate(planner, ai)
-    assert "TILBUD I NETTO" not in ai.prompts[0]
+        await _generate(planner, FakeAI(ai_answer(dates)))
     read.assert_not_awaited()

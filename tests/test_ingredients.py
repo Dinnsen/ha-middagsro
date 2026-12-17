@@ -26,6 +26,7 @@ from custom_components.middagsro.ingredients import (
     qualifier_only,
     spec_for,
 )
+from custom_components.middagsro.matching import merge_lines
 
 from .conftest import make_product
 
@@ -203,7 +204,7 @@ def test_merge_lines_adds_up_the_same_thing() -> None:
         assert line is not None
         line["must_have"] = bool(item.get("must_have"))
     days = [{"uses": ["Løg, i både", "Stort løg", "Lime"]}, {"uses": ["Tomater, hakkede", "Løg"]}]
-    merged = mp.merge_lines(
+    merged = merge_lines(
         [line for _item, line in cleaned if line],
         days,
         {item["name"].lower(): line["name"] for item, line in cleaned if line},
@@ -245,13 +246,13 @@ def test_add_amounts() -> None:
 
 def test_pieces_per_package() -> None:
     """Eight onions in a kilo bag, one chicken in a lighter chicken, a sixth of a lettuce."""
-    assert mp.pieces_per_package(("g", 1000), 120) == 8
-    assert mp.pieces_per_package(("g", 1000), 1200) == 1
-    assert mp.pieces_per_package(("g", 1250), 250) == 5
-    assert mp.pieces_per_package(("g", 50), 300) == 50 / 300
-    assert mp.pieces_per_package(("ml", 1000), 120) is None
-    assert mp.pieces_per_package(None, 120) is None
-    assert mp.pieces_per_package(("g", 1000), None) is None
+    assert amounts.pieces_per_package(("g", 1000), 120) == 8
+    assert amounts.pieces_per_package(("g", 1000), 1200) == 1
+    assert amounts.pieces_per_package(("g", 1250), 250) == 5
+    assert amounts.pieces_per_package(("g", 50), 300) == 50 / 300
+    assert amounts.pieces_per_package(("ml", 1000), 120) is None
+    assert amounts.pieces_per_package(None, 120) is None
+    assert amounts.pieces_per_package(("g", 1000), None) is None
     bag = make_product(1, "LØG", 12.0, underline="1 KG. / DANMARK")
     assert mp.packages_needed(2, "stk", bag, 120) == 1
     assert mp.packages_needed(20, "stk", bag, 120) == 3
@@ -259,31 +260,6 @@ def test_pieces_per_package() -> None:
     assert mp.packages_needed(1, "stk", shoots, 300) == 6
     chicken = make_product(3, "HEL KYLLING", 50.0, underline="1000 GR.")
     assert mp.packages_needed(2, "stk", chicken, 1200) == 2
-
-
-def test_fit_amounts_counts_pieces_by_weight() -> None:
-    """Two onions from a kilo bag is one bag, not two."""
-    plan = {
-        "days": [
-            {"date": "2026-10-25", "dish": "Suppe", "type": "normal", "ingredients": [
-                {"name": "2 løg", "amount": "2 stk"}, {"name": "Gulerødder", "amount": "3 stk"},
-            ]},
-            {"date": "2026-10-26", "dish": "Gryde", "type": "normal", "ingredients": [
-                {"name": "Stort løg", "amount": "1"}, {"name": "Gulerod", "amount": "500 g"},
-            ]},
-        ],
-        "shopping": [
-            {"name": "Løg", "key": "løg", "amount": 2, "unit": "stk", "packages": 1, "cost": 12.0,
-             "product": {"id": 1, "name": "LØG", "underline": "1 KG. / DANMARK", "price": 12.0}},
-            {"name": "Gulerødder", "key": "gulerødder", "amount": 3, "unit": "stk", "packages": 1, "cost": 12.0,
-             "product": {"id": 2, "name": "GULERØDDER", "underline": "1 KG.", "price": 12.0}},
-        ],
-    }  # fmt: skip
-    assert mp.fit_amounts(plan) == []
-    assert [line["packages"] for line in plan["shopping"]] == [1, 1]
-    plan["days"][1]["ingredients"][1]["amount"] = "1200 g"
-    assert mp.fit_amounts(plan) == ["Gulerødder"]
-    assert plan["shopping"][1]["packages"] == 2
 
 
 def test_called_by_another_name() -> None:

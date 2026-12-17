@@ -30,9 +30,9 @@ from .api import Product, RemaError
 from .bilka import BILKA_ID
 from .const import DOMAIN
 from .matcher import ProductMatcher
-from .matching import _percents, line_kind, name_fit
+from .matching import _percents, line_kind
 from .nemlig import NEMLIG_ID
-from .safety import is_unsafe
+from .safety import is_unsafe, look
 from .store_client import store_name, store_of
 from .words import _stem, _tokens
 
@@ -150,23 +150,6 @@ class ShopMatcher(ProductMatcher):
             return lambda p: p.is_organic, "en økologisk vare", [f"{line['search']} øko"]
         return rule
 
-    async def async_match_whole_name(self, line: dict[str, Any]) -> None:
-        """Match a line by all it is called: the plan's search leaves "revet" out."""
-        name = line["search"]
-        await self._async_match(line)
-        if line.get("remembered") or line.get("linked"):
-            return
-        try:
-            found = await self._async_search(name, None)
-        except RemaError:
-            return
-        words = [w for w in _tokens(name) if len(w) > 1]
-        whole = [p for p in found if name_fit(words, p.name)[0] == len(words)]
-        line.update(product=None, confidence="high", search=name)
-        await self._async_match_by_name(line, whole or found)
-        if not whole and line["confidence"] == "high":
-            line["confidence"] = "medium"  # something is missing: its search may do better
-
     def _candidates(
         self, line: dict[str, Any], products: list[Product], *args: Any, **kwargs: Any
     ) -> tuple[list[Product], dict[int, float]]:
@@ -223,6 +206,8 @@ def _asked(line: dict[str, Any], by: str) -> dict[str, Any] | None:
         if "eller" in words or not set(_tokens(search)) < words:
             return None
         search = name
+    elif line.get("confidence") in ("medium", "low"):
+        return None  # what is only a guess here says nothing of what to buy there
     elif by == "product":
         name = search = str(own.get("name") or "")
     elif by == "one":
@@ -268,10 +253,7 @@ async def async_find(matcher: ShopMatcher, line: dict[str, Any]) -> dict[str, An
         asked = _asked(line, by)
         if asked is None:
             continue
-        if by == "name":
-            await matcher.async_match_whole_name(asked)
-        else:
-            await matcher._async_match(asked)
+        await matcher._async_match(asked)
         rule = str(asked.get("note") or "").startswith("Ingen vare opfylder kravet")
         if not asked.get("product") or (asked["confidence"] == "low" and not rule):
             continue
@@ -292,6 +274,7 @@ async def _search_shop(
     cart = getattr(client, "cart", None)
     gate = asyncio.Semaphore(_CONCURRENCY)
     matcher = ShopMatcher(planner, client)
+    refused: dict[str, str] = {}
 
     async def one(line: dict[str, Any]) -> dict[str, Any] | None:
         async with gate:
@@ -299,6 +282,10 @@ async def _search_shop(
         if found is None:
             return None
         product = found["product"]
+        if why := look({**found, "name": line.get("name")}, planner.store.settings).why:
+            # Fine here, but not what that shop has for it: not to be had there.
+            refused[str(line.get("id"))] = f"{line.get('name')} ({', '.join(why)})"
+            return None
         known = next(
             (
                 p
@@ -346,7 +333,11 @@ async def _search_shop(
         # Nothing could be searched: that is no price of 0 kr.
         "error": bool(matcher.failed) and not matcher.answered,
         "failed": matcher.failed,
-        "missing": [line.get("name") for line in lines if line.get("id") not in found],
+        "missing": [
+            refused.get(str(line.get("id"))) or line.get("name")
+            for line in lines
+            if line.get("id") not in found
+        ],
         # What the missing items cost here, so the shops can be compared like for like.
         "missing_cost": money(
             sum(line.get("cost") or 0 for line in lines if line.get("id") not in found)

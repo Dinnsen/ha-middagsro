@@ -271,6 +271,7 @@ def mock_client() -> Generator[MagicMock]:
     client.async_get_offer_products = AsyncMock(side_effect=lambda offers: offers)
     client.async_get_products = AsyncMock(return_value=[])
     client.async_get_nutrition = AsyncMock(return_value={})
+    client.async_get_declarations = AsyncMock(return_value={})
     client.async_get_receipts = AsyncMock(return_value=[])
     with (
         patch("custom_components.middagsro.RemaClient", return_value=client),
@@ -340,12 +341,19 @@ def make_plan(
     """A stored meal plan of three days (Sunday to Tuesday after start)."""
     first = datetime.fromisoformat(start).date()
     days = []
-    dishes = [
-        ("Spaghetti bolognese", "normal", True, None),
-        ("Rester af spaghetti bolognese", "rester", False, first.isoformat()),
-        ("Kyllingewok med broccoli", "normal", False, None),
+    beef = [{"name": "hakket oksekød", "amount": "500 g"}, {"name": "spaghetti", "amount": "1 pk"}]
+    dishes: list[tuple[str, str, bool, str | None, list[dict[str, str]]]] = [
+        ("Spaghetti bolognese", "normal", True, None, beef),
+        ("Rester af spaghetti bolognese", "rester", False, first.isoformat(), []),
+        (
+            "Kyllingewok med broccoli",
+            "normal",
+            False,
+            None,
+            [{"name": "persille", "amount": "1 bundt"}],
+        ),
     ]
-    for offset, (dish, kind, makes, uses) in enumerate(dishes):
+    for offset, (dish, kind, makes, uses, ingredients) in enumerate(dishes):
         day = first.fromordinal(first.toordinal() + offset)
         days.append(
             {
@@ -359,7 +367,7 @@ def make_plan(
                 "servings": 4,
                 "active_minutes": 20,
                 "total_minutes": 40,
-                "ingredients": [{"name": "hakket oksekød", "amount": "500 g"}],
+                "ingredients": ingredients,
                 "steps": [{"text": "Brun kødet.", "minutes": 5}],
                 "tip": "Lav dobbelt portion.",
             }

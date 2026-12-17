@@ -14,10 +14,9 @@ from custom_components.middagsro import dishes as ds, matching, mealplan as mp, 
 from homeassistant.core import HomeAssistant
 
 from .conftest import make_plan, make_product
-from .test_mealplan import SETTINGS, SHOPPING, START, FakeAI, _generate, ai_answer
+from .test_mealplan import SETTINGS, START, FakeAI, _generate, ai_answer
 
 LAKS = "Ovnbagt laks med fettuccine spinat pasta, pesto og kogt frisk broccoli."
-DISHES_NO_LASAGNE = ("Lasagne", "Risotto med svampe", "Pandekager", "Omelet", "Falafel")
 
 
 def test_dish_key_and_same_dish() -> None:
@@ -102,17 +101,15 @@ def test_check_plan() -> None:
         disliked=["Fiskefrikadeller med remoulade"],
     )
     assert problems == [
-        'søndag 2026-10-25: "Ovnbagt laks med pasta" gentager "Laks med ris" fra de seneste uger '
-        "– vælg en helt anden hovedret, uden laks",
+        'søndag 25/10: "Ovnbagt laks med pasta" ligner "Laks med ris", som I har fået for nylig',
         # Kyllingefrikadeller are not the disliked fiskefrikadeller ...
-        'lørdag 2026-10-31: "Fiskefrikadeller" er en variant af "Fiskefrikadeller med remoulade", '
-        "som familien ikke kan lide",
+        'lørdag 31/10: "Fiskefrikadeller" er en variant af "Fiskefrikadeller med remoulade", '
+        "som I ikke kan lide",
         # ... but frikadeller twice in a week is the same dish twice.
-        'fredag 2026-10-30: "Frikadeller med kartofler" er samme ret som "Kyllingefrikadeller" '
+        'fredag 30/10: "Frikadeller med kartofler" er samme ret som "Kyllingefrikadeller" '
         "tidligere på ugen",
-        'lørdag 2026-10-31: "Fiskefrikadeller" er samme ret som "Kyllingefrikadeller" tidligere '
-        "på ugen",
-        'onsdag 2026-10-28: "Kyllingefrikadeller" tager 45 minutters aktiv tilberedning; højst 30 '
+        'lørdag 31/10: "Fiskefrikadeller" er samme ret som "Kyllingefrikadeller" tidligere på ugen',
+        'onsdag 28/10: "Kyllingefrikadeller" tager 45 minutters aktiv tilberedning; højst 30 '
         "på hverdage",
     ]
     # The note asked for the salmon; the leftovers must come from a double portion.
@@ -121,19 +118,13 @@ def test_check_plan() -> None:
     problems = ds.check_plan(
         plan, {**settings, "leftover_days": 2}, recent=["Laks"], due_ids=set(), note="søndag laks"
     )
-    assert not any("gentager" in p for p in problems)
-    assert (
-        'Der er 1 restedage, men der skal være præcis 2 (type "rester" med uses_leftovers_from)'
-        in problems
-    )
-    assert (
-        "mandag 2026-10-26: rester af 2026-10-25, men den dag laver ikke dobbelt portion "
-        "(makes_leftovers)"
-    ) in problems
-    assert "Kun 0 vegetarretter; der skal være mindst 1" in problems
+    assert not any("for nylig" in p for p in problems)
+    assert "1 dag med rester; I har bedt om 2" in problems
+    assert ("mandag 26/10: rester af en ret, der ikke laves i dobbelt portion") in problems
+    assert "0 vegetarretter; I har bedt om mindst 1" in problems
     plan["days"][0]["type"] = plan["days"][2]["type"] = "vegetar"
     problems = ds.check_plan(plan, settings, recent=[], due_ids=set())
-    assert "2 vegetarretter; der må højst være 1" in problems
+    assert "2 vegetarretter; I har bedt om højst 1" in problems
     # Fixed days: thursday is leftovers (one of the two leftover days), saturday pizza.
     fixed = {
         **settings,
@@ -149,9 +140,7 @@ def test_check_plan() -> None:
     assert not any("restedage" in p for p in problems)
     # Two leftover days with thursday fixed: monday and thursday, not a third one.
     problems = ds.check_plan(plan, {**fixed, "leftover_days": 1}, recent=[], due_ids=set())
-    assert "Der er 2 restedage, men der skal være præcis 1 (de faste restedage tæller med)" in (
-        problems
-    )
+    assert "2 dage med rester; I har bedt om 1" in (problems)
     # Fewer leftover days than fixed ones: the fixed day is still leftovers.
     plan["days"][1].update(type="normal", uses_leftovers_from=None, dish="Tacos")
     problems = ds.check_plan(plan, {**fixed, "leftover_days": 0}, recent=[], due_ids=set())
@@ -163,8 +152,7 @@ def test_check_plan() -> None:
     assert not any("vil ikke have rester" in p for p in problems)
     plan["days"][1].update(type="rester", uses_leftovers_from="2026-10-25", dish="Rester af laks")
     assert (
-        'lørdag 2026-10-31: skal være "Pizza fra Netto" (fast dag), ikke "Fiskefrikadeller"'
-        in problems
+        'lørdag 31/10: skal være "Pizza fra Netto" (fast dag), ikke "Fiskefrikadeller"' in problems
     )
     plan["days"][4]["uses_leftovers_from"] = None
     problems = ds.check_plan(plan, fixed, recent=[], due_ids=set())
@@ -172,7 +160,7 @@ def test_check_plan() -> None:
     plan["days"][4]["dish"] = "Pandekager"
     plan["days"][6]["dish"] = "Minipizza"
     problems = ds.check_plan(plan, fixed, recent=[], due_ids=set())
-    assert 'torsdag 2026-10-29: skal være rester (Rester), ikke "Pandekager"' in problems
+    assert 'torsdag 29/10: skal være rester (Rester), ikke "Pandekager"' in problems
     assert not any("Minipizza" in p for p in problems)
 
 
@@ -222,48 +210,43 @@ def storage_contents() -> dict[str, Any]:
 async def test_generate_keeps_rules_and_own_recipes(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, ai_task: str
 ) -> None:
-    """A repeat is sent back to the AI; the family's own recipe is used for its favourite."""
+    """A repeat is left out, and the family's own recipe is used for its favourite, whatever
+    the AI says."""
     planner = init_integration.runtime_data.planner
     store = init_integration.runtime_data.store
     dates = mp.plan_dates(START, 7)
-    repeat = ai_answer(dates, SHOPPING[:1], dishes=("Laks med ris", *DISHES_NO_LASAGNE))
-    good = ai_answer(dates, SHOPPING[:1])
-    ai = FakeAI(json.dumps(repeat), good)  # type: ignore[arg-type]
+    names = ("Laks med ris", "Tacos", "Risotto med svampe", "Omelet", "Falafel")
+    ai = FakeAI(json.dumps(ai_answer(dates, names)))  # type: ignore[arg-type]
     await _generate(planner, ai)
 
-    assert len(ai.prompts) == 2
-    first = ai.prompts[0]
-    # What the family had lately is not repeated, and not offered as inspiration.
-    assert "må IKKE gentages" in first and "Kyllingewok med broccoli" in first
-    assert (
-        "Ovnbagt laks med pasta" in first and "Pandekager" not in first
-    )  # the draft wasn't cooked
-    assert "[laks]" not in first  # a favourite they just had
-    assert "[lasagne] Lasagne – familiens egen opskrift r-lasagne" in first
-    assert "500 g hakket oksekød (REMA-vare: HK. OKSEKØD 8-12% 500 GR.)" in first
-    assert "3,2 voksenportioner" not in first and "voksenportioner" in first
-    assert '"Laks med ris" gentager "Ovnbagt laks med pasta"' in ai.prompts[1]
+    assert len(ai.prompts) == 1
+    shown = ai.prompts[0].split("<data>\n")[1]
+    # What the family had lately is not offered; the favourite that is due must be on.
+    assert "Laks" not in shown
+    assert "Skal med i planen: r" in ai.prompts[0] and "Lasagne med salat" in shown
 
     plan = store.latest_plan
     assert plan is not None
-    assert plan["checklist"] == [{"requirement": "Budget", "ok": True}]
-    lasagne = plan["days"][1]
-    assert lasagne["dish"] == "Lasagne"
-    assert lasagne["favorite_id"] == "lasagne"  # the AI forgot to say so
-    assert lasagne["recipe_id"] == "r-lasagne"
+    dishes = [d["dish"] for d in plan["days"]]
+    assert not any("Laks" in d for d in dishes)
+    lasagne = next(d for d in plan["days"] if d.get("recipe_id") == "r-lasagne")
+    assert lasagne["dish"] == "Lasagne med salat"  # the recipe's name
+    assert lasagne["favorite_id"] == "lasagne"
+    assert "new_dish" not in lasagne
     assert lasagne["steps"][0]["text"] == "Lav kødsovsen."
-    # The list follows the recipe: its items in amounts for this household (double portion).
+    # The list follows the recipe: its items in amounts for this household, and only those.
     assert lasagne["uses"] == ["Hakket oksekød", "Løg", "Pesto", "Lasagneplader"]
     lines = {line["name"]: line for line in plan["shopping"]}
-    assert lines["Hakket oksekød"]["amount"] == 1000  # the AI's line, kept
     assert lines["Hakket oksekød"]["product"]["id"] == 30001
-    # 2,9 adult portions, twice, from a recipe for 4: 1.45 of everything.
-    assert (lines["Løg"]["amount"], lines["Løg"]["unit"]) == (3, "stk")
-    assert (lines["Pesto"]["amount"], lines["Pesto"]["unit"]) == (2, "pk")
+    # 2.9 adult portions from a recipe for 4 (and twice when the day after eats the rest).
+    double = 2 if lasagne["makes_leftovers"] else 1
+    assert lines["Hakket oksekød"]["packages"] == double
+    assert (lines["Løg"]["amount"], lines["Løg"]["unit"]) == (3 if double == 2 else 2, "stk")
     assert lines["Pesto"]["category"] == "Kolonial"
-    assert (lines["Lasagneplader"]["amount"], lines["Lasagneplader"]["unit"]) == (370, "g")
     assert all(line.get("recipe") for line in (lines["Løg"], lines["Pesto"]))
     assert "Salt og olie" not in lines and "Revet ost" not in lines
+    # What the recipe says is always at home, and the family hasn't said so, is named.
+    assert [row["name"] for row in plan["check_home"]] == ["ost"]
     assert next(f for f in store.favorites if f["id"] == "lasagne")["last_used"] == "2026-10-18"
     assert rc.find_recipe(store, "r-lasagne")["times_planned"] == 1  # type: ignore[index]
 
@@ -271,23 +254,19 @@ async def test_generate_keeps_rules_and_own_recipes(
 async def test_generate_tells_what_it_could_not_fix(
     hass: HomeAssistant, init_integration: MockConfigEntry, ai_task: str
 ) -> None:
-    """When the AI keeps breaking a rule, the plan says so, and the best try is kept."""
+    """Too few recipes for the week: a dish from the last weeks is better than none, and the
+    plan says so."""
     planner = init_integration.runtime_data.planner
     store = init_integration.runtime_data.store
-    dates = mp.plan_dates(START, 7)
-    # Two things wrong (a repeat, and tacos twice), then one.
-    worse = ai_answer(
-        dates, [], dishes=("Laks med ris", "Tacos", "Lasagne", "Tacos med bønner", "Falafel")
-    )
-    bad = ai_answer(dates, [], dishes=("Laks med ris", *DISHES_NO_LASAGNE))
-    await _generate(planner, FakeAI(worse, bad, bad))
+    await store.async_set_settings({**store.settings, "days": 2, "leftover_days": 0})
+    await _generate(planner, FakeAI({"days": []}))
     plan = store.latest_plan
     assert plan is not None
-    assert [c["ok"] for c in plan["checklist"]] == [True, False]
-    assert plan["checklist"][1]["requirement"].startswith(
-        'søndag 2026-10-18: "Laks med ris" gentager'
-    )
-    assert plan["days"][0]["recipe_id"] is None  # not the family's salmon: no ❤️, another dish
+    assert sorted(d["dish"] for d in plan["days"]) == ["Laks med spinatpasta", "Lasagne med salat"]
+    told = [c["requirement"] for c in plan["checklist"] if not c["ok"]]
+    assert any('"Laks med spinatpasta" ligner "Ovnbagt laks med pasta"' in t for t in told)
+    assert any("Kun 1 ny opskrift passer" in t for t in told)
+    assert plan["made"]["by"] == "rules" and "kunne ikke bruges" in plan["made"]["why"]
 
 
 async def test_recipe_lines_and_product_kinds(
@@ -439,25 +418,10 @@ def test_amounts_are_parsed_and_scaled() -> None:
     assert day["servings"] == 6
 
 
-def test_ingredient_matches_a_line() -> None:
-    """A compound counts, unless its first part makes it another thing."""
-    assert mp._names_match({"name": "Laksefilet"}, {"name": "laks"})
-    assert mp._names_match(
-        {"name": "Hakket oksekød", "search": "oksekød"}, {"name": "hakket oksekød"}
-    )
-    assert not mp._names_match({"name": "Hvidløg"}, {"name": "løg"})
-    assert not mp._names_match({"name": "Havremælk"}, {"name": "mælk"})
-    assert not mp._names_match({"name": "Løg"}, {"name": "hvidløg"})
-    assert mp._names_match(
-        {"name": "Pasta", "product": {"name": "FETTUCCINE"}}, {"name": "fettuccine"}
-    )
-    assert not mp._names_match({"name": "Løg"}, {"name": ""})
-
-
 async def test_recipes_share_lines(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, ai_task: str
 ) -> None:
-    """Two recipe days: a shared item is bought for both, and a line one of them keeps isn't dropped."""
+    """Two recipe days: a shared item is one line, bought for both."""
     planner = init_integration.runtime_data.planner
     store = init_integration.runtime_data.store
     store.recipes.insert(
@@ -468,79 +432,18 @@ async def test_recipes_share_lines(
         )
         | {"id": "r-omelet"},
     )  # fmt: skip
-    dates = mp.plan_dates(START, 7)
-    answer = ai_answer(dates, [{"name": "Løg", "amount": 2, "unit": "stk", "search": "løg"}])
-    answer["days"][6]["uses"] = ["Løg"]  # the omelet's own line, by the AI
-    answer["days"][1]["uses"] = ["Løg"]  # ... shared with the lasagne
-    await _generate(planner, FakeAI(answer))
+    await store.async_set_settings({**store.settings, "days": 2, "leftover_days": 0})
+    await _generate(planner, FakeAI({"days": []}))
     plan = store.latest_plan
     assert plan is not None
-    omelet, lasagne = plan["days"][6], plan["days"][1]
-    assert (omelet["recipe_id"], lasagne["recipe_id"]) == ("r-omelet", "r-lasagne")
+    assert {d["recipe_id"] for d in plan["days"]} == {"r-omelet", "r-lasagne"}
     lines = {line["name"]: line for line in plan["shopping"]}
-    assert lines["Løg"]["amount"] == 2  # the AI's line is kept as it is
+    assert lines["Løg"]["amount"] == 4  # two onions for four people, twice: 1.45 each time
+    assert len([line for line in plan["shopping"] if line["name"] == "Løg"]) == 1
     assert "Æg" in lines
-    assert omelet["uses"] == ["Løg", "Æg"]
-    assert lasagne["uses"][:2] == ["Hakket oksekød", "Løg"]
-
-
-def test_amounts_follow_the_recipes() -> None:
-    """A line's packages grow to what the dishes use; two dishes share a line."""
-    beef = {
-        "id": 1,
-        "name": "HK. GRIS & KALV 4-7%",
-        "underline": "400 GR. / REMA 1000",
-        "price": 29.0,
-    }
-    cheese = {"id": 2, "name": "REVET HÅRD OST", "underline": "100 GR. / AMBROSI", "price": 15.95}
-    chicken = {"id": 3, "name": "ØKO KYLLING", "underline": "1100 GR. / ROKKEDAHL", "price": 115.0}
-    plan = {
-        "days": [
-            _day("2026-10-25", "Lasagne", ingredients=[
-                {"name": "Hakket gris & kalv", "amount": "1200 g"},
-                {"name": "Revet hård ost", "amount": "300 g"},
-                {"name": "Letmælk", "amount": "1 liter"},
-                {"name": "Hakkede tomater", "amount": "3 dåser"},
-            ]),
-            _day("2026-10-26", "Rester", type="rester", uses_leftovers_from="2026-10-25",
-                 ingredients=[{"name": "Hakket gris & kalv", "amount": "9 kg"}]),
-            _day("2026-10-27", "Hakkebøffer", ingredients=[
-                {"name": "Hakket gris og kalv", "amount": "1600 g"},
-                {"name": "Øko kylling", "amount": "2 stk"},
-                {"name": "Fløde", "amount": "5 dl"},
-            ]),
-        ],
-        "shopping": [
-            {"name": "Hakket dansk oksekød", "amount": 2, "unit": "pk", "packages": 2, "cost": 58.0, "product": beef},
-            {"name": "Revet ost", "amount": 1, "unit": "pk", "packages": 1, "cost": 15.95, "product": cheese},
-            {"name": "Dansk kylling", "amount": 1, "unit": "stk", "packages": 1, "cost": 115.0, "product": chicken},
-            {"name": "Mælk", "amount": 2, "unit": "l", "packages": 2, "cost": 27.9,
-             "product": {"id": 4, "name": "LETMÆLK 1,5%", "underline": "1 LTR. / ARLA", "price": 13.95}},
-            {"name": "Hakkede tomater", "amount": 3, "unit": "dåser", "packages": 3, "cost": 20.73,
-             "product": {"id": 5, "name": "HAKKEDE TOMATER", "underline": "400 GR.", "price": 6.91}},
-            {"name": "Fløde", "amount": 250, "unit": "ml", "packages": 1, "cost": None, "product": None},
-            {"name": "Smør", "amount": 1, "unit": "pk", "packages": 1, "cost": 20.0, "must_have": True,
-             "product": {"id": 6, "name": "SMØR", "underline": "250 GR.", "price": 20.0}},
-        ],
-    }  # fmt: skip
-    changed = mp.fit_amounts(plan)
-    assert changed == ["Hakket dansk oksekød", "Revet ost", "Dansk kylling", "Fløde"]
-    lines = {line["name"]: line for line in plan["shopping"]}
-    assert (lines["Hakket dansk oksekød"]["packages"], lines["Hakket dansk oksekød"]["cost"]) == (
-        7,
-        203.0,
-    )
-    assert lines["Revet ost"]["packages"] == 3
-    assert lines["Dansk kylling"]["packages"] == 2
-    assert lines["Fløde"]["amount"] == 500
-    assert lines["Mælk"]["packages"] == 2  # enough already
-    assert lines["Hakkede tomater"]["packages"] == 3
-    assert plan["total"] == 203.0 + 47.85 + 230.0 + 27.9 + 20.73 + 20.0
-    assert mp.fit_amounts(plan) == []  # nothing more to do
-    # Never more than fourfold: a recipe gone wild doesn't empty the shop.
-    plan["days"][2]["ingredients"][0]["amount"] = "40 kg"
-    mp.fit_amounts(plan)
-    assert lines["Hakket dansk oksekød"]["packages"] == 28
+    by_recipe = {d["recipe_id"]: d["uses"] for d in plan["days"]}
+    assert by_recipe["r-omelet"] == ["Løg", "Æg"]
+    assert by_recipe["r-lasagne"][:2] == ["Hakket oksekød", "Løg"]
 
 
 def test_compound_search_words() -> None:
@@ -551,8 +454,8 @@ def test_compound_search_words() -> None:
         {"search": "Cæsardressing", "name": "Cæsardressing"}
     )
     assert matching.search_queries({"search": "pesto", "name": "Grøn pesto"}) == [
+        "Grøn pesto",  # says more than the search: first
         "pesto",
-        "Grøn pesto",
     ]
 
 
@@ -564,13 +467,11 @@ def test_staple_mains_with_other_sides_are_other_dinners() -> None:
     assert ds.same_dish("Kylling i karry med ris", "Kylling i karry med ris og salat")
     assert ds.same_dish("Kylling", "Stegt kylling")
     assert ds.same_dish("Kyllingefrikadeller med ovnbagte kartofler", "Kyllingefrikadeller")
-    assert ds.repeated_main("Ovnbagt laks med fettuccine spinat pasta", LAKS) == "laks"
-    assert ds.repeated_main("Tacos", "Lasagne") == ""
 
 
 def test_gullasch_is_not_made_of_minced_meat() -> None:
     """ "Klassisk dansk gullasch" with hakket oksekød is meatballs in paprika sauce:
-    the AI is told, and Middagsro swaps the day if it keeps it."""
+    the family is told."""
     plan = {
         "days": [
             _day("2026-11-02", "Klassisk dansk gullasch med kartoffelmos",
@@ -586,5 +487,4 @@ def test_gullasch_is_not_made_of_minced_meat() -> None:
     assert ds.minced_for_pieces(plan, plan["days"][1]) is None
     assert ds.minced_for_pieces(plan, plan["days"][2]) is None
     problems = ds.check_plan(plan, {"max_cook_minutes_weekday": 0}, recent=[], due_ids=set())
-    assert any(ds.MINCED_MARK in p and "Hakket oksekød" in p for p in problems)
-    assert all(mark in ds.SWAP_MARKS for mark in (ds.MINCED_MARK, ds.REPEAT_MARK))
+    assert any("laves af kød i tern" in p and "Hakket oksekød" in p for p in problems)

@@ -73,6 +73,8 @@
     ? { id: q.get("shop"), name: { "9ba51": "Netto", bdf5A: "føtex", "71c90": "Lidl" }[q.get("shop")] || q.get("shop"), rema: false, rema_only: REMA_ONLY }
     : { id: "rema", name: "REMA 1000", rema: true, rema_only: REMA_ONLY };
   // ?et=1: the list in eTilbudsavis is connected, and Bilka ToGo is set up too.
+  // A new family, with REMA's recipes on the way (?catalog=waiting or some).
+  if (q.get("catalog")) D.state.catalog = { count: q.get("catalog") === "some" ? 140 : 0, ready: q.get("catalog") === "some" ? 92 : 0, swept: null, running: true, pages: 1, state: q.get("catalog"), error: null };
   if (q.get("et")) {
     D.state.etilbud = { email: "familie@example.com", logged_in: true, ready: true, expired: false, list_id: 7, list_name: "Familien", lists: [], error: null, read: true, read_at: new Date().toISOString(),
       items: [{ id: 1, client_id: "own1", name: "Stearinlys", note: "", count: 1, ticked: false, shop: null, price: null, image: null }] };
@@ -337,7 +339,7 @@
       if (msg.delete) plan.shopping = plan.shopping.filter((l) => l !== line);
       else if (msg.product_id) {
         const product = [...D.search, ...D.coffee].find((p) => p.id === msg.product_id);
-        Object.assign(line, { product: { ...product }, cost: product.price * line.packages });
+        Object.assign(line, { product: { ...product }, cost: product.price * line.packages, kept: [{ recipe: "r1", name: plan.days[0].dish }] });
       } else if (msg.bought != null) line.bought = msg.bought;
       else if (msg.packages) Object.assign(line, { packages: msg.packages, cost: (line.product?.price || 0) * msg.packages });
       return plan;
@@ -456,13 +458,44 @@
       const q = (msg.query || "").toLowerCase();
       const dishes = ["Lasagne med oksekød", "Kylling i karry med ris", "Frikadeller med kartoffelsalat", "Laks i ovn med citron og dild", "Boller i karry", "Pasta med kødsovs", "Kyllingesuppe med boller", "Ovnbagt torsk med persillesovs"];
       const hits = dishes.filter((d) => d.toLowerCase().includes(q.split(" ")[0] || ""));
-      return { results: (D.state.settings.recipe_sites || []).flatMap((id) => (hits.length ? hits : dishes.slice(0, 2)).slice(0, 3).map((title) => ({ site: id, site_name: names[id], url: `https://example.com/${id}/${title.toLowerCase().replace(/ /g, "-")}`, title }))) };
+      const found = (D.state.settings.recipe_sites || []).flatMap((id) => (hits.length ? hits : dishes.slice(0, 2)).slice(0, 3).map((title) => ({ site: id, site_name: names[id], url: `https://example.com/${id}/${title.toLowerCase().replace(/ /g, "-")}`, title })));
+      return { results: found.slice(msg.offset || 0, (msg.offset || 0) + 5), more: found.length > (msg.offset || 0) + 5 };
     },
     "middagsro/sites/recipe": async (msg) => {
       await wait(500);
-      return { id: null, name: "Lasagne med oksekød", type: "normal", servings: 4, active_minutes: 30, total_minutes: 75, rating: null, favorite: false, source: "web", site: "Valdemarsro", url: msg.url,
-        ingredients: [{ amount: "500 g", name: "hakket oksekød" }, { amount: "1", name: "løg" }, { amount: "2", name: "fed hvidløg" }, { amount: "2", name: "gulerødder" }, { amount: "1 dåse", name: "hakkede tomater" }, { amount: "2 spsk", name: "tomatpuré" }, { amount: "12", name: "lasagneplader" }, { amount: "5 dl", name: "mælk" }, { amount: "100 g", name: "revet parmesan" }],
-        steps: [{ text: "Brun kødet med løg, hvidløg og gulerod.", minutes: 10 }, { text: "Tilsæt tomater og puré, og lad sovsen simre.", minutes: 20 }, { text: "Lav bechamelsovsen, læg lasagnen i lag, og bag den.", minutes: 45 }], tip: "" };
+      const saved = D.recipes.find((r) => r.url === msg.url);
+      if (saved) return saved;
+      return { id: null, name: "Lasagne med oksekød og spinat", type: "normal", servings: 4, servings_said: "1 stort fad", active_minutes: 30, total_minutes: 80, time_about: true, rating: null, favorite: false, source: "web", site: "Valdemarsro", url: msg.url, conflicts: [],
+        ingredients: [{ amount: "500 g", name: "hakket oksekød 8-12%" }, { amount: "2", name: "løg", note: "finthakkede" }, { amount: "2 fed", name: "hvidløg", note: "pressede" }, { amount: "2", name: "gulerødder", note: "groftrevne" }, { amount: "800 g", name: "hakkede tomater", note: "2 dåser" }, { amount: "200 g", name: "frisk spinat" }, { amount: "12", name: "lasagneplader" }, { amount: "5 dl", name: "mælk" }, { amount: "100 g", name: "revet ost", note: "eller parmesan" }, { amount: "2 spsk", name: "olivenolie", note: "til stegning" }, { amount: "", name: "salt" }, { amount: "", name: "friskkværnet peber" }],
+        steps: [{ text: "Brun kødet med løg, hvidløg og gulerod.", minutes: 10 }, { text: "Tilsæt tomater, og lad sovsen simre.", minutes: 20 }, { text: "Lav bechamelsovsen, læg lasagnen i lag, og bag den.", minutes: 45 }], tip: "" };
+    },
+    // What recipes/links answers: the basic items, and a product for what we know.
+    "middagsro/recipes/links": async (msg) => {
+      await wait(msg.suggest || msg.others ? 600 : 50);
+      const make = (id, name, underline, price) => ({ id, name, underline, price, image: null });
+      const shelf = {
+        oksekød: [make(1, "HK. OKSEKØD 8-12%", "500 GR. / DANSK", 45), make(2, "HK. OKSEKØD 14-18%", "500 GR. / DANSK", 39), make(3, "ØKO. HAKKET OKSEKØD", "400 GR. / ØKOLOGISK", 52)],
+        løg: [make(4, "LØG", "1 KG. / DANMARK", 10), make(5, "ØKO. LØG", "750 GR. / ØKOLOGISK", 14)], hvidløg: [make(6, "HVIDLØG", "3 STK.", 8)],
+        gulerødder: [make(7, "GULERØDDER", "1 KG. / DANMARK", 11), make(8, "ØKO. GULERØDDER", "1 KG. / ØKOLOGISK", 15)], tomater: [make(9, "HAKKEDE TOMATER", "400 GR. / REMA 1000", 6)],
+        spinat: [make(10, "SPINAT", "250 GR. / LAND/KL.: SE VAREN", 12), make(11, "BABYSPINAT", "65 GR.", 10)], lasagneplader: [make(12, "LASAGNEPLADER", "500 GR. / REMA 1000", 12)], mælk: [make(13, "LETMÆLK 1,5%", "1 LTR. / ARLA", 12), make(14, "SØDMÆLK 3,5%", "1 LTR. / ARLA", 13)],
+        ost: [make(15, "REVET MOZZARELLA", "200 GR. / REMA 1000", 17), make(16, "REVET GRATINOST", "200 GR.", 18), make(17, "PARMESAN REVET", "100 GR.", 22)],
+      };
+      const basics = /^(olie|olivenolie|salt|smør|mel|.*peber)$/;
+      const found = (name) => D.state.shop.rema === false ? [] : Object.entries(shelf).find(([k]) => name.split(" ").includes(k))?.[1] || [];
+      const ingredients = msg.recipe.ingredients.map((i) => ({ kind: i.name, home: !!i.basic || basics.test(i.name), bought: !!i.name && !i.basic && !basics.test(i.name), linked: !!i.product || (D.state.shop.rema === false && !!i.amount) }));
+      const out = { ready: false, missing: 0, ingredients, available: true, suggestions: [] };
+      const each = (f) => msg.recipe.ingredients.forEach((i, index) => ingredients[index].bought && f(i, index, found(i.name)));
+      if (msg.suggest) each((i, index, hits) => i.product || out.suggestions.push({ index, product: hits[0] || null, confidence: hits.length ? "high" : null, sure: !!hits.length && i.name !== "revet ost", alternatives: hits.slice(1) }));
+      if (msg.others) { out.options = {}; each((i, index, hits) => i.product && (out.options[index] = hits.filter((p) => p.id !== i.product.id))); }
+      return out;
+    },
+    "middagsro/recipes/unkeep": () => ({ recipes: [] }),
+    "middagsro/plan/review": (msg) => {
+      const plan = planOf(msg.plan_id);
+      const line = plan.shopping.find((l) => l.id === msg.line_id);
+      Object.assign(line, { reviewed: true, skipped: msg.action === "skip" || msg.action === "have" });
+      if (msg.action !== "have") line.kept = [{ recipe: "r1", name: plan.days[0].dish }];
+      return plan;
     },
     "middagsro/recipes/scan": async (msg) => {
       await wait(900);
@@ -517,7 +550,7 @@
       if (!fn) throw new Error(`No demo answer for ${msg.type}`);
       const result = JSON.parse(JSON.stringify(await fn(msg)));
       // The cards follow middagsro/subscribe: tell them after each change.
-      if (!/^middagsro\/(state|plan|budget|favorites|watch|search|chains|rema_recipes|health|swap\/options|recipes\/get)/.test(msg.type)) {
+      if (!/^middagsro\/(state|plan|budget|favorites|watch|search|chains|rema_recipes|health|swap\/options|recipes\/(get|links)|sites)/.test(msg.type)) {
         setTimeout(() => listeners.forEach((cb) => cb(JSON.parse(JSON.stringify(D.state)))), 20);
       }
       return result;
