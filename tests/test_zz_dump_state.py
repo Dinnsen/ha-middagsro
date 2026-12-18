@@ -38,12 +38,12 @@ def _print(name: str, key: Any, value: Any) -> None:
     print(f"\nDUMP\t{name}\t{json.dumps(key, sort_keys=True)}\t{packed}")
 
 
-async def _dump(world: Any, name: str) -> None:
+async def _dump(fam: Any, name: str) -> None:
     async def ask(kind: str, **msg: Any) -> Any:
         key = {"type": f"middagsro/{kind}", **msg}
         try:
-            answer = await world.call(kind, **msg)
-        except Exception as err:  # noqa: BLE001
+            answer = await fam.call(kind, **msg)
+        except Exception as err:
             answer = {"success": False, "error": {"message": str(err)}}
         value = answer.get("result") if answer.get("success") else {"_error": answer.get("error")}
         _print(name, key, value)
