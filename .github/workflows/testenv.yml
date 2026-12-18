@@ -33,14 +33,14 @@ jobs:
           pip install -r comp.txt
           python -c "import sys; print(sys.prefix)" > pydir.txt
           PYDIR=$(cat pydir.txt)
-          tar -C / -cf - "${PYDIR#/}" | zstd -T0 -15 -o pyenv.tar.zst
-          ls -la pyenv.tar.zst
+          tar -C / -cf - "${PYDIR#/}" | xz -T0 -6 > pyenv.tar.xz
+          ls -la pyenv.tar.xz
           pip freeze > freeze.txt
       - uses: actions/upload-artifact@v4
         with:
           name: pyenv
           compression-level: 0
           path: |
-            pyenv.tar.zst
+            pyenv.tar.xz
             pydir.txt
             freeze.txt
