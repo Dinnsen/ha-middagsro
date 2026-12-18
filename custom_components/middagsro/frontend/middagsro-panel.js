@@ -9938,6 +9938,21 @@ const SL_METHODS = {
     return (this._state?.stores || []).find((x) => x.dealer_id === shop && x.takes_items && x.entry_id !== this._state.entry_id);
   },
 
+  // Items put on the shop's list in the shop's own app come without a picture: ask once per product.
+  _slLoadPics(items) {
+    const pics = (this._slPics ||= {}), asked = (this._slPicsAsked ||= new Set());
+    const want = [...new Set(items.filter((i) => i.kind === "app" && !i.img && i.item.product_id && !asked.has(i.item.product_id)).map((i) => i.item.product_id))].slice(0, 40);
+    if (!want.length) return;
+    want.forEach((id) => asked.add(id));
+    this._ws("middagsro/items/images", { ids: want })
+      .then((found) => {
+        let got = false;
+        for (const [id, img] of Object.entries(found || {})) if (img) { pics[id] = img; got = true; }
+        if (got && this._tab === "shopping") this._render();
+      })
+      .catch(() => { /* no picture: the group's drawing stays */ });
+  },
+
   _slStoreName(store) { return store.cart_name ? `${store.cart_name}-kurven` : "REMA-appen"; },
 
   _slItems() {
@@ -9983,7 +9998,7 @@ const SL_METHODS = {
       const c = i.came;
       const name = c && !c.must_have && !c.added ? c.name : V3.clean(i.name);
       push({ key: `a${i.id}`, kind: "app", item: i, came: c, shop: main, name, sub: about(i, name),
-        qty: i.amount || 1, price: i.price ?? null, done: !!i.bought, noTick: cart, at: "app", g: group(c, name), img: c?.product?.image });
+        qty: i.amount || 1, price: i.price ?? null, done: !!i.bought, noTick: cart, at: "app", g: group(c, name), img: c?.product?.image || i.image || this._slPics?.[i.product_id] || null });
     }
     for (const i of et) {
       if (chains.has(i.client_id)) continue; // shown as the plan's own row
@@ -10049,6 +10064,7 @@ const SL_METHODS = {
   _shoppingView() {
     if (!this._chains && !this._chainsLoading) queueMicrotask(() => this._loadChains());
     const s = this._sls(), items = this._slItems(), open = this._slOpen(items);
+    this._slLoadPics(items);
     const compare = s.tab === "list" || s.tab === "spar" ? this._slCompare(items) : s.cmp;
     const save = Object.entries(compare?.lines || {}).reduce((t, [key, x]) => t + (open.some((i) => i.key === key) ? x.saving || 0 : 0), 0);
     const seg = `<div class="sl-seg" role="tablist">${[["plan", "Madplan", ""], ["list", "Lister", ""], ["spar", "Spar", save >= 1 ? `<em>${kr0(save)}</em>` : ""], ["off", "Tilbud", ""]]

@@ -469,6 +469,14 @@ def _as_str(value: Any) -> str | None:
     return text or None
 
 
+def _image_of(data: dict[str, Any]) -> str | None:
+    """A product's picture in REMA's shape (``images[0].medium``), if it has one."""
+    images = data.get("images") or []
+    if images and isinstance(images[0], dict):
+        return images[0].get("medium") or images[0].get("small") or None
+    return None
+
+
 @dataclass(slots=True)
 class ShoppingListItem:
     """An item on a shopping list."""
@@ -484,6 +492,7 @@ class ShoppingListItem:
     price_over_max: float | None = None
     deposit: float = 0.0
     is_on_discount: bool = False
+    image: str | None = None
 
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> ShoppingListItem:
@@ -502,6 +511,7 @@ class ShoppingListItem:
             price_over_max=_float(pricing.get("price_over_max")),
             deposit=_float(pricing.get("deposit")) or 0.0,
             is_on_discount=bool(pricing.get("is_on_discount")),
+            image=_image_of(store_item),
         )
 
     @property
@@ -646,10 +656,7 @@ class Product:
             or (bool(underline) and "ØKOLOGISK" in str(underline).upper())
             or bool(re.search(r"(^|[^A-ZÆØÅ])ØKO", str(data.get("name") or "").upper()))
         )
-        images = data.get("images") or []
-        image = None
-        if images and isinstance(images[0], dict):
-            image = images[0].get("medium") or images[0].get("small")
+        image = _image_of(data)
 
         return cls(
             id=int(data["id"]),
