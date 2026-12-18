@@ -223,6 +223,12 @@ def test_models() -> None:
     )
     assert soda.name == "COLA"
     assert soda.total_price == 26.0
+    assert item.image is None
+    pic = ShoppingListItem.from_api(
+        {"id": 4, "name": "MADSNOR", "store_item_id": 5,
+         "store_item": {"images": [{"small": "s.png", "medium": "m.png"}]}}
+    )  # fmt: skip
+    assert pic.image == "m.png"
     free = ShoppingListItem.from_api({"id": 3, "name": "Kage", "amount": None})
     assert free.total_price is None
     assert free.amount == 1

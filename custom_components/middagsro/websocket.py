@@ -324,6 +324,7 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry, receipts: bool = True) -
                     "product_id": i.product_id,
                     "underline": i.underline,
                     "price": i.total_price,
+                    "image": i.image,
                     "came": came.get(i.id),
                 }
                 for i in shopping.items
@@ -2939,7 +2940,8 @@ _IMAGES = f"{DOMAIN}_item_products"
     {
         vol.Required("type"): "middagsro/items/images",
         ENTRY: str,
-        vol.Required("names"): vol.All([str], vol.Length(max=40)),
+        vol.Optional("names", default=list): vol.All([str], vol.Length(max=40)),
+        vol.Optional("ids", default=list): vol.All([int], vol.Length(max=40)),
         vol.Optional("products", default=False): bool,
     }
 )
@@ -2949,6 +2951,9 @@ async def ws_item_images(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """A picture for receipt lines (by name, from REMA's search; kept while HA runs).
+
+    With ``ids`` the answer is a picture per product id instead: for items on the
+    shop's list that came without one (added in the shop's own app).
 
     With ``products`` the answer is the matched product itself (id, name, image,
     price), so the panel can put a receipt line straight on the list.
@@ -2972,6 +2977,23 @@ async def ws_item_images(
             else None
         )
 
+    if msg["ids"]:
+        # Items on the shop's list that came without a picture: the product by its id.
+        ids = [pid for pid in dict.fromkeys(msg["ids"]) if f"#{pid}" not in cache]
+        if ids:
+            try:
+                products = await client.async_get_products(ids)
+            except (RemaError, HomeAssistantError, TimeoutError, OSError):
+                products = []
+            got = {p.id: p.image for p in products}
+            for pid in ids:
+                if pid in got:
+                    cache[f"#{pid}"] = {"image": got[pid]}
+        connection.send_result(
+            msg["id"],
+            {str(pid): (cache.get(f"#{pid}") or {}).get("image") for pid in msg["ids"]},
+        )
+        return
     names = list(dict.fromkeys(n.strip() for n in msg["names"] if n.strip()))
     await asyncio.gather(*(one(name) for name in names))
     found = {name: cache.get(name) for name in names}
