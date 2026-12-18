@@ -35,7 +35,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .dish_words import is_dinner_address, search_words, spare_words
 from .dishes import food_conflicts, matches_any
-from .kept_links import async_check, async_link, conflicts, open_items, price, put
+from .kept_links import async_check, async_link, open_items, price, put
 from .matching import choice_key
 from .recipe_lines import guess_servings
 from .recipe_page import async_read, page_links, page_title
@@ -48,6 +48,7 @@ from .recipes import (
     page_session,
     parse_recipe_page,
 )
+from .safety import recipe_conflicts
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -731,7 +732,9 @@ async def _async_candidates(
         planner._search_cache = {}  # the recipes share many ingredients: searched for once
     try:
         for recipe in recipes:
-            if not _usable(recipe) or conflicts(recipe, settings):
+            if not _usable(recipe) or recipe_conflicts(
+                recipe, settings, planner.store.declarations.texts
+            ):
                 continue
             if matches_any(recipe["name"], unwanted) is not None:
                 continue

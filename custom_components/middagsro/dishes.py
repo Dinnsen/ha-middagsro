@@ -243,6 +243,21 @@ def food_conflicts(
 # ------------------------------------------------------------------ checking a plan
 
 
+def _is_read(plan: dict[str, Any], day: dict[str, Any], name: str) -> bool:
+    """Is a thing bought as a product whose ingredient text is fine (safety.mark_line)?"""
+    refs = [
+        [day["date"], n]
+        for n, i in enumerate(day.get("ingredients") or [])
+        if i.get("name") == name
+    ]
+    return any(
+        line.get("read") and not line.get("unsafe") and not line.get("has")
+        for line in plan.get("shopping") or []
+        if str(line.get("name") or "").lower() == name.lower()
+        or any(list(ref) in refs for ref in line.get("for") or [])
+    )
+
+
 # A day the family wrote themselves ("Spiser ude", "Skolefest"): no dinner is made.
 TEXT_TYPE = "egen"
 
@@ -509,6 +524,8 @@ def check_plan(
             if name.lower() in lines_by_name and name not in names
         ]
         for ingredient, rule in food_conflicts(names, settings):
+            if _is_read(plan, day, ingredient):
+                continue  # what the shop writes is in it goes before its name
             problems.append(
                 f'{on_day(day)}: "{day["dish"]}" bruger {ingredient}, men '
                 f"familien har {rule} – lav retten uden, eller vælg en anden ret"
@@ -518,7 +535,7 @@ def check_plan(
     loose = [
         str(line["name"])
         for low, line in lines_by_name.items()
-        if low and low not in used and not line.get("must_have")
+        if low and low not in used and not line.get("must_have") and not line.get("read")
     ]
     for item, rule in food_conflicts(loose, settings):
         problems.append(f"Indkøbslisten har {item}, men familien har {rule} – tag den af listen")

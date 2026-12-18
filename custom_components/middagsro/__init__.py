@@ -317,6 +317,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> boo
         # A send on its way is finished first, or nobody knows what got there.
         async with asyncio.timeout(_SEND_WAIT), entry.runtime_data.planner._send_lock:
             pass
+    entry.runtime_data.store.declarations.stop()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded and not [
         e for e in hass.config_entries.async_loaded_entries(DOMAIN) if e.entry_id != entry.entry_id

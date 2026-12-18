@@ -28,7 +28,17 @@ from functools import lru_cache
 import re
 from typing import TYPE_CHECKING, Any
 
-from .allergens import HAS, MAY, NAME_OF, clean, denies, judge, judge_declaration, tokens
+from .allergens import (
+    HAS,
+    MAY,
+    NAME_OF,
+    clean,
+    denies,
+    judge,
+    judge_declaration,
+    label_parts,
+    tokens,
+)
 from .lexicon import FORM_OF, HOME, PLAIN, THING_OF, _one_letter, parts
 from .words import _tokens
 
@@ -269,6 +279,22 @@ def rules_of(settings: Mapping[str, Any]) -> list[str]:
         *avoided.rules,
     ]
     return [rule for rule in dict.fromkeys(found) if rule in FOOD_LABELS]
+
+
+def contents(text: str, settings: Mapping[str, Any]) -> dict[str, Any]:
+    """A product's ingredient text for the panel: in pieces, what of the family's is in it,
+    what may be, and what isn't named. Empty when the shop has none."""
+    if not text:
+        return {"parts": []}
+    rules = rules_of(settings)
+    own = [word for said in own_of(settings) for word in (*said.foods, *said.words)]
+    out: dict[str, Any] = {"parts": label_parts(text, rules, own), "has": [], "may": [], "no": []}
+    for rule in rules:
+        if (said := judge_declaration(text, rule)) is not None:
+            out["has" if said[0] == HAS else "may" if said[0] == MAY else "no"].append(WHAT[rule])
+    for word in own:
+        out["has" if is_own_word(text, word) else "no"].append(word)
+    return out
 
 
 def has_rules(settings: Mapping[str, Any]) -> bool:
