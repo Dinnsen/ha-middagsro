@@ -350,7 +350,8 @@ class _Maker:
                 recipe["ingredients"], {}, {}, pantry_words(self.settings["pantry"])
             ),
         }
-        return cd.as_dish(key, entry, self.settings, recipe_factor(self.settings, recipe, {}))
+        factor = recipe_factor(self.settings, recipe, {})
+        return cd.as_dish(key, entry, self.settings, factor, self.store.declarations.texts)
 
     def _named(self, text: str, fixed: bool = False) -> Dish:
         """A dish the family only named: their own recipe for it, the one it had on an
@@ -671,7 +672,7 @@ class _Maker:
             out = self._day(day, dish)
             out["makes_leftovers"] = day in sources and dish is not None
             if dish is not None and dish.recipe.get("ingredients"):
-                recipe = cd.for_family(dish.recipe, self.settings)
+                recipe = cd.for_family(dish.recipe, self.settings, self.store.declarations.texts)
                 recipe["ingredients"] = [
                     *recipe["ingredients"],
                     *rule_extras(self.settings.get("rules") or [], dish.name, recipe),

@@ -48,7 +48,7 @@ from .etilbud import etilbud_list
 from .freezer import async_generate as async_generate_freezer, async_portions
 from .health import plan_health
 from .inventory import inventory, surplus
-from .kept_links import conflicts as recipe_conflicts, note_used, stamp, undo as undo_kept
+from .kept_links import note_used, stamp, undo as undo_kept
 from .linking import async_suggest as async_suggest_links, links as recipe_links
 from .links import family_links, share_url
 from .mealie import MealieError
@@ -110,7 +110,14 @@ from .shoplist import (
     takes_items,
 )
 from .sites import PAGE_OF_HITS, SITES, site_of
-from .storage import ALLERGY_OPTIONS, AVOID_OPTIONS, FAVORITE_FREQUENCIES, NOTICES, merge_settings
+from .storage import (
+    ALLERGY_OPTIONS,
+    AVOID_OPTIONS,
+    FAVORITE_FREQUENCIES,
+    NOTICES,
+    RemaPlanStore,
+    merge_settings,
+)
 from .store_client import REMA, REMA_ONLY, rema_only, store_name, store_of
 from .store_selection import SIGNAL as STORE_CHANGED, async_switch, selected_entry, selection
 from .undo import async_undo, undoable
@@ -1935,6 +1942,30 @@ async def ws_health(
 
 
 @websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/product/contents",
+        ENTRY: str,
+        vol.Required("product_id"): int,
+        vol.Optional("name", default=""): vol.All(str, vol.Length(max=300)),
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_product_contents(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """What the shop writes is in a product, in pieces with the allergens and the family's
+    own marked; and which of their rules it says nothing of (empty: the shop has no text)."""
+    data = _entry(hass, msg).runtime_data
+    known = data.store.declarations
+    number = msg["product_id"]
+    await known.async_read(data.client, [{"id": number, "name": msg["name"]}])
+    connection.send_result(
+        msg["id"], safety.contents(known.texts.get(str(number), ""), data.store.settings)
+    )
+
+
+@websocket_api.websocket_command(
     {vol.Required("type"): "middagsro/nutrition", ENTRY: str, vol.Required("product_id"): int}
 )
 @websocket_api.async_response
@@ -2028,29 +2059,25 @@ async def ws_recipe_get(
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="recipe_not_found")
     connection.send_result(
         msg["id"],
-        {**recipe, **_recipe_food(recipe, store.settings)},
+        {**recipe, **_recipe_food(recipe, store)},
     )
 
 
-def _recipe_may(recipe: dict[str, Any], settings: dict[str, Any]) -> list[str]:
-    """What the family must read on the packages for a recipe: "mælk (pølser)"."""
-    found: dict[str, list[str]] = {}
+def _recipe_food(recipe: dict[str, Any], store: RemaPlanStore) -> dict[str, list[str]]:
+    """What of a recipe the family can't have ("piskefløde (mælkeallergi)"), and what they
+    must read on the packages for ("mælk (pølser)")."""
+    settings, declared = store.settings, store.declarations.texts
+    bad = safety.recipe_conflicts(recipe, settings, declared)
+    maybe: dict[str, list[str]] = {}
     for item in recipe.get("ingredients") or []:
         if isinstance(item, dict) and item.get("name"):
-            for what in safety.look(item, settings).may:
-                found.setdefault(what, []).append(str(item["name"]))
-    return [f"{what} ({', '.join(dict.fromkeys(names))})" for what, names in found.items()][:8]
-
-
-def _recipe_food(recipe: dict[str, Any], settings: dict[str, Any]) -> dict[str, list[str]]:
-    """What of a recipe the family can't have, and what may have it in it."""
-    may = _recipe_may(recipe, settings)
-    return {"conflicts": _recipe_conflicts(recipe, settings), **({"may": may} if may else {})}
-
-
-def _recipe_conflicts(recipe: dict[str, Any], settings: dict[str, Any]) -> list[str]:
-    """What the family can't have in a recipe, in words: "piskefløde (mælkeallergi)"."""
-    return [f"{what} ({rule})" for what, rule in recipe_conflicts(recipe, settings)][:8]
+            for what in safety.look(item, settings, declared).may:
+                maybe.setdefault(what, []).append(str(item["name"]))
+    may = [f"{what} ({', '.join(dict.fromkeys(names))})" for what, names in maybe.items()][:8]
+    return {
+        "conflicts": [f"{what} ({why})" for what, why in bad][:8],
+        **({"may": may} if may else {}),
+    }
 
 
 @websocket_api.websocket_command(
@@ -2243,13 +2270,12 @@ async def ws_sites_recipe(
     planner = _entry(hass, msg).runtime_data.planner
     if site_of(msg["url"]) is None:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="recipe_bad_link")
-    settings = planner.store.settings
     # One the family has already is shown as they have it, with their products.
     mine = next((r for r in planner.store.recipes if r.get("url") == msg["url"]), None)
     if mine is not None:
         connection.send_result(
             msg["id"],
-            {**mine, **_recipe_food(mine, settings)},
+            {**mine, **_recipe_food(mine, planner.store)},
         )
         return
     recipe = await planner.sites.async_recipe(msg["url"], lambda page: async_extract(planner, page))
@@ -2259,7 +2285,7 @@ async def ws_sites_recipe(
         )
     connection.send_result(
         msg["id"],
-        {**recipe, **_recipe_food(recipe, settings)},
+        {**recipe, **_recipe_food(recipe, planner.store)},
     )
 
 
@@ -3069,6 +3095,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_links_share,
         ws_health,
         ws_nutrition,
+        ws_product_contents,
         ws_mealie_save,
         ws_mealie_sync,
         ws_recipe_get,
