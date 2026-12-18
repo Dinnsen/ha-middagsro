@@ -1,0 +1,46 @@
+name: Testmiljø
+on:
+  push:
+    branches: [work/testenv]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Byg miljøet
+        run: |
+          pip install pytest-homeassistant-custom-component pytest-github-actions-annotate-failures mypy ruff pytest-xdist
+          python - <<'PY' > comp.txt
+          import json
+          from pathlib import Path
+          import homeassistant.components as components
+          base = Path(components.__path__[0])
+          seen, todo, reqs = set(), ["ai_task"], set()
+          while todo:
+              domain = todo.pop()
+              if domain in seen or not (base / domain / "manifest.json").exists():
+                  continue
+              seen.add(domain)
+              manifest = json.loads((base / domain / "manifest.json").read_text())
+              reqs.update(manifest.get("requirements", []))
+              todo += manifest.get("dependencies", []) + manifest.get("after_dependencies", [])
+          print("\n".join(sorted(reqs)))
+          PY
+          pip install -r comp.txt
+          python -c "import sys; print(sys.prefix)" > pydir.txt
+          PYDIR=$(cat pydir.txt)
+          tar -C / -cf - "${PYDIR#/}" | zstd -T0 -15 -o pyenv.tar.zst
+          ls -la pyenv.tar.zst
+          pip freeze > freeze.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pyenv
+          compression-level: 0
+          path: |
+            pyenv.tar.zst
+            pydir.txt
+            freeze.txt
