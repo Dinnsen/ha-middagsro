@@ -271,6 +271,9 @@ def storage_contents() -> dict[str, Any]:
         "settings": SETTINGS,
         "plans": [make_plan("old", start="2026-10-11")],
         "favorites": [{"id": "fav1", "text": "Lasagne", "frequency": "weekly", "last_used": None}],
+        # Written by 3.2: the rye bread was chosen knowing the gluten allergy (a store from
+        # 3.1 would hold it once: safety.stamp_old, tests/test_r5mad_fixes.py).
+        "held": True,
     }
 
 
@@ -1486,7 +1489,7 @@ async def test_send_must_haves_once(
         "Spaghetti (glutenfri)",
         20494,
         70001,
-        "Kage til Anna",
+        "Kage til Anna (glutenfri)",  # " til " no longer drops the word (r5mad F5)
     ]
 
     await store.async_set_settings({**store.settings, "must_haves_once": True})
@@ -1495,11 +1498,15 @@ async def test_send_must_haves_once(
     plan = plan_with_musts("on")
     await store.async_add_plan(plan)
     await planner.async_send("on")
-    assert sent() == [30001, "Persille (1 bundt)", "Spaghetti (glutenfri)", 70001]
-    assert [line["name"] for line in plan["shopping"] if line.get("on_list")] == [
-        "Letmælk",
-        "Kage til Anna",
+    # The list has the cake without "(glutenfri)" (as 3.1 wrote it): not the same item.
+    assert sent() == [
+        30001,
+        "Persille (1 bundt)",
+        "Spaghetti (glutenfri)",
+        70001,
+        "Kage til Anna (glutenfri)",
     ]
+    assert [line["name"] for line in plan["shopping"] if line.get("on_list")] == ["Letmælk"]
     assert all(line.get("sent") for line in plan["shopping"])
     for line in plan["shopping"]:  # the same basket once more
         line.pop("sent")
