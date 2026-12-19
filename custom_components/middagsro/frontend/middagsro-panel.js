@@ -114,6 +114,8 @@ const MOVE_ICONS = {
 // A name's genitive in Danish: "Nettos", but "føtex'" (and "REMA's", as the app always said).
 const genitive = (name) => (name === "REMA 1000" ? "REMA's" : /[sxz]$/i.test(name) ? `${name}'` : `${name}s`);
 const REMA_ID = "11deC"; // REMA 1000 on Tjek: its avis is shown first among the shops
+// The chains most families use, by their id in the offer catalogue, for when it can't be asked.
+const KNOWN_CHAINS = { "11deC": "REMA 1000", "9ba51": "Netto", "71c90": "Lidl", bdf5A: "føtex", "93f13": "Bilka", "0b1e8": "SuperBrugsen" };
 const RATE_LABELS = { like: "Synes om", dislike: "Synes ikke om", favorite: "Favorit" };
 const SURPRISE_ICON = '<svg class="ai" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4zM12 11v9M3 7.5h18V11H3zM12 7.5C10 3 6 4 7.5 6.5 8.4 8 12 7.5 12 7.5zm0 0c2-4.5 6-3.5 4.5-1C15.6 8 12 7.5 12 7.5z"/></svg>';
 const RECIPE_SORTS = { name: "Navn", newest: "Senest tilføjet", most_used: "Mest brugt", quickest: "Hurtigst" };
@@ -3607,8 +3609,9 @@ class Rema1000Panel extends HTMLElement {
 
   _chainInfo(id) {
     // Before the chains are read (or when they can't be): the family's own shop by its name.
-    const own = id && id === this._state?.shop?.id ? this._state.shop.name : "";
-    const fallback = { id, name: id === REMA_ID ? "REMA 1000" : own || "Butikken", color: id === REMA_ID ? "#0B2D8B" : null, logo: null };
+    // A name that is only the chain's id (when the chains could not be read) is no name.
+    const own = id && id === this._state?.shop?.id && this._state.shop.name !== id ? this._state.shop.name : "";
+    const fallback = { id, name: id === REMA_ID ? "REMA 1000" : own || KNOWN_CHAINS[id] || "Butikken", color: id === REMA_ID ? "#0B2D8B" : null, logo: null };
     return (this._chains || []).find((c) => c.id === id) || fallback;
   }
 
