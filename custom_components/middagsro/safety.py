@@ -99,26 +99,44 @@ KINDS: dict[str, str] = {
     "svamp": "champignon portobello shiitake østershat kantarel karljohan trøffel svampemix enoki",
     "løg": "rødløg forårsløg skalotteløg perleløg løgring bananskalotteløg",
     "kål": "hvidkål rødkål grønkål blomkål broccoli rosenkål spidskål savoykål kinakål pakchoi blomkålsris palmekål",
-    "tomat": "cherrytomat ketchup passata tomatpuré tomatpure tomatsauce pizzasauce pastasauce soltørret",
+    "tomat": "cherrytomat ketchup passata tomatpuré tomatpure tomatsauce pizzasauce pastasauce soltørret gazpacho shakshuka marinara arrabbiata bolognese",
     "bønne": "kidneybønne butterbønne hestebønne sojabønne fladbønne edamame haricots",
     "bælgfrugt": "bønne kidneybønne butterbønne hestebønne sojabønne fladbønne linse kikært ært hummus falafel tofu edamame",
     "citrusfrugt": "citron lime appelsin mandarin klementin grapefrugt blodappelsin limesaft citronsaft appelsinjuice",
     "bær": "jordbær hindbær blåbær brombær solbær tranebær ribs kirsebær",
     "stenfrugt": "fersken nektarin abrikos blomme kirsebær",
-    "peberfrugt": "snackpeber spidspeber",
     "kartoffel": "pommesfrites kartoffelbåd chips kartoffelmel kartoffelmos rösti gnocchi",
     "kylling": "høne nuggets",
-    "majs": "babymajs majskolbe popcorn majsstivelse",
     "ært": "sukkerært",
-    "ris": "risotto risengrød rismel risnudel",
     "frugt": "æble pære banan appelsin",
     "indmad": "lever nyre hjerte leverpostej",
     "lever": "leverpostej",
-    "æble": "æblejuice æblemost",
-    "mandel": "marcipan mandelmel",
-    "hasselnød": "nougat nutella",
     "ost": "mozzarella parmesan feta cheddar brie ricotta mascarpone flødeost hytteost halloumi skimmelost gouda salatost camembert emmentaler pecorino",
     "pasta": "spaghetti penne lasagneplade tagliatelle makaroni gnocchi ravioli tortellini fettuccine",
+    # Food named by the dish or product it nearly always is, not by itself (r3mad: Lidl,
+    # Netto and Bilka have no texts, so the name is all there is): "kikærter" is hummus.
+    "kikært": "hummus falafel kikærtemel",
+    "avocado": "guacamole",
+    "hvidløg": "aioli tzatziki toum pesto gremolata skordalia",
+    "agurk": "tzatziki raita cornichon asie gazpacho",
+    "basilikum": "pesto",
+    "kaffe": "tiramisu espresso cappuccino mokka macchiato",
+    "chili": "jalapeño jalapeno sriracha sambal harissa tabasco chipotle gochujang",
+    "chokolade": "kakao brownie nutella chocolat",
+    "kakao": "chokolade brownie nutella chocolat",
+    "oliven": "tapenade",
+    "aubergine": "babaganoush moussaka melanzane ratatouille",
+    "squash": "zucchini courgette ratatouille",
+    "linse": "dahl dal",
+    "koriander": "cilantro",
+    "ingefær": "gari",
+    "honning": "mjød",
+    "peberfrugt": "snackpeber spidspeber ajvar",
+    "mandel": "marcipan mandelmel frangipane amaretti makron",
+    "hasselnød": "nougat nutella gianduja",
+    "majs": "babymajs majskolbe popcorn majsstivelse polenta nachos cornflakes tortillachips",
+    "ris": "risotto risengrød rismel risnudel sushi risalamande paella arancini",
+    "æble": "æblejuice æblemost cider",
 }
 KINDS = {kind: fold(more) for kind, more in KINDS.items()}  # read as the names are: "røsti"
 _SAME = {
@@ -240,7 +258,8 @@ def is_own_word(text: str, word: str) -> bool:
     if thing and thing != ("sodavand",):  # "cola" is not every soda
         kinds = {thing[0], *KINDS.get(thing[0], "").split()}
         kinds |= {more for kind in tuple(kinds) for more in KINDS.get(kind, "").split()}
-        if len(thing) == 1 and kinds & said:
+        # A dish's name as it is written too: "brownie", "nachos" are no words of lexicon.py.
+        if len(thing) == 1 and kinds & (said | {fold(t) for t in tokens(text)}):
             return True
         if len(thing) > 1 and set(thing) <= said:
             return True
