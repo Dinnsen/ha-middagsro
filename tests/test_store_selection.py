@@ -253,6 +253,7 @@ async def test_search_says_which_shop(hass, init_integration, second_entry, hass
     await hass.async_block_till_done()
     found = (await ws(client, 2, type="middagsro/search", query="broccoli"))["result"]
     assert found[0]["store"] == "Bilka" and found[0]["wanted"] == "REMA 1000"
+    assert found[0]["entry_id"] == second_entry.entry_id
     asked = await ws(
         client, 3, type="middagsro/search", query="broccoli", entry_id=second_entry.entry_id
     )

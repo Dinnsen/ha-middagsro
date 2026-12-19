@@ -1010,12 +1010,12 @@ async def ws_search(
 ) -> None:
     """Search products (used for weekly must-haves).
 
-    Each product says which shop it is from; when the chosen shop is not working and
+    Each product says which shop (and account) it is from; when the chosen shop is not working and
     another answered, it also says which one was wanted (for other panels, e.g. Hverdagsro).
     """
     entry = _entry(hass, msg)
     products = await entry.runtime_data.client.async_search_products(msg["query"], 10)
-    shop = {"store": store_name(store_of(entry.data))}
+    shop = {"store": store_name(store_of(entry.data)), "entry_id": entry.entry_id}
     active = selection(hass).data.get("entry_id")
     wanted = hass.config_entries.async_get_entry(active) if active else None
     if wanted and not msg.get("entry_id") and wanted.entry_id != entry.entry_id:
