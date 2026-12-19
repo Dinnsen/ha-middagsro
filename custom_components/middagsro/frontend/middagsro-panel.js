@@ -3606,7 +3606,9 @@ class Rema1000Panel extends HTMLElement {
   }
 
   _chainInfo(id) {
-    const fallback = { id, name: id === REMA_ID ? "REMA 1000" : id, color: id === REMA_ID ? "#0B2D8B" : null, logo: null };
+    // Before the chains are read (or when they can't be): the family's own shop by its name.
+    const own = id && id === this._state?.shop?.id ? this._state.shop.name : "";
+    const fallback = { id, name: id === REMA_ID ? "REMA 1000" : own || "Butikken", color: id === REMA_ID ? "#0B2D8B" : null, logo: null };
     return (this._chains || []).find((c) => c.id === id) || fallback;
   }
 
@@ -12290,6 +12292,9 @@ const V3_STYLE = `
 
   @media (max-width: 700px) { .dialog.wide { width: 100%; } }
   .btn .ico, .scan-btn svg { width: 18px; height: 18px; flex: none; }
+
+  .seg.subnav button.active, .steps .num { background: var(--rema-fill); }
+  @media (pointer: coarse) { .seg.subnav button { min-height: 44px; } .step-text { min-height: 44px; } }
 
 `;
 const STYLE = STYLE_BASE + V3_STYLE;
