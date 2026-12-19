@@ -677,3 +677,72 @@ async def test_the_sites_are_all_there_is(
         )
         await sites.async_candidates(planner, day, avis=avis)
         assert read.call_args.kwargs["new_pages"] == sites.NEW_PAGES == 6
+
+
+async def test_one_group_for_several_user_agents(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """planer1 no. 21: "User-agent: *" followed by another agent is one group: its Disallow
+    is for every reader, us too."""
+    aioclient_mock.get(
+        f"{VALDEMARSRO}/robots.txt",
+        text="User-agent: *\nUser-agent: Googlebot\nDisallow: /hemmelig/\n\nUser-agent: Bingbot\nDisallow: /andet/\n",
+    )
+    _maps, no = await sites.RecipeSites(hass)._robots(sites.SITES["valdemarsro"])
+    assert no == ["/hemmelig/"]
+
+
+async def test_skift_ret_reads_no_new_pages(
+    hass: HomeAssistant, init_integration: MockConfigEntry, ai_task: str
+) -> None:
+    """planer1: each press on *Skift ret* read six new pages (ten presses, sixty). It uses
+    the pages read for the plan; an odd fault of the AI's doesn't stop it (no. 18)."""
+    from custom_components.middagsro.candidates import async_swap_options  # noqa: PLC0415
+
+    from .sim.recipes import ALL  # noqa: PLC0415
+    from .site_pages import valdemarsro  # noqa: PLC0415
+
+    planner = init_integration.runtime_data.planner
+    await planner.store.async_set_settings(
+        {
+            "days": 3,
+            "recipe_sites": ["valdemarsro"],
+            "recipe_sites_in_plan": True,
+            "leftover_days": 0,
+            "fixed_days": [],
+        }
+    )
+    names = [
+        r["name"].lower().replace("æ", "ae").replace("ø", "oe").replace("å", "aa").replace(" ", "-")
+        for r in ALL
+    ]
+    names = [f"{n}{x}" for n in names for x in ("", "-nem", "-hurtig", "-klassisk")]
+    planner.sites._indexes["valdemarsro"] = sites._Index(
+        [sites._named(f"{VALDEMARSRO}/{n}/") for n in names], [], float("inf")
+    )
+    read: list[str] = []
+
+    async def fetch(hass: Any, url: str) -> str:
+        read.append(url)
+        name = url.rstrip("/").rsplit("/", 1)[1].replace("-", " ").capitalize()
+        return valdemarsro(
+            name,
+            ["600 g kyllingebryst", "1 broccoli", "2 løg"],
+            ["Steg kødet i 10 minutter.", "Server."],
+        )
+
+    with (
+        patch.object(sites, "async_fetch_page", side_effect=fetch),
+        patch(
+            "homeassistant.components.ai_task.async_generate_data",
+            side_effect=RuntimeError("openai.APIError"),
+        ),
+    ):
+        plan = await planner.async_generate(date(2026, 10, 18))
+        first = len(read)
+        seen: list[str] = []
+        for _ in range(5):
+            found = await async_swap_options(planner, plan, plan["days"][0], seen=seen)
+            assert found
+            seen += [o["dish"] for o in found]
+    assert first and len(read) == first

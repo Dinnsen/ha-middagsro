@@ -34,7 +34,7 @@ from .ingredients import spec_for
 from .linking import kind_of
 from .safety import has_food
 from .taste import flavour, reheats, starch, takes_long
-from .wishes import QUICK, Want, fit, fits_want, read_note
+from .wishes import QUICK, Want, fit, fits_want, named_dish, read_note
 from .words import _tokens
 
 # ------------------------------------------------------------------ what a recipe is
@@ -452,8 +452,10 @@ class Solver:
         for want in self.week.wants:
             if want.kind == "slow" and want.on(day):
                 cost = min(cost, 0 if want.day == day else self.LONG / 3)
-            elif want.kind == "dish" and want.day == day and self.fits(want, dish) == 1:
-                cost = 0
+            elif (
+                want.kind == "dish" and want.day == day and named_dish(want) and self.fits(want, dish) == 1
+            ):
+                cost = 0  # "flæskesteg onsdag"; "kylling torsdag" asks for no afternoon in the kitchen
         return cost
 
     def _worth(self, slot: Slot, index: int, dish: Dish) -> float:

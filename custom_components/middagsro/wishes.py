@@ -360,7 +360,7 @@ _NOT = re.compile(
     r"\b(?:ikke|ingen|intet|uden|undgå|aldrig|nul|træt(?:te)? af|kan ikke lide|gider ikke|dropper?|hverken|heller)\b"
 )
 _LESS = re.compile(
-    r"\b(?:mindre|ikke (?:så|for|alt for) (?:meget|mange)|ikke kun|ikke (?:glemme|hver dag)|glem ikke)\b"
+    r"\b(?:mindre|ikke (?:så|for|alt for) (?:meget|mange)|ikke kun|ikke (?:glemme|hver dag)|glem ikke|i træk|hver anden)\b"
 )
 _USE = re.compile(
     r"\b(?:brug|bruges?|bruger|opbruges?|opbrug|brugt|udløber|for gammel|for gamle|tøm(?:me)?|rest(?:en|erne)? af"
@@ -374,6 +374,7 @@ _AWAY = re.compile(
     r"|\bpå (?:ferie|restaurant|tur|weekend)\b|\btake ?-?away\b|\bbestiller\b|\bhenter (?:vi )?\w*\b"
     r"|\bspiser? (?:vi )?(?:hos|ved)\b|\btil (?:middag|mad|spisning) hos\b|\binviteret\b"
     r"|\b(?:ingen|ikke|uden) (?:\w+ )?(?:aftensmad|madlavning|middag)\b|\bingen mad\b|\bikke (?:lave|laves|laver) (?:mad|noget)\b"
+    r"|\blaver (?:vi )?ikke (?:aftens)?mad\b"
     r"|\bspring\w* (?:[\w§]+ )*over\b|\bskipp?\w*\b|\bskal ikke (?:laves|have|bruge) (?:aftens)?mad\b|\bspiser? på\b|\bfri for (?:at lave )?mad\w*"
 )
 _WE = re.compile(r"\b(?:vi|alle|hele familien|ingen)\b")
@@ -401,7 +402,11 @@ _PEOPLE = re.compile(
     rf"\b(?:er|bliver|spiser) (?:vi )?(?:kun |nok |i alt |bare |alle )*{_NUMBER}\b(?! (?:ekstra|mere|flere|gange|\w*gæst))"
     rf"|\b(?:til|for) {_NUMBER} (?:personer|mennesker|voksne|pers)\b|\b{_NUMBER} (?:personer|til bords|spisende|mennesker)\b"
 )
-_ALONE = re.compile(r"\b(?:jeg er alene|er jeg alene|kun mig|alene hjemme)\b")
+_ALONE = re.compile(r"\b(?:jeg er alene|er jeg alene|kun mig|alene hjemme)\b(?! og)")
+_ONE_MORE = re.compile(
+    r"\b(?:mormor|morfar|farmor|farfar|svigermor|svigerfar|bedstemor|bedstefar|oldemor|onkel|moster|faster|tante"
+    r"|naboen|kæresten|en ven|en veninde|en kammerat|en gæst)\s+(?:spiser|kommer|er)\s+med\b"
+)
 _BEFORE = re.compile(r"\b(?:inden|før)\b")
 _LATEST = re.compile(
     r"\b(?:senest|til og med|holder (?:kun |sig )*(?:til|indtil)|udløber|indtil|sidste dato)\b"
@@ -787,9 +792,11 @@ def _marks(text: str, days: list[date]) -> str:
 
     def span(found: re.Match[str]) -> str:
         first, last = int(found[1]), int(found[2])
-        return " ".join(f"{_NTH}{n}" for n in range(first, last + 1)) if first <= last else found[0]
+        # "Fra fredag til søndag" on a plan from sunday: friday, saturday, and a sunday after it.
+        end = last if first <= last else len(days) - 1
+        return " ".join(f"{_NTH}{n}" for n in range(first, end + 1)) + (" " if first <= last else f" {_DAY}x ")
 
-    low = re.sub(rf"(?:fra )?{_NTH}(\d+) *(?:til|-|–) *{_NTH}(\d+)", span, low)
+    low = re.sub(rf"(?:fra +)?{_NTH}(\d+) *(?:til|-|–) *{_NTH}(\d+)", span, low)
     # "Fredag den 23." is one day said twice.
     low = re.sub(rf"{_NTH}(\d+) +{_NTH}\1\b", rf"{_NTH}\1", " ".join(low.split()))
     return re.sub(rf"({_NTH}\d+) +{_DAY}x|{_DAY}x +({_NTH}\d+)", r"\1\2", low)
@@ -899,6 +906,9 @@ def _special(part: _Part) -> None:
         part.low = _blank(part.low, found)
     elif (found := _GUESTS.search(part.low)) and part.days:
         add("guests", _number(found))
+        part.low = _blank(part.low, found)
+    elif (found := _ONE_MORE.search(part.low)) and part.days:
+        add("guests", 1)  # "farmor spiser med torsdag"
         part.low = _blank(part.low, found)
     elif found := _PEOPLE.search(part.low):
         add("people", _number(found))
@@ -1225,6 +1235,10 @@ def is_food(word: str, name: str) -> bool:
 
 
 def _is_food(word: str, text: str) -> bool:
+    if word in ("fløde", "piskefløde"):  # not kokosfløde, havrefløde or flødeost
+        return bool(
+            re.search(r"(?<!kokos)(?<!plante)(?<!havre)\b(?:piske|madlavnings|kaffe|øko)?fløde\b", text)
+        )
     kind, other = kind_of(word), kind_of(text)
     if kind and kind == other and _form(word, text):
         return True
@@ -1233,10 +1247,6 @@ def _is_food(word: str, text: str) -> bool:
         from .week import protein_of  # noqa: PLC0415
 
         return protein_of(text) == rule
-    if word in ("fløde", "piskefløde") and re.search(
-        r"(?<!kokos)(?<!plante)(?<!havre)\b(?:piske|madlavnings|kaffe|øko)?fløde\b", text
-    ):
-        return True
     if word == "ost" and re.search(r"ost\b|mozzarella|parmesan|cheddar|feta", text):
         return not re.search(r"postej|rost|flødeost", text)
     return len(word) > 3 and (
@@ -1337,7 +1347,7 @@ def _fits_word(dish: Dish, word: str, strict: bool) -> bool:
         return any(re.search(r"sovs|sauce|dressing", n.lower()) for n in _ingredients(dish))
     # A dish, though there may also be something to buy by that name.
     named = (word in _DISHES and spec_for(word).entry is None) or word in (
-        "taco", "tacos", "lasagne", "burger", "pizza", "risotto", "karry",
+        "taco", "tacos", "lasagne", "burger", "pizza", "risotto", "karry", "bøf", "bøffer", "steak",
     )  # fmt: skip
     return not named and any(is_food(word, name) for name in _ingredients(dish))
 
