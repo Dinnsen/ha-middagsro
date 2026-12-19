@@ -4433,9 +4433,15 @@ class Rema1000Panel extends HTMLElement {
     const key = inside && active.dataset?.action
       ? `[data-action="${CSS.escape(active.dataset.action)}"]${active.dataset.arg != null ? `[data-arg="${CSS.escape(active.dataset.arg)}"]` : ""}`
       : inside && active.dataset?.bind ? `[data-bind="${CSS.escape(active.dataset.bind)}"]` : "";
-    const was = this._modalShown;
+    const was = this._modalShown, top = node?.querySelector(".dialog")?.scrollTop || 0, kind = this._modalKind;
     this._renderModalNow();
     const dialog = node?.querySelector('[role="dialog"]');
+    this._modalKind = this._modal?.kind || (this._noteOpen ? "note" : "");
+    // Drawn again: no new slide-in, and where the family had scrolled to.
+    if (dialog && was && kind === this._modalKind && dialog.classList.contains("dialog")) {
+      dialog.classList.add("still");
+      dialog.scrollTop = top;
+    }
     if (dialog && !was) {
       this._modalOpener = active && !inside ? active : null;
       dialog.tabIndex = -1;
@@ -12299,6 +12305,12 @@ const V3_STYLE = `
 
   .timer { color: var(--rema-ink); border-color: var(--rema-ink); }
   @media (pointer: coarse) { .timer { min-height: 44px; } }
+
+  /* A day without a dinner lines up with the dinners beside their drag handles. */
+  .v3 .prows.dnd > .prow:not(.has-drag) { padding-left: 36px; }
+  @media (max-width: 700px) { .v3 .prows.dnd > .prow:not(.has-drag) { padding-left: 28px; } }
+
+  .dialog.still { animation: none; }
 
 `;
 const STYLE = STYLE_BASE + V3_STYLE;
