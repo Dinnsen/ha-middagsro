@@ -3792,20 +3792,6 @@ class Rema1000Panel extends HTMLElement {
     return genitive(this._shopName());
   }
 
-  _moveButtons(plan, day, past) {
-    const near = (step) => {
-      const d = new Date(`${day.date}T12:00:00`);
-      d.setDate(d.getDate() + step);
-      const iso = localDay(d.toISOString());
-      return (plan.days || []).find((x) => x.date === iso);
-    };
-    const button = (dir, other) => {
-      const off = past || !other || other.date < localToday() || this._busy;
-      return `<button class="rate-btn move" data-action="move-day" data-arg="${esc(plan.id)}|${esc(day.date)}|${dir}" ${off ? "disabled" : ""}
-        title="${dir === "up" ? "Flyt en dag op" : "Flyt en dag ned"}" aria-label="${dir === "up" ? "Flyt en dag op" : "Flyt en dag ned"}: ${esc(day.dish || "")}">${MOVE_ICONS[dir]}</button>`;
-    };
-    return `<span class="rate move-row">${button("up", near(-1))}${button("down", near(1))}<span class="rate-gap"></span></span>`;
-  }
 
   _recipeRateButtons(recipe) {
     return `<span class="rate">${["like", "dislike", "favorite"]
@@ -3835,65 +3821,7 @@ class Rema1000Panel extends HTMLElement {
     return list.sort(by);
   }
 
-  _collectionRows() {
-    const list = this._filteredRecipes();
-    if (!list.length) {
-      return (this._state.recipes || []).length
-        ? '<p class="muted">Ingen opskrifter passer til søgningen.</p>'
-        : '<p class="muted">Opskriftsamlingen er tom. Giv en ret 👍 eller ♥ på madplanen, indsæt et link til en opskrift, eller skriv en ny.</p>';
-    }
-    return list
-      .map(
-        (r) => `<div class="rc-item">
-          <button class="rc-open" data-action="rc-open" data-arg="${esc(r.id)}">
-            <b>${esc(r.name)}</b>
-            <span class="muted small">${[
-              r.total_minutes ? `${r.total_minutes} min` : "",
-              r.type === "vegetar" ? "Vegetar" : "",
-              r.times_planned ? `planlagt ${r.times_planned} ${r.times_planned === 1 ? "gang" : "gange"}` : "",
-              r.source === "link" ? "fra link" : r.source === "web" ? `fra ${r.site || "madside"}` : r.source === "scan" ? "fra kogebog" : r.source === "manual" ? "egen opskrift" : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}${this._hasPrices() ? (r.ready ? ' <span class="badge ready">Klar</span>' : r.missing ? ` <span class="badge doubt">Mangler ${r.missing} ${r.missing === 1 ? "vare" : "varer"}</span>` : "") : ""}</span>
-          </button>
-          ${this._recipeRateButtons(r)}
-        </div>`
-      )
-      .join("");
-  }
 
-  _collectionView() {
-    const filters = Object.entries(RECIPE_FILTERS)
-      .map(([k, l]) => `<button class="chip ${this._rc.filter === k ? "active" : ""}" data-action="rc-filter" data-arg="${k}">${l}</button>`)
-      .join("");
-    return `
-      <div class="card">
-        <h2 class="flush">Tilføj en opskrift</h2>
-        <div class="row wrap">
-          <input class="grow" type="url" inputmode="url" data-bind="rc" data-field="link" value="${esc(this._rc.link)}" placeholder="Indsæt et link til en opskrift">
-          <button class="btn primary" data-action="rc-import" ${this._rc.importing ? "disabled" : ""}>${this._rc.importing ? '<span class="spinner small"></span> Henter …' : "Hent opskrift"}</button>
-          <button class="btn" data-action="rc-new">Skriv selv</button>
-        </div>
-        <div class="row wrap scan-row">
-          <button class="btn scan-btn" data-action="rc-scan" ${this._rc.scanning ? "disabled" : ""}>${this._rc.scanning ? '<span class="spinner small"></span> Læser opskriften …' : `${CAMERA_ICON} Scan fra kogebog`}</button>
-          <input type="file" id="scan-input" accept="image/*" multiple hidden>
-          <span class="muted small">Tag et billede af siden – eller flere, hvis opskriften fylder mere end én.</span>
-        </div>
-        <p class="muted small">Opskriften hentes fra siden eller billedet, og du kan rette den, før den gemmes. Linket og billederne gemmes ikke.</p>
-      </div>
-      <div class="card">
-        <div class="row wrap">
-          <input class="grow" type="search" data-bind="rc" data-field="query" value="${esc(this._rc.query)}" placeholder="Søg i opskrifter og ingredienser">
-          ${clearBtn("rc")}
-          <label class="field inline">Sortér
-            <select data-bind="rc" data-field="sort">${Object.entries(RECIPE_SORTS)
-              .map(([k, l]) => `<option value="${k}" ${this._rc.sort === k ? "selected" : ""}>${l}</option>`)
-              .join("")}</select></label>
-        </div>
-        <div class="chips">${filters}</div>
-        <div id="rc-list" class="rc-list">${this._collectionRows()}</div>
-      </div>`;
-  }
 
   // Photos of a cookbook page: made smaller in the browser, read by the AI, then edited.
   async _recipeScan(files) {
@@ -4981,62 +4909,6 @@ class Rema1000Panel extends HTMLElement {
     return this._defaultKind(iso);
   }
 
-  _generateControls(label = "Lav ny madplan") {
-    const generating = this._state?.status?.state === "generating";
-    const skip = this._planDates()
-      .map((iso) => {
-        const pick = this._picks[iso];
-        const k = this._kindOf(iso);
-        const options = Object.entries(DAY_KIND_LABELS)
-          .map(([key, l]) => `<option value="${key}" ${k.kind === key ? "selected" : ""}>${l}</option>`)
-          .join("");
-        const extra =
-          k.kind === "pick"
-            ? pick
-              ? `<span class="pick-chip"><button class="link" data-action="pick-open" data-arg="${iso}" title="Skift retten">${esc(pick.dish)}</button><button class="icon-btn" data-action="pick-remove" data-arg="${iso}" aria-label="Fjern ${esc(pick.dish)}">${CLOSE_ICON}</button></span>`
-              : `<button class="btn small primary pick-btn" data-action="pick-open" data-arg="${iso}">Find ret i opskrifter</button>`
-            : k.kind === "fixed"
-              ? `<input type="text" class="grow" data-bind="daykindtext" data-field="${iso}" value="${esc(k.text || "")}" placeholder="Fx Pizza">`
-              : "";
-        return `<div class="pickday ${pick && k.kind === "pick" ? "picked" : ""} ${k.kind === "skip" ? "skipped" : ""}"><b>${esc(dateLabel(iso))}</b>
-          <select data-bind="daykind" data-field="${iso}" aria-label="Hvad er ${esc(dateLabel(iso).toLowerCase())}">${options}</select>${extra}</div>`;
-      })
-      .join("");
-    const note = this._state?.note;
-    const cat = this._state?.catalogs || {};
-    const last = this._lastAvisDay();
-    return `<div class="row wrap">
-      <label class="field inline">Første dag
-        <input type="date" data-bind="start" value="${esc(this._startDate || "")}" ${last ? `max="${esc(last)}"` : ""}>
-      </label>
-    </div>
-    ${cat.current && !cat.upcoming && last
-      ? `<p class="muted small">Næste uges avis er ikke ude endnu. Hele den valgte periode planlægges med kendte priser og tilbud på indkøbsdagen.</p>`
-      : ""}
-    <div class="wishes">
-      <button class="btn" data-action="note-open">${note ? "Ret ønsker til madplanen" : "Ønsker til madplanen"}</button>
-      ${note ? `<p class="muted small note-preview">Bruges i næste madplan: ${esc(note)}</p>` : ""}
-    </div>
-    ${skip ? (() => {
-      const dates = this._planDates();
-      const tailored = dates.filter((iso) => {
-        const k = this._kindOf(iso);
-        const d = this._defaultKind(iso);
-        return k.kind !== d.kind || (k.kind === "fixed" && k.text !== d.text) || (k.kind === "pick" && this._picks[iso]);
-      }).length;
-      const open = tailored || this._folds?.has("days");
-      return `<details class="fold" data-fold="days" ${open ? "open" : ""}><summary>Tilpas dagene${tailored ? ` <span class="badge">${tailored} ${tailored === 1 ? "dag" : "dage"}</span>` : ""}</summary>
-        <p class="muted small">Dagene er som under Faste dage i indstillingerne – ændr dem for netop denne uge. En rugbrødsdag laves der ikke mad, og der købes ikke noget til.</p><div class="skipdays">${skip}</div></details>`;
-    })() : ""}
-    ${(this._state?.freezer_inventory || []).length ? `<label class="check"><input type="checkbox" data-bind="use-freezer" ${this._useFreezer !== false ? "checked" : ""}> Brug råvarer fra spisekammeret i denne madplan</label><p class="muted small">Prioritér spisekammerets indhold. Kun manglende mængder købes; du bekræfter selv forbruget bagefter.</p>` : ""}
-    <div class="row wrap skipgo">
-      <button class="btn primary" data-action="generate" ${generating || this._busy ? "disabled" : ""}>
-        ${generating ? "Laves …" : aiLabel(label)}
-      </button>
-      <button class="btn surprise" data-action="surprise" ${generating || this._busy ? "disabled" : ""}
-        title="Retter I aldrig har fået – fra andre køkkener og med overraskende smage">${SURPRISE_ICON}Overrask os</button>
-    </div>`;
-  }
 
   _inventoryCard(open = false) {
     const items = this._state?.freezer_inventory || [];
@@ -5079,14 +4951,6 @@ class Rema1000Panel extends HTMLElement {
       ${!shopping && !consumed ? '<p class="muted small">Lageret ændres først, når du bekræfter forbruget.</p>' : ""}</div>`;
   }
 
-  // Månedens frysermad, folded away under the weekly plan.
-  _freezerCard() {
-    const count = (this._state?.freezer_plans || []).length;
-    return `<details class="card fold freezer-card" data-fold="freezer" ${this._folds?.has("freezer") ? "open" : ""}>
-      <summary><span class="fold-title">Månedens frysermad</span>${count ? ` <span class="badge">${count} ${count === 1 ? "plan" : "planer"}</span>` : ""}</summary>
-      ${this._freezerControls(false)}
-    </details>`;
-  }
 
   _freezerControls(heading = true) {
     const busy = this._busy || this._state?.status?.state === "generating";
@@ -5137,137 +5001,6 @@ class Rema1000Panel extends HTMLElement {
     </details>`;
   }
 
-  _planView() {
-    const plan = this._plan;
-    if (plan?.kind === "freezer") return this._freezerView(plan);
-    const cat = this._state.catalogs;
-    const catLine = [
-      cat.current ? `Aktuel avis: ${esc(cat.current.label || "")} (til ${shortDate(localDay(cat.current.valid_to))})` : "",
-      cat.upcoming
-        ? `Næste avis: ${esc(cat.upcoming.label || "")} fra ${shortDate(localDay(cat.upcoming.valid_from))}`
-        : "Næste uges avis er ikke udkommet endnu",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    if (!plan) {
-      return `<div class="card hero">
-        <img src="${this._img("icon.png")}" class="hero-icon" alt="">
-        <h1>Ingen madplan endnu</h1>
-        <p>Madplanen laves med AI ud fra ugens tilbud og jeres indstillinger. Tjek indstillingerne først, og tryk så på knappen.</p>
-        ${this._generateControls("Lav madplan")}
-        <p class="muted">${catLine}</p>
-      </div>${this._freezerCard()}`;
-    }
-    const over = plan.budget && plan.total > plan.budget;
-    const today = localToday();
-    const dayRow = (owner, day) => {
-      const type = TYPE_LABELS[day.type] ?? day.type;
-      const past = day.date < today;
-      return `<div class="day-row ${past ? "past" : ""}"><button class="day art ${day.date === today ? "today" : ""}" data-action="day-menu" data-arg="${esc(owner.id)}|${day.date}">
-          ${V3.dishArt(day.dish || "", "d-art")}<span class="date">${day.date === today ? `I aften · ${esc(dateLabel(day.date))}` : esc(dateLabel(day.date))}</span>
-          <span class="dish ${day.dish ? "" : "muted"}">${esc(day.dish || "Ingen ret – tryk for at vælge en")}</span>
-          <span class="meta">${day.total_minutes ? `${day.total_minutes} min` : ""}${type ? ` <span class="badge">${esc(type)}</span>` : ""}${day.mealie ? ' <span class="badge mealie">Mealie</span>' : ""}${day.new_dish ? ' <span class="badge doubt">Ny ret – godkend</span>' : ""}${day.ai_recipe ? ' <span class="badge">AI-opskrift</span>' : ""}${owner.surprise ? ' <span class="badge surprise">Overraskelse</span>' : ""}</span>
-        </button><span class="day-tools">${this._rateButtons(owner, day)}${this._moveButtons(owner, day, past)}</span></div>`;
-    };
-    // A skipped day stays in the list, grey: tap it to take it back or make it something else.
-    const skippedRow = (planId, date) => `<div class="day-row skipped-day ${date < today ? "past" : ""}"><button class="day art" data-action="day-menu-skipped" data-arg="${esc(planId)}|${date}">
-          ${V3.dishArt("", "d-art")}<span class="date">${esc(dateLabel(date))}</span>
-          <span class="dish muted">Springes over – tryk for at ændre</span>
-          <span class="meta"><span class="badge">Springes over</span></span>
-        </button><span class="day-tools"></span></div>`;
-    // The newest plan decides each date; this week and the coming days show as one plan.
-    const timeline = this._timeline();
-    let title = plan.title;
-    let period = `${dateLabel(plan.start_date)} – ${dateLabel(plan.end_date)}`;
-    let skipped = (plan.skipped || []).map((date) => ({ planId: plan.id, date }));
-    let avis = plan.catalog ? ` · ${plan.catalog.label || ""}` : "";
-    let shopFrom = "";
-    let days;
-    if (timeline) {
-      const weeks = [...new Set(timeline.map((e) => e.week))];
-      title = weeks.length > 1 ? `Madplan uge ${weeks[0]}–${weeks[weeks.length - 1]}` : `Madplan uge ${weeks[0]}`;
-      const shown = timeline.filter((e) => e.day || e.skipped);
-      period = shown.length ? `${dateLabel(shown[0].date)} – ${dateLabel(shown[shown.length - 1].date)}` : period;
-      skipped = timeline.filter((e) => e.skipped && e.date >= today).map((e) => ({ planId: e.plan.id, date: e.date }));
-      avis = "";
-      // Days from older plans: the price and the list are the newest plan's.
-      if (timeline.some((e) => e.plan.id !== plan.id)) shopFrom = `indkøb fra ${dateLabel(plan.start_date)}`;
-      let week = null;
-      days = shown
-        .map((e) => {
-          const head = weeks.length > 1 && e.week !== week ? `<h3 class="week-head">Uge ${esc(e.week)}</h3>` : "";
-          week = e.week;
-          return head + (e.day ? dayRow(e.plan, e.day) : skippedRow(e.plan.id, e.date));
-        })
-        .join("");
-    } else {
-      days = [
-        ...plan.days.map((day) => ({ date: day.date, html: dayRow(plan, day) })),
-        ...(plan.skipped || []).map((date) => ({ date, html: skippedRow(plan.id, date) })),
-      ]
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .map((d) => d.html)
-        .join("");
-    }
-    const checklist = (plan.checklist || [])
-      .map((c) => `<li class="${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✗"} ${esc(c.requirement)}</li>`)
-      .join("");
-    return `
-      ${this._olderBanner()}
-      ${this._updateBanner(plan)}
-      <div class="card">
-        <div class="row between wrap">
-          <div>
-            <h1 class="plan-title">${esc(title)} <button class="help-q" data-action="plan-help" aria-expanded="${this._planHelp ? "true" : "false"}" aria-label="Hjælp" title="Hjælp">?</button></h1>
-            <p class="muted">${esc(period)}${esc(avis)}</p>
-          </div>
-          <div class="price ${over ? "over" : ""}">
-            <span class="big">${kr(plan.total)}</span>
-            <span class="muted">${[shopFrom, plan.budget ? `budget ${kr(plan.budget)}` : ""].filter(Boolean).map(esc).join(" · ")}</span>
-          </div>
-        </div>
-        ${plan.summary ? `<p>${esc(plan.summary)}</p>` : ""}
-        ${over ? `<div class="banner warn">Planen er over budget. Prøv at lave en ny, eller ret budgettet i indstillingerne.</div>` : ""}
-        ${(() => {
-          const broken = (plan.checklist || []).filter((c) => !c.ok);
-          return broken.length
-            ? `<div class="banner warn">Planen holder ikke alt, I har bedt om:<ul class="checklist">${broken.map((c) => `<li class="bad">✗ ${esc(c.requirement)}</li>`).join("")}</ul>Tryk på retten for at skifte den ud, eller lav en ny madplan.</div>`
-            : "";
-        })()}
-        ${(() => {
-          const waiting = (plan.days || []).filter((d) => d.new_dish);
-          return waiting.length
-            ? `<div class="banner warn">${waiting.length === 1 ? "1 ny ret venter" : `${waiting.length} nye retter venter`} på godkendelse: ${waiting.map((d) => esc(d.dish)).join(", ")}. Listen sendes først, når de er godkendt eller skiftet ud – tryk på retten.</div>`
-            : "";
-        })()}
-        ${planNotes(plan)}
-        ${this._planHelp ? '<p class="muted small help-text">Tryk på en ret for at se opskriften eller skifte den ud. 👍, 👎 og ♥ gemmer retten i opskriftsamlingen – tryk igen for at fortryde.</p>' : ""}
-        ${this._inventoryUsage(plan)}
-        <div class="days">${days}</div>
-        ${this._lunchHtml(plan)}
-        ${checklist || plan.deviations ? `<details class="plan-checks"><summary>Krav-tjekliste</summary><ul class="checklist">${checklist}</ul>${plan.deviations ? `<p class="muted">${esc(plan.deviations)}</p>` : ""}</details>` : ""}
-        <div class="plan-actions">
-          ${(() => {
-            const left = plan.shopping.filter((line) => !line.buy_from && !line.buy_at && !line.sent && !line.bought && !line.cleared && !line.listed && !line.skipped).length;
-            return `<button class="btn primary send-main" data-action="sl-ship" ${this._busy || !left ? "disabled" : ""}>
-              ${left ? `Send ${slVarer(left)} til butik` : "Sendt ✓"}</button>`;
-          })()}
-          ${plan.shopping.some((line) => line.buy_from)
-            ? `<p class="muted small later">+ ${plan.shopping.filter((line) => line.buy_from).length} varer købes senere – se Indkøb</p>`
-            : ""}
-          <div class="plan-more">
-            <button class="btn" data-action="tab" data-arg="shopping">Se indkøbsliste</button>
-            <button class="btn" data-action="open-day" data-arg="">Start madlavning</button>
-            ${this._state.mealie?.available ? `<button class="btn" data-action="mealie-sync" ${this._busy ? "disabled" : ""}>Sæt ugen i Mealie-kalenderen</button>` : ""}
-          </div>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Ny madplan</h2>
-        ${this._generateControls()}
-        <p class="muted">${catLine}</p>
-      </div>${this._freezerCard()}`;
-  }
 
   // Which plan and date the chosen recipe day belongs to; a new plan or a new
   // day starts again on today's dish.
@@ -5716,14 +5449,6 @@ class Rema1000Panel extends HTMLElement {
       ${may.length ? `<p class="food-note">Læs på pakken: kan indeholde ${esc(slAnd(may))}.</p>` : ""}`;
   }
 
-  // What the plan was looked through for, and that it can't see everything.
-  _foodChecked(plan) {
-    const safety = this._state?.safety, checks = safety?.checks || [];
-    if (!checks.length || !plan?.days?.length) return "";
-    const bad = plan.days.filter((d) => d.unsafe?.length && d.date >= localToday());
-    return `${bad.length ? `<div class="banner error">${bad.length === 1 ? "1 ret passer" : `${bad.length} retter passer`} ikke til jer: ${bad.map((d) => `${esc(d.dish)} (${esc(slAnd(d.unsafe.map((u) => u.what)))})`).join(", ")}. Tryk på retten for at skifte den.</div>` : ""}
-      <p class="sub food-checked">Tjekket for ${esc(slAnd(checks))}. ${foodReads(safety)}</p>`;
-  }
 
   // Yes to something the family can't have is asked for once more, and it is for the
   // product on the screen: the server says no when it has become another one.
@@ -5797,30 +5522,6 @@ class Rema1000Panel extends HTMLElement {
     this._sayKept(plan, lineId);
   }
 
-  _productCard(p) {
-    const sale = onOffer(p);
-    const until = validTo(p.price_valid_to);
-    return `<div class="prod">
-      ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : '<span class="noimg">?</span>'}
-      <div class="prod-body">
-        <b>${esc(p.name)}</b>
-        <span class="muted small">${esc(p.underline || "")}</span>
-        <span class="prod-price">
-          <b class="${sale ? "sale" : ""}">${kr(p.price)}</b>
-          ${sale && p.normal_price && p.normal_price > p.price ? `<s class="muted">${kr(p.normal_price)}</s>` : ""}
-        </span>
-        <span>${p.is_advertised ? '<span class="badge offer">Avisvare</span>' : sale ? '<span class="badge offer">Tilbud</span>' : ""}
-          ${p.is_organic ? '<span class="badge eco">Øko</span>' : ""}
-          ${p.offer_from
-            ? `<span class="badge from">fra ${esc(dayShort(p.offer_from))}</span>`
-            : sale && until ? `<span class="muted small">til ${esc(until)}</span>` : ""}</span>
-        ${p.avis ? `<span class="muted small avis">Avis: ${esc(p.avis)}${p.avis_quantity ? ` · ${esc(p.avis_quantity)}` : ""}</span>` : ""}
-        ${this._favCheaper(p)}
-      </div>
-      ${this._bell(p)}
-      <button class="btn small primary" data-action="fav-add" data-arg="${esc(p.id)}" ${this._busy ? "disabled" : ""}>+ Tilføj</button>
-    </div>`;
-  }
 
   // A favourite or search result by its product id (for the bell and "Fjern").
   _productById(id) {
@@ -6009,33 +5710,6 @@ class Rema1000Panel extends HTMLElement {
     return late ? dayName(late) : "senere på ugen";
   }
 
-  // The week's budget: what is left, the pace, and booking a purchase (also on the plan tab).
-  _budgetCard(compact = false) {
-    const b = this._state?.budget;
-    if (!b) return "";
-    const w = b.week;
-    const used = w.available > 0 ? Math.min(100, Math.max(0, (w.spent / w.available) * 100)) : 100;
-    const pace = w.available > 0 ? Math.min(100, Math.max(0, (w.pace / w.available) * 100)) : 0;
-    const over = w.remaining < 0;
-    const ahead = !over && w.spent > w.pace * 1.1;
-    const next = (b.purchases || []).length ? "" : '<p class="muted small">Kontér det, I handler for, så holder Middagsro øje med ugen og måneden.</p>';
-    const plannedNote = w.planned > 0
-      ? `<div class="banner ${w.after_planned < 0 ? "warn" : "info"} small">Resten af ugens lister er anslået til ${kr0(w.planned)}. ${w.after_planned < 0 ? `Det er ${kr0(-w.after_planned)} mere, end der er tilbage.` : `Så er der ${kr0(w.after_planned)} til resten.`}</div>`
-      : "";
-    return `<div class="card budget-card">
-      <div class="muted small">Ugens madbudget · uge ${w.week} · ${esc(shortDate(w.start))}–${esc(shortDate(w.end))}</div>
-      <div class="budget-left"><span class="big ${over ? "over" : ""}">${kr0(Math.abs(w.remaining))}</span>
-        <span class="muted">${over ? "over budgettet" : `tilbage · ${kr0(Math.max(0, w.per_day))} om dagen`}</span></div>
-      <div class="budget-bar ${over ? "over" : ahead ? "ahead" : ""}" role="img" aria-label="Brugt ${kr0(w.spent)} af ${kr0(w.available)}">
-        <span style="width:${used.toFixed(1)}%"></span><i style="left:${pace.toFixed(1)}%" title="Jævnt forbrug til og med i dag"></i></div>
-      <div class="row between muted small"><span>Brugt ${kr0(w.spent)} af ${kr0(w.available)}</span><span>${over ? "" : ahead ? "Foran tempoet" : "I tempo"}</span></div>
-      ${Math.abs(w.carry) >= 1 ? `<div class="muted small">${w.carry > 0 ? `Heraf ${kr0(w.carry)} sparet i tidligere uger` : `${kr0(-w.carry)} trukket fra – brugt for meget tidligere`} i ${MONTHS_SHORT[Number(w.start.slice(5, 7)) - 1]}.</div>` : ""}
-      ${plannedNote}
-      <div id="budget-book">${this._bookForm()}</div>
-      ${next}
-      ${compact ? `<div class="row"><button class="link" data-action="tab" data-arg="budget">Se økonomien</button>${(b.purchases || []).length ? '<button class="link" data-action="budget-purchases">Ret eller slet et køb</button>' : ""}</div>` : ""}
-    </div>`;
-  }
 
   _bookForm() {
     const chains = [this._storeId(), ...(this._state.settings.chains || []).filter((id) => id !== this._storeId()), "other"];
@@ -6153,61 +5827,7 @@ class Rema1000Panel extends HTMLElement {
       }`;
   }
 
-  _spendLabel(span, key) {
-    if (span === "week") return `u.${Number(key.slice(6))}`;
-    if (span === "year") return key;
-    return `${MONTHS_SHORT[Number(key.slice(5, 7)) - 1]} ${key.slice(2, 4)}`;
-  }
 
-  _spendOverview() {
-    const ov = this._state.receipts && this._state.receipts.overview;
-    if (!ov || !this._isRema()) return "";
-    const span = ["week", "month", "year"].includes(this._spendSpan) ? this._spendSpan : "month";
-    const g = ov[span];
-    const seg = `<div class="seg subnav">${[["week", "Uge"], ["month", "Måned"], ["year", "År"]]
-      .map(([k, l]) => `<button class="${span === k ? "active" : ""}" data-action="spend-span" data-arg="${k}">${l}</button>`)
-      .join("")}</div>`;
-    if (!g || !g.buckets.length) {
-      return `<div class="card spend-card"><h2 class="flush">REMA-forbrug</h2>
-        ${seg}
-        <p class="muted">Når der er kvitteringer, vises dit REMA 1000-forbrug her pr. uge, måned og år – med højeste, laveste, gennemsnit og hvor meget du har sparet på tilbud.</p></div>`;
-    }
-    const buckets = g.buckets;
-    const n = buckets.length;
-    const max = Math.max(...buckets.map((x) => x.spent), 1);
-    const W = 324, H = 148, L = 6, Rt = 318, T = 10, B = 120;
-    const step = (Rt - L) / n;
-    const bw = Math.max(5, step * 0.62);
-    const everyLabel = n <= 13 ? 1 : Math.ceil(n / 8);
-    const per = span === "week" ? "uge" : span === "month" ? "måned" : "år";
-    const bars = buckets
-      .map((bk, i) => {
-        const h = ((B - T) * bk.spent) / max;
-        const x = L + step * i + (step - bw) / 2;
-        const y = B - h;
-        const lab = this._spendLabel(span, bk.key);
-        const text = i % everyLabel === 0 || i === n - 1
-          ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 5}" class="axis" text-anchor="middle">${esc(lab)}</text>`
-          : "";
-        return `<g class="spend-bar" style="--d:${(i * 0.03).toFixed(2)}s">
-          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, h).toFixed(1)}" rx="3"><title>${esc(lab)}: ${kr0(bk.spent)}${bk.saved ? ` · sparet ${kr0(bk.saved)}` : ""} · ${bk.count} ${bk.count === 1 ? "køb" : "køb"}</title></rect>
-          ${text}</g>`;
-      })
-      .join("");
-    const stat = (label, value, sub) => `<div class="stat"><span class="muted small">${label}</span><b>${value}</b><span class="muted small">${sub}</span></div>`;
-    return `<div class="card spend-card">
-      <h2 class="flush">REMA-forbrug</h2>
-      ${seg}
-      <div class="stats spend-stats">
-        ${stat("Højeste", g.high ? kr0(g.high.spent) : "–", g.high ? esc(this._spendLabel(span, g.high.key)) : "")}
-        ${stat("Laveste", g.low ? kr0(g.low.spent) : "–", g.low ? esc(this._spendLabel(span, g.low.key)) : "")}
-        ${stat("Gennemsnit", kr0(g.avg), `pr. ${per}`)}
-        ${`<div class="stat save-stat"><span class="muted small">Sparet på tilbud</span><b>${kr0(g.saved_total)}</b><span class="muted small">i alt</span></div>`}
-      </div>
-      <svg class="spend-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="REMA-forbrug pr. ${per}">${bars}</svg>
-      <p class="muted small">Kun REMA 1000-kvitteringer. Viser de seneste ${n} ${per === "år" ? "år" : per + "er"}.</p>
-    </div>`;
-  }
 
   _budgetMonth(b) {
     const m = b.month;
@@ -10236,7 +9856,6 @@ const SL_METHODS = {
     return this._sl;
   },
 
-  _slWide() { return matchMedia("(min-width: 901px)").matches; },
 
   _slLogo(shop) {
     return shop ? this._chainLogo(shop, "tiny") : '<span class="chain-logo tiny" style="--c:#7a869c"><span>?</span></span>';
@@ -10375,7 +9994,6 @@ const SL_METHODS = {
 
   _slCan(shop) { return this._slDests(shop).length > 0; },
 
-  _slUnsent(items) { return this._slOpen(items).filter((i) => !i.at && this._slCan(i.shop)); },
 
   /* ---------------------------------------------------------------- the page */
   _shoppingView() {
