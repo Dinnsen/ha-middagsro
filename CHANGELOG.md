@@ -39,7 +39,10 @@ All notable changes to Middagsro. Versions follow `custom_components/middagsro/m
 - **REMA's egen ingrediensliste bliver læst** for varer fra REMA, når nogen i familien ikke tåler noget. Varen viser listen under **Ingredienser** med allergenerne fremhævet som hos REMA og jeres egne i rødt.
 - **Har eller måske:** en vare, der har det i, sendes ikke uden jeres ja, og et ja gælder den vare, I så. En vare, der måske har det, bliver købt med "Læs på pakken".
 - **Mange flere varer bliver kendt på navnet:** bouillon (selleri), pesto (mælk og nødder), remoulade (æg og sennep), pizza, nuggets, frisk pasta med æg, ost efter fedtprocent ("45+"), stavefejl som "spagetti" og "parmasan", ord skrevet i to dele ("karry sauce"), E-numre som "E 220" og ingredienslister på engelsk.
-- Det, I selv har valgt, får en note ("Har nødder i") og sendes som før.
+- **Det, I selv vælger, får en advarsel med det samme**, der hvor I valgte det (rød besked, svar fra servicen og en besked til telefonen). Faste varer og varer, I valgte, før en allergi kom til, venter på jeres ja – også efter Fortryd, et butiksskift og opdateringen fra 3.1.
+- **Retten bliver tjekket på det hele:** ingredienser, noter, navn, fremgangsmåde og tip, også frostretter og rester. "Steg i smør", aioli og pesto i trinene tæller, og en fri vare (fx kokosfløde) gør kun sin egen ingrediens fri.
+- **Et ja gælder den vare og den ret, I så**, i den butik I så den i. Et ja fra en skærm, der ikke er opdateret, bliver afvist med "Dagen har fået en anden ret, end I så".
+- **"(glutenfri)" og andre fri-for-ord følger med** på alle veje, en vare sendes ad som tekst (REMA-appen, Lister, eTilbudsavis og andre butikker). Familiens allergier gælder i alle butikker, også en butik, I har forladt.
 - **Retter, der ikke passer, bliver ikke valgt.** En opskrift fra en madside med det i ingredienserne eller trinene bliver sprunget over, og en ret, der ikke kan købes sikkert, bliver skiftet ud. Kommer allergien til bagefter, får retten "Skift ret" og "Vi laver den alligevel".
 - Andre allergier forstås i hele sætninger ("allergisk over for kylling"), og under feltet står, hvad Middagsro leder efter.
 - **Planen siger, hvad den er tjekket for**, og hver vare, om REMA's ingrediensliste er læst.
@@ -50,6 +53,9 @@ All notable changes to Middagsro. Versions follow `custom_components/middagsro/m
 - **To telefoner:** den anden telefon viser ændringen med det samme, og trykker I på noget, der lige er ændret, står der "ændret på en anden skærm". Ændringer venter på hinanden, så ingen går tabt.
 - **Intet købes to gange.** Hver vare bliver noteret, før butikken får den, så et tabt svar, en genstart eller et strømsvigt midt i en sending ikke giver dobbelt.
 - **Når butikken ikke svarer:** "3 varer blev ikke fundet, fordi REMA ikke svarede" med *Prøv igen*. Det, butikken ikke tog af listen, bliver prøvet igen hvert 20. minut, og efter en dag får I besked. En natlig sending, der fejler, bliver prøvet igen hver time.
+- **En sendt vare beholder det navn, den blev sendt med**, så den altid kan tages af listen igen, også når en allergi kommer til bagefter.
+- **eTilbudsavis:** en vare er enten på eTilbudsavis eller på butikkens liste, aldrig begge. En sending, der fejler, eller et log ud gør varerne klar til butikken igen.
+- **Ændres husstanden, følger planerne med med det samme**, gemt i samme omgang, så et strømsvigt ikke kan skille dem ad.
 - **Fortryd i stedet for "Er du sikker?"** efter slet, spring over, rester, skift og flyt. Fortryd tager kun den ene ændring tilbage; det, der er sendt eller købt imens, bliver stående. *Genskab seneste kurv* er væk.
 - **Én sending:** *Send til butik* lægger varerne på Lister og spørger i samme ark **Send dem til REMA-appen nu** eller *Ikke nu*. Valget bliver husket.
 - **"Sendt ✓" betyder, at det er i appen.** Venter noget stadig, står der "3 varer mangler i REMA-appen" med en knap.
