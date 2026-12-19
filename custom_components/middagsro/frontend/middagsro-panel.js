@@ -467,6 +467,20 @@ const feastKind = (iso, fixed) => {
 // "+45 kr." of a change of price, said only when it is worth saying.
 const priceStep = (extra) => (extra == null || Math.abs(extra) < 1 ? "" : `${extra > 0 ? "+" : "−"}${Math.round(Math.abs(extra))} kr.`);
 
+// A day said as one says it: "i dag", "i morgen", "tirsdag", or with its date when far off.
+const DAY_NAMES = ["søndag", "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag"];
+const dayWord = (iso, today) => {
+  const at = (x) => Date.UTC(Number(x.slice(0, 4)), Number(x.slice(5, 7)) - 1, Number(x.slice(8, 10)));
+  const gap = Math.round((at(iso) - at(today)) / 864e5);
+  const named = { "-1": "i går", 0: "i dag", 1: "i morgen" }[gap];
+  if (named) return named;
+  const name = DAY_NAMES[new Date(at(iso)).getUTCDay()];
+  return gap > 1 && gap < 7 ? name : `${name} ${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}`;
+};
+const andList = (list) => list.join(", ").replace(/, ([^,]*)$/, " og $1");
+// The dinner cooked for more evenings: how many, and which.
+const restNote = (date, rests, today) => `Mængderne er til ${rests.length + 1} aftener: ${andList([date, ...rests].map((d) => dayWord(d, today)))}.`;
+
 /* pure: end */
 
 class Rema1000Panel extends HTMLElement {
@@ -550,6 +564,22 @@ class Rema1000Panel extends HTMLElement {
     };
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
     this.shadowRoot.addEventListener("keydown", (ev) => {
+      // Tab stays inside an open sheet.
+      const dialog = ev.key === "Tab" && this.shadowRoot.querySelector('#modal [role="dialog"]');
+      if (dialog) {
+        const all = [...dialog.querySelectorAll("button, input, select, textarea, a[href], summary, [tabindex]:not([tabindex='-1'])")].filter((e) => !e.disabled && e.getClientRects().length);
+        const at = all.indexOf(this.shadowRoot.activeElement);
+        if (all.length && (ev.shiftKey ? at <= 0 : at === all.length - 1 || at < 0)) {
+          ev.preventDefault();
+          all[ev.shiftKey ? all.length - 1 : 0].focus();
+        }
+      }
+      if (ev.key === "Escape" && this._moreOpen) {
+        this._moreOpen = false;
+        this._render();
+        this.shadowRoot.querySelector(".tab.more")?.focus();
+        return;
+      }
       if (ev.key === "Escape" && (this._noteOpen || this._modal)) {
         this._noteOpen = false;
         if (this._modal?.kind === "notice") this._ws("middagsro/notice_seen", { notice: this._modal.notice }).catch(() => {});
@@ -777,7 +807,7 @@ class Rema1000Panel extends HTMLElement {
         setTimeout(() => this._renderModal(), 0);
       }
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = dansk(err);
     }
     clearTimeout(this._poll);
     if (this._state?.status?.state === "generating") {
@@ -891,7 +921,7 @@ class Rema1000Panel extends HTMLElement {
       search.results = this._hasPrices() ? await this._ws("middagsro/search", { query }) : [];
     } catch (err) {
       search.results = [];
-      this._say(`Søgningen fejlede: ${err?.message || err}`);
+      this._say(`Søgningen fejlede: ${dansk(err)}`);
     }
     search.offers = await avis;
     if (this._hasPrices() && !search.results.length && !search.offers.length) this._say(`Ingen varer fundet for "${query}".`);
@@ -908,15 +938,18 @@ class Rema1000Panel extends HTMLElement {
   }
 
   // A toast is its own little render: it never redraws the page under the user's fingers.
-  _say(message) {
+  // before: the way back from before the change (_undoNow), to offer "Fortryd" for it.
+  _say(message, before = null) {
     this._toast = message;
     this._toastAction = null;
+    if (before !== null) this._offerUndo(before);
     this._renderToast();
     clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => {
       this._toast = null;
+      this._toastAction = null;
       this._renderToast();
-    }, 3500);
+    }, this._toastAction ? 8000 : 3500);
   }
 
   // Changing a purchase booked wrong: amount, day, shop and note, or deleting it.
@@ -946,7 +979,7 @@ class Rema1000Panel extends HTMLElement {
   _renderToast() {
     const node = this.shadowRoot.querySelector("#toast");
     const a = this._toast ? this._toastAction : null;
-    if (node) node.innerHTML = this._toast ? `<div class="toast">${esc(this._toast)}${a ? ` <button class="toast-btn" data-action="${esc(a.action)}" data-arg="${esc(a.arg)}">${esc(a.label)}</button>` : ""}</div>` : "";
+    if (node) node.innerHTML = this._toast ? `<div class="toast"><span>${esc(this._toast)}</span>${a ? `<button class="toast-btn" data-action="${esc(a.action)}" data-arg="${esc(a.arg)}">${esc(a.label)}</button>` : ""}</div>` : "";
   }
 
   _renderBusy() {
@@ -962,26 +995,41 @@ class Rema1000Panel extends HTMLElement {
     return this._queue;
   }
 
+  // The newest change of a plan that can be taken back (undo.py), as "plan|token".
+  _undoNow() {
+    const u = this._state?.undo;
+    return u ? `${u.plan_id}|${u.token}` : "";
+  }
+
+  // After a change: "Fortryd" in the toast when the change made a new way back.
+  _offerUndo(before) {
+    const now = this._undoNow();
+    if (now && now !== before && !this._toastAction) this._toastAction = { label: "Fortryd", action: "plan-undo", arg: now };
+    return !!this._toastAction;
+  }
+
   async _runNow(fn, okMessage) {
     this._toastAction = null;
     this._busy = true;
     this._renderBusy();
+    const before = this._undoNow();
     let ok = false;
     try {
       await fn();
       ok = true;
       if (okMessage && typeof okMessage !== "function") this._toast = okMessage;
     } catch (err) {
-      this._toast = `Fejl: ${err?.message || err}`;
+      this._toast = dansk(err);
     } finally {
       this._busy = false;
       await this._load();
       // A message that depends on the state after the change.
-      if (ok && typeof okMessage === "function") {
-        this._toast = okMessage();
-        this._renderToast();
-      }
+      if (ok && typeof okMessage === "function") this._toast = okMessage();
       if (!ok) this._toastAction = null;
+      else this._offerUndo(before);
+      this._renderToast();
+      // A sheet that shows the plan follows it (an answer given in it, a send).
+      if (["sl-ship", "sl-send", "day"].includes(this._modal?.kind) && !this._modal.busy) this._renderModal();
       clearTimeout(this._toastTimer);
       this._toastTimer = setTimeout(() => {
         this._toast = null;
@@ -1225,7 +1273,8 @@ class Rema1000Panel extends HTMLElement {
         else this._loadFavs();
       },
       "note-open": () => {
-        this._noteDraft = this._state?.note || "";
+        // What was written and not saved (closed beside the sheet, or no connection) is kept.
+        this._noteDraft = this._noteKept ?? (this._state?.note || "");
         this._noteOpen = true;
         this._renderModal();
         this.shadowRoot.querySelector("#note-text")?.focus();
@@ -1236,6 +1285,7 @@ class Rema1000Panel extends HTMLElement {
       },
       "note-clear": () => {
         this._noteDraft = "";
+        this._noteKept = "";
         this._saveNote();
       },
       "note-save": () => this._saveNote(),
@@ -1493,6 +1543,7 @@ class Rema1000Panel extends HTMLElement {
         this._recipesSub = "week";
         this._render();
         this._syncPath();
+        this._toTop();
       },
       day: () => {
         this._day = Number(arg);
@@ -1554,7 +1605,7 @@ class Rema1000Panel extends HTMLElement {
             this._modal = { kind: "recipe", recipe: { ...recipe, id: recipe.id || null }, imported: !recipe.id };
             this._renderModal();
           })
-          .catch((err) => this._say(`Fejl: ${err?.message || err}`))
+          .catch((err) => this._say(dansk(err)))
           .finally(() => {
             this._sites.opening = null;
             this._render();
@@ -2010,23 +2061,49 @@ class Rema1000Panel extends HTMLElement {
         const written = day.type === "egen";
         const leftovers = !!day.uses_leftovers_from || day.type === "rester";
         const food = leftovers ? this._foodDay(plan, day) : null;
-        const section = leftovers ? "rest" : written ? "text" : "dish";
+        const section = written ? "text" : "recipe";
         this._modal = {
-          kind: "day", planId, date, dish: day.dish, written, newDish: !!day.new_dish, text: written ? day.dish : "",
+          kind: "day", planId, date, dish: day.type === "tom" ? "" : day.dish, written, newDish: !!day.new_dish, text: written ? day.dish : "",
           leftovers, food: food?.date || null, source: food?.date || null, section, mode: "day", vegetarian: day.type === "vegetar",
         };
         this._renderModal();
+        // An empty day is there to be filled: three dishes straight away.
+        if (!this._modal.dish) this._swapOptions();
       },
       "day-menu-skipped": () => {
         const [planId, date] = String(arg).split("|");
-        this._modal = { kind: "day", planId, date, dish: "", skipped: true, section: "skip", mode: "day", text: "", vegetarian: false };
+        const aside = this._planOf(planId)?.skipped_days?.[date]?.day;
+        this._modal = { kind: "day", planId, date, dish: "", skipped: true, aside: aside?.dish || "", section: aside?.dish ? "skip" : "add", mode: "day", text: "", vegetarian: false };
         this._renderModal();
+        if (!aside?.dish) this._dayBack(this._modal, "add");
+      },
+      "day-people": () => {
+        const m = this._modal;
+        if (m?.kind !== "day" || m.busy) return;
+        const people = Number(arg), before = this._undoNow();
+        m.busy = "people";
+        m.error = null;
+        this._renderModal();
+        this._ws("middagsro/day/people", { plan_id: m.planId, date: m.date, people })
+          .then(async (plan) => {
+            if (!this._viewingLatest && this._plan?.id === plan.id) this._plan = plan;
+            m.busy = null;
+            await this._load();
+            this._renderModal();
+            this._say(`${people} spiser ${dateLabel(m.date).toLowerCase()}. Mængderne og listen følger med.`, before);
+          })
+          .catch((err) => {
+            m.busy = null;
+            m.error = dansk(err);
+            this._renderModal();
+          });
       },
       // The day's menu: what the day is (a dinner, leftovers, no cooking, skipped).
       "day-section": () => {
         const m = this._modal;
         if (m?.kind !== "day" || m.busy) return;
         Object.assign(m, { section: arg, options: null, error: null, mode: "day" });
+        if (arg === "add" && !m.skipped) return this._swapOptions();
         if (arg === "rest" && !m.source) {
           const foods = this._foodDays(this._planOf(m.planId), m.date);
           m.source = foods.length ? foods[foods.length - 1].date : null;
@@ -2044,6 +2121,7 @@ class Rema1000Panel extends HTMLElement {
         const m = this._modal;
         if (m?.kind !== "day" || m.busy) return;
         m.vegetarian = !m.vegetarian;
+        if (m.options) return this._swapOptions();
         this._renderModal();
       },
       "day-chip": () => {
@@ -2075,7 +2153,7 @@ class Rema1000Panel extends HTMLElement {
           m.error = "Vælg den dag, resterne er fra.";
           return this._renderModal();
         }
-        if (m.dish && !m.leftovers && !m.written && !confirm(`Gør ${dateLabel(m.date).toLowerCase()} til rester af ${food.dish}? ${m.dish} og dens egne varer fjernes.`)) return;
+        const before = this._undoNow();
         m.busy = "rest";
         this._renderModal();
         this._ws("middagsro/day/leftovers", { plan_id: m.planId, date: m.date, source: m.source })
@@ -2084,11 +2162,11 @@ class Rema1000Panel extends HTMLElement {
             this._modal = null;
             this._renderModal();
             await this._load();
-            this._say(`${dateLabel(m.date)} er rester af ${food.dish} – den laves i dobbelt portion, og indkøbslisten er rettet.`);
+            this._say(`${dateLabel(m.date)}: rester af ${food.dish}.`, before);
           })
           .catch((err) => {
             m.busy = null;
-            m.error = err?.message || String(err);
+            m.error = dansk(err);
             this._renderModal();
           });
       },
@@ -2097,7 +2175,6 @@ class Rema1000Panel extends HTMLElement {
         if (!m || m.busy) return;
         const text = String(m.text || "").trim();
         if (!text) return this._say("Skriv fx Spiser ude eller Skolefest.");
-        if (m.dish && !m.written && !confirm(`Skriv "${text}" i stedet for ${m.dish}? Rettens egne varer fjernes fra indkøbslisten.`)) return;
         this._modal = null;
         this._renderModal();
         this._editPlan(() => this._ws("middagsro/day/text", { plan_id: m.planId, date: m.date, text }), "Dagen er skrevet ind.");
@@ -2130,6 +2207,7 @@ class Rema1000Panel extends HTMLElement {
       },
       "modal-close": () => {
         if (this._modal?.busy) return;
+        if (this._modal?.kind === "line" && this._modal.countDue) this._lineCountSave(this._modal, true);
         if (this._modal?.kind === "where") this._everywhere = { query: "", loading: false, data: null, error: null };
         this._modal = null;
         this._renderModal();
@@ -2143,14 +2221,14 @@ class Rema1000Panel extends HTMLElement {
         this._tab = "recipes";
         this._recipesSub = "week";
         this._render();
+        this._syncPath();
+        this._toTop();
       },
       "swap-options": () => this._swapOptions(),
       "day-clear": () => {
         const m = this._modal;
         if (!m || m.busy) return;
         const skip = arg === "skip";
-        const what = skip ? "Spring dagen over? Der laves ingen aftensmad den dag." : "Slet retten? Du kan vælge en ny bagefter.";
-        if (!confirm(`${what} Rettens egne varer fjernes fra indkøbslisten.`)) return;
         this._modal = null;
         this._renderModal();
         this._editPlan(
@@ -2159,6 +2237,13 @@ class Rema1000Panel extends HTMLElement {
         );
       },
       "line-menu": () => this._openLine(arg),
+      "plan-undo": () => {
+        const [planId, token] = String(arg).split("|");
+        this._toastAction = null;
+        this._run(() => this._ws("middagsro/plan/undo", { plan_id: planId, token }).then((plan) => {
+          if (!this._viewingLatest && this._plan?.id === plan.id) this._plan = plan;
+        }), "Ændringen er taget tilbage.");
+      },
       "kept-undo": () => {
         const [planId, lineId] = String(arg).split("|");
         this._run(() => this._ws("middagsro/recipes/unkeep", { plan_id: planId, line_id: lineId }), "Opskriften er som før. Varen på listen er ikke ændret.");
@@ -2216,8 +2301,11 @@ class Rema1000Panel extends HTMLElement {
         if (!m) return;
         m.packages = Math.max(1, Math.min(99, m.packages + Number(arg)));
         this._renderModal();
+        // Saved by itself, a moment after the last tap: Luk keeps it.
+        m.countDue = true;
+        this._soon("linecount", () => this._lineCountSave(m), 700);
       },
-      "line-save-count": () => this._lineAction({ packages: this._modal.packages }, "Antallet er rettet."),
+      "line-save-count": () => this._lineCountSave(this._modal),
       "line-delete": () => this._lineAction({ delete: true }, "Varen er slettet fra indkøbslisten."),
       "line-save-left": () => {
         const m = this._modal;
@@ -2437,6 +2525,7 @@ class Rema1000Panel extends HTMLElement {
     }
     if (ds.bind === "note") {
       this._noteDraft = el.value;
+      this._noteKept = el.value;
       return;
     }
     if (ds.bind === "sitequery") {
@@ -2666,7 +2755,7 @@ class Rema1000Panel extends HTMLElement {
       this._favCache[week] = await this._ws("middagsro/favorites", { force, week });
       this._loadFavCompare(week);
     } catch (err) {
-      this._favsError = err?.message || String(err);
+      this._favsError = dansk(err);
     }
     this._favsLoading = false;
     this._render();
@@ -2720,6 +2809,7 @@ class Rema1000Panel extends HTMLElement {
     this._run(
       async () => {
         await this._ws("middagsro/note", { text });
+        this._noteKept = null;
         if (generate) await this._generate();
       },
       generate ? GENERATING_MESSAGE : text ? "Ønskerne bruges i næste madplan." : "Ønskerne er fjernet."
@@ -2772,7 +2862,7 @@ class Rema1000Panel extends HTMLElement {
     try {
       this._search.results = await this._ws("middagsro/search", { query });
     } catch (err) {
-      this._say(`Søgningen fejlede: ${err?.message || err}`);
+      this._say(`Søgningen fejlede: ${dansk(err)}`);
     }
     this._search.loading = false;
     this._render();
@@ -2826,9 +2916,10 @@ class Rema1000Panel extends HTMLElement {
         food: leftovers ? day.uses_leftovers_from : null,
         source: (leftovers && day.uses_leftovers_from) || (foods.length ? foods[foods.length - 1].date : null),
       });
+      if (section === "add") return this._swapOptions();
     } catch (err) {
       m.busy = null;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
     }
     this._renderModal();
   }
@@ -2850,6 +2941,7 @@ class Rema1000Panel extends HTMLElement {
 
   async _pickForDay(m, pick) {
     const { planId, date } = m.target;
+    const before = this._undoNow();
     m.busy = true;
     m.error = null;
     this._renderModal();
@@ -2864,10 +2956,10 @@ class Rema1000Panel extends HTMLElement {
       this._modal = null;
       this._renderModal();
       await this._load();
-      this._say(`${pick.dish} er sat på ${dateLabel(date).toLowerCase()} – indkøbslisten og opskriften er lavet om.`);
+      this._say(`${pick.dish} er sat på ${dateLabel(date).toLowerCase()}.`, before);
     } catch (err) {
       m.busy = false;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
       this._renderModal();
     }
   }
@@ -2884,7 +2976,7 @@ class Rema1000Panel extends HTMLElement {
       });
       Object.assign(m, { options: result.options, optionsFor: result.dish, optionsDate: result.date });
     } catch (err) {
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
     }
     m.busy = null;
     this._renderModal();
@@ -2894,6 +2986,7 @@ class Rema1000Panel extends HTMLElement {
     const m = this._modal;
     const option = own || m?.options?.[idx];
     if (!option || m.busy) return;
+    const before = this._undoNow();
     m.busy = own ? "own" : "swap";
     m.picked = idx;
     m.error = null;
@@ -2904,10 +2997,10 @@ class Rema1000Panel extends HTMLElement {
       this._modal = null;
       this._renderModal();
       await this._load();
-      this._say(`${option.dish} er sat på madplanen – indkøbslisten og opskriften er lavet om.`);
+      this._say(`${option.dish} er sat på ${dateLabel(m.date).toLowerCase()}.`, before);
     } catch (err) {
       m.busy = null;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
       this._renderModal();
     }
   }
@@ -2926,7 +3019,7 @@ class Rema1000Panel extends HTMLElement {
       m.items = await this._ws("middagsro/pantry", { plan_id: this._plan.id });
       m.error = null;
     } catch (err) {
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
     }
     m.busy = null;
     this._renderModal();
@@ -2943,7 +3036,7 @@ class Rema1000Panel extends HTMLElement {
       await this._load();
       this._say(line.product ? `${line.product.name} er tilføjet til indkøbslisten.` : `${line.name} er tilføjet som fritekst.`);
     } catch (err) {
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
     }
     await this._pantryLoad();
   }
@@ -3002,7 +3095,7 @@ class Rema1000Panel extends HTMLElement {
     const join = (old) => (old && !/\s$/.test(old) ? `${old} ${text}` : `${old || ""}${text}`);
     if (target === "newrule") this._newRule = join(this._newRule);
     else if (target === "editrule" && this._editRule) this._editRule.text = join(this._editRule.text);
-    else if (target === "note") this._noteDraft = join(this._noteDraft);
+    else if (target === "note") this._noteKept = this._noteDraft = join(this._noteDraft);
     const field = this.shadowRoot.querySelector(`[data-bind="${target}"]`);
     if (field) field.value = target === "note" ? this._noteDraft : target === "newrule" ? this._newRule : this._editRule?.text || "";
   }
@@ -3126,7 +3219,7 @@ class Rema1000Panel extends HTMLElement {
       );
     } catch (err) {
       finish();
-      this._say(`Diktat virker ikke: ${err?.message || err}. Sæt tale-til-tekst op under Indstillinger › Stemmeassistenter.`);
+      this._say(`Diktat virker ikke: ${dansk(err)}. Sæt tale-til-tekst op under Indstillinger › Stemmeassistenter.`);
       this._dictationDone();
     }
   }
@@ -3154,6 +3247,7 @@ class Rema1000Panel extends HTMLElement {
   async _lineAction(data, okMessage, command = "middagsro/plan/line") {
     const m = this._modal;
     if (!m || m.busy) return;
+    const before = this._undoNow();
     m.busy = true;
     m.error = null;
     this._renderModal();
@@ -3163,12 +3257,30 @@ class Rema1000Panel extends HTMLElement {
       this._modal = null;
       this._renderModal();
       await this._load();
-      this._say(okMessage);
+      this._say(okMessage, before);
       this._sayKept(plan, m.lineId);
     } catch (err) {
       m.busy = false;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
       this._renderModal();
+    }
+  }
+
+  // A line's number of packages, saved as soon as the taps stop (or the sheet closes).
+  async _lineCountSave(m, closing = false) {
+    if (!m?.countDue) return;
+    m.countDue = false;
+    const line = this._planOf(m.planId)?.shopping.find((l) => l.id === m.lineId);
+    if (!line || m.packages === (line.packages || 1)) return;
+    const before = this._undoNow(), packages = m.packages;
+    try {
+      const plan = await this._ws("middagsro/plan/line", { plan_id: m.planId, line_id: m.lineId, packages });
+      if (!this._viewingLatest && this._plan?.id === plan.id) this._plan = plan;
+      await this._load();
+      if (this._modal === m && !closing) this._renderModal();
+      this._say(`Antallet er ${packages}.`, before);
+    } catch (err) {
+      this._say(dansk(err));
     }
   }
 
@@ -3197,7 +3309,7 @@ class Rema1000Panel extends HTMLElement {
       m.results = await this._ws("middagsro/search", { query });
       if (!m.results.length) m.error = `Ingen varer fundet for "${query}".`;
     } catch (err) {
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
     }
     m.loading = false;
     this._renderModal();
@@ -3236,7 +3348,6 @@ class Rema1000Panel extends HTMLElement {
           <button class="btn small" data-action="line-count" data-arg="1" ${busy || m.packages >= 99 ? "disabled" : ""}>+</button>
           ${price != null ? `<span class="muted">${kr(price * m.packages)}</span>` : ""}
           <span class="spacer"></span>
-          <button class="btn small primary" data-action="line-save-count" ${busy || m.packages === (line.packages || 1) ? "disabled" : ""}>Gem antal</button>
         </div>
         ${m.nutrition && m.nutrition.kcal != null
           ? `<details class="nutrition"><summary>Næringsindhold pr. 100 g</summary><table>
@@ -3300,7 +3411,7 @@ class Rema1000Panel extends HTMLElement {
     try {
       this._health.data = await this._ws("middagsro/health", { plan_id: planId });
     } catch (err) {
-      this._health.error = err?.message || String(err);
+      this._health.error = dansk(err);
     }
     this._health.loading = false;
     if (this._tab === "health") this._render();
@@ -3361,7 +3472,7 @@ class Rema1000Panel extends HTMLElement {
           <ul class="lines">${dinners}</ul>
         </div>`
       : `<div class="card"><h1>Næring pr. aftensmad</h1>
-          <p class="muted">Næringen regnes ud, når opskrifterne skrives. Madplaner lavet før version 0.9 har den ikke – lav en ny madplan, eller tryk "Lav opskriften igen" på en ret.</p></div>`;
+          <p class="muted">${this._state?.settings?.nutrition_enabled ? "Næringen regnes ud, når opskrifterne skrives. Denne madplans opskrifter har den ikke endnu – tryk \"Lav opskriften igen\" på en ret." : 'Næring er slået fra. Slå den til under <button class="link" data-action="settings-open" data-arg="nutrition">Indstillinger › Næring</button>.'}</p></div>`;
     const advice = d.advice
       .map(
         (a) => `<li class="hrow"><div class="what"><b>${esc(a.label)}</b><span class="muted small">${esc(a.note)}</span>
@@ -3389,7 +3500,7 @@ class Rema1000Panel extends HTMLElement {
               <div class="kpi"><span class="big">${share(l.organic)}</span><span class="muted">Økologisk</span></div>
               <div class="kpi"><span class="big">${share(l.asc_msc)}</span><span class="muted">ASC/MSC (fisk)</span></div>
             </div>`
-          : `<p class="muted">Mærkerne gemmes på varerne fra version 0.9. Tryk "Opdatér tilbudsvarer" i Indkøb eller lav en ny madplan.</p>
+          : `<p class="muted">${this._hasPrices() ? "Mærkerne kendes, når varerne er fundet i butikken." : `${esc(this._shopName())} viser ikke mærkerne på sine varer.`}</p>
             <div class="kpis"><div class="kpi"><span class="big">${share(l.organic)}</span><span class="muted">Økologisk</span></div></div>`}
       </div>
       <div class="row wrap"><button class="btn" data-action="health-refresh">Regn igen</button></div>`;
@@ -3412,7 +3523,7 @@ class Rema1000Panel extends HTMLElement {
       });
     } catch (err) {
       this._wakeWanted = false;
-      this._say(`Skærmen kan ikke holdes tændt: ${err?.message || err}`);
+      this._say(`Skærmen kan ikke holdes tændt: ${dansk(err)}`);
     }
     this._render();
   }
@@ -3495,7 +3606,9 @@ class Rema1000Panel extends HTMLElement {
   }
 
   _chainInfo(id) {
-    const fallback = { id, name: id === REMA_ID ? "REMA 1000" : id, color: id === REMA_ID ? "#0B2D8B" : null, logo: null };
+    // Before the chains are read (or when they can't be): the family's own shop by its name.
+    const own = id && id === this._state?.shop?.id ? this._state.shop.name : "";
+    const fallback = { id, name: id === REMA_ID ? "REMA 1000" : own || "Butikken", color: id === REMA_ID ? "#0B2D8B" : null, logo: null };
     return (this._chains || []).find((c) => c.id === id) || fallback;
   }
 
@@ -3518,7 +3631,7 @@ class Rema1000Panel extends HTMLElement {
       const data = await this._ws("middagsro/chains/offers", { dealer_id: id, force });
       this._chainOffers[id] = { offers: data.offers, loading: false };
     } catch (err) {
-      this._chainOffers[id] = { offers: null, loading: false, error: err?.message || String(err) };
+      this._chainOffers[id] = { offers: null, loading: false, error: dansk(err) };
     }
     this._render();
   }
@@ -3531,7 +3644,7 @@ class Rema1000Panel extends HTMLElement {
     try {
       this._everywhere = { query: q, loading: false, data: await this._ws("middagsro/search/everywhere", { query: q }), error: null };
     } catch (err) {
-      this._everywhere = { query: q, loading: false, data: null, error: err?.message || String(err) };
+      this._everywhere = { query: q, loading: false, data: null, error: dansk(err) };
     }
     this._render();
     this._renderModal();
@@ -3681,20 +3794,6 @@ class Rema1000Panel extends HTMLElement {
     return genitive(this._shopName());
   }
 
-  _moveButtons(plan, day, past) {
-    const near = (step) => {
-      const d = new Date(`${day.date}T12:00:00`);
-      d.setDate(d.getDate() + step);
-      const iso = localDay(d.toISOString());
-      return (plan.days || []).find((x) => x.date === iso);
-    };
-    const button = (dir, other) => {
-      const off = past || !other || other.date < localToday() || this._busy;
-      return `<button class="rate-btn move" data-action="move-day" data-arg="${esc(plan.id)}|${esc(day.date)}|${dir}" ${off ? "disabled" : ""}
-        title="${dir === "up" ? "Flyt en dag op" : "Flyt en dag ned"}" aria-label="${dir === "up" ? "Flyt en dag op" : "Flyt en dag ned"}: ${esc(day.dish || "")}">${MOVE_ICONS[dir]}</button>`;
-    };
-    return `<span class="rate move-row">${button("up", near(-1))}${button("down", near(1))}<span class="rate-gap"></span></span>`;
-  }
 
   _recipeRateButtons(recipe) {
     return `<span class="rate">${["like", "dislike", "favorite"]
@@ -3724,65 +3823,7 @@ class Rema1000Panel extends HTMLElement {
     return list.sort(by);
   }
 
-  _collectionRows() {
-    const list = this._filteredRecipes();
-    if (!list.length) {
-      return (this._state.recipes || []).length
-        ? '<p class="muted">Ingen opskrifter passer til søgningen.</p>'
-        : '<p class="muted">Opskriftsamlingen er tom. Giv en ret 👍 eller ♥ på madplanen, indsæt et link til en opskrift, eller skriv en ny.</p>';
-    }
-    return list
-      .map(
-        (r) => `<div class="rc-item">
-          <button class="rc-open" data-action="rc-open" data-arg="${esc(r.id)}">
-            <b>${esc(r.name)}</b>
-            <span class="muted small">${[
-              r.total_minutes ? `${r.total_minutes} min` : "",
-              r.type === "vegetar" ? "Vegetar" : "",
-              r.times_planned ? `brugt ${r.times_planned} ${r.times_planned === 1 ? "gang" : "gange"}` : "",
-              r.source === "link" ? "fra link" : r.source === "web" ? `fra ${r.site || "madside"}` : r.source === "scan" ? "fra kogebog" : r.source === "manual" ? "egen opskrift" : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}${this._hasPrices() ? (r.ready ? ' <span class="badge ready">Klar</span>' : r.missing ? ` <span class="badge doubt">Mangler ${r.missing} ${r.missing === 1 ? "vare" : "varer"}</span>` : "") : ""}</span>
-          </button>
-          ${this._recipeRateButtons(r)}
-        </div>`
-      )
-      .join("");
-  }
 
-  _collectionView() {
-    const filters = Object.entries(RECIPE_FILTERS)
-      .map(([k, l]) => `<button class="chip ${this._rc.filter === k ? "active" : ""}" data-action="rc-filter" data-arg="${k}">${l}</button>`)
-      .join("");
-    return `
-      <div class="card">
-        <h2 class="flush">Tilføj en opskrift</h2>
-        <div class="row wrap">
-          <input class="grow" type="url" inputmode="url" data-bind="rc" data-field="link" value="${esc(this._rc.link)}" placeholder="Indsæt et link til en opskrift">
-          <button class="btn primary" data-action="rc-import" ${this._rc.importing ? "disabled" : ""}>${this._rc.importing ? '<span class="spinner small"></span> Henter …' : "Hent opskrift"}</button>
-          <button class="btn" data-action="rc-new">Skriv selv</button>
-        </div>
-        <div class="row wrap scan-row">
-          <button class="btn scan-btn" data-action="rc-scan" ${this._rc.scanning ? "disabled" : ""}>${this._rc.scanning ? '<span class="spinner small"></span> Læser opskriften …' : `${CAMERA_ICON} Scan fra kogebog`}</button>
-          <input type="file" id="scan-input" accept="image/*" multiple hidden>
-          <span class="muted small">Tag et billede af siden – eller flere, hvis opskriften fylder mere end én.</span>
-        </div>
-        <p class="muted small">Opskriften hentes fra siden eller billedet, og du kan rette den, før den gemmes. Linket og billederne gemmes ikke.</p>
-      </div>
-      <div class="card">
-        <div class="row wrap">
-          <input class="grow" type="search" data-bind="rc" data-field="query" value="${esc(this._rc.query)}" placeholder="Søg i opskrifter og ingredienser">
-          ${clearBtn("rc")}
-          <label class="field inline">Sortér
-            <select data-bind="rc" data-field="sort">${Object.entries(RECIPE_SORTS)
-              .map(([k, l]) => `<option value="${k}" ${this._rc.sort === k ? "selected" : ""}>${l}</option>`)
-              .join("")}</select></label>
-        </div>
-        <div class="chips">${filters}</div>
-        <div id="rc-list" class="rc-list">${this._collectionRows()}</div>
-      </div>`;
-  }
 
   // Photos of a cookbook page: made smaller in the browser, read by the AI, then edited.
   async _recipeScan(files) {
@@ -3797,7 +3838,7 @@ class Rema1000Panel extends HTMLElement {
       this._modal = { kind: "recipe", recipe: { ...recipe, id: null }, imported: true };
       this._renderModal();
     } catch (err) {
-      this._say(`Fejl: ${err?.message || err}`);
+      this._say(dansk(err));
     }
     this._rc.scanning = false;
     this._render();
@@ -3814,7 +3855,7 @@ class Rema1000Panel extends HTMLElement {
       this._modal = { kind: "recipe", recipe: { ...recipe, id: null }, imported: true };
       this._renderModal();
     } catch (err) {
-      this._say(`Fejl: ${err?.message || err}`);
+      this._say(dansk(err));
     }
     this._rc.importing = false;
     this._render();
@@ -3832,7 +3873,7 @@ class Rema1000Panel extends HTMLElement {
     } catch (err) {
       this._modal = null;
       this._renderModal();
-      this._say(`Fejl: ${err?.message || err}`);
+      this._say(dansk(err));
     }
   }
 
@@ -3859,7 +3900,7 @@ class Rema1000Panel extends HTMLElement {
       await this._load(true);
     } catch (err) {
       m.busy = false;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
       this._renderModal();
     }
   }
@@ -3889,7 +3930,7 @@ class Rema1000Panel extends HTMLElement {
       this._say(`${m.recipe.name} er sat på madplanen ${dateLabel(date).toLowerCase()} – indkøbslisten er lavet om.`);
     } catch (err) {
       m.busy = false;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
       this._renderModal();
     }
   }
@@ -4236,7 +4277,7 @@ class Rema1000Panel extends HTMLElement {
       if (this._modal) this._modal.busy = false;
       this._renderModal();
       this._renderBusy();
-      this._say(`Butikken kunne ikke skiftes: ${err?.message || err}`);
+      this._say(`Butikken kunne ikke skiftes: ${dansk(err)}`);
     }
   }
 
@@ -4278,7 +4319,7 @@ class Rema1000Panel extends HTMLElement {
       } catch (err) {
         // One odd field must not blank the whole panel.
         console.error("Middagsro: the page could not be drawn", err);
-        body = `<div class="card"><h2>Siden kunne ikke vises</h2><p class="muted">${esc(err?.message || String(err))}</p>
+        body = `<div class="card"><h2>Siden kunne ikke vises</h2><p class="muted">${esc(dansk(err))}</p>
           <div class="row wrap"><button class="btn" data-action="refresh">Prøv igen</button>
           <button class="btn" data-action="tab" data-arg="plan">Til madplanen</button></div></div>`;
       }
@@ -4364,6 +4405,8 @@ class Rema1000Panel extends HTMLElement {
     if (chips) chips.scrollLeft = chipsLeft;
     this._keepVisible(root.querySelector(".tabs"), root.querySelector(".tab.active"));
     this._keepVisible(chips, chips?.querySelector(".chip.active"));
+    const sub = root.querySelector(".seg.subnav.scroll");
+    this._keepVisible(sub, sub?.querySelector("button.active"));
     this._tickTimers();
   }
 
@@ -4382,7 +4425,36 @@ class Rema1000Panel extends HTMLElement {
 
   // The popup lives outside #content, so polling while a plan is made doesn't
   // redraw it under the user's fingers.
+  // A sheet takes the keyboard's focus when it opens, keeps it on the same button when it is
+  // drawn again, and gives it back to what opened it when it closes.
   _renderModal() {
+    const root = this.shadowRoot, node = root.querySelector("#modal");
+    const active = root.activeElement, inside = !!(node && active && node.contains(active));
+    const key = inside && active.dataset?.action
+      ? `[data-action="${CSS.escape(active.dataset.action)}"]${active.dataset.arg != null ? `[data-arg="${CSS.escape(active.dataset.arg)}"]` : ""}`
+      : inside && active.dataset?.bind ? `[data-bind="${CSS.escape(active.dataset.bind)}"]` : "";
+    const was = this._modalShown, top = node?.querySelector(".dialog")?.scrollTop || 0, kind = this._modalKind;
+    this._renderModalNow();
+    const dialog = node?.querySelector('[role="dialog"]');
+    this._modalKind = this._modal?.kind || (this._noteOpen ? "note" : "");
+    // Drawn again: no new slide-in, and where the family had scrolled to.
+    if (dialog && was && kind === this._modalKind && dialog.classList.contains("dialog")) {
+      dialog.classList.add("still");
+      dialog.scrollTop = top;
+    }
+    if (dialog && !was) {
+      this._modalOpener = active && !inside ? active : null;
+      dialog.tabIndex = -1;
+      dialog.focus({ preventScroll: true });
+    } else if (dialog && inside && !node.contains(root.activeElement)) {
+      const again = key && node.querySelector(key);
+      if (again && !again.disabled) again.focus({ preventScroll: true });
+      else { dialog.tabIndex = -1; dialog.focus({ preventScroll: true }); }
+    } else if (!dialog && was && this._modalOpener?.isConnected) this._modalOpener.focus({ preventScroll: true });
+    this._modalShown = !!dialog;
+  }
+
+  _renderModalNow() {
     const node = this.shadowRoot.querySelector("#modal");
     if (!node) return;
     queueMicrotask(() => this._v3FabRender());
@@ -4516,112 +4588,179 @@ class Rema1000Panel extends HTMLElement {
     return `<button class="btn" data-action="mealie-save" data-arg="${esc(planId)}|${esc(day.date)}" ${this._busy ? "disabled" : ""}>Gem i Mealie</button>`;
   }
 
+  // How many eat on a day: the household, or what the family said for that day.
+  _peopleOn(day) {
+    return Number(day?.people) || (this._state?.settings?.household || []).length || 2;
+  }
+
+  // A dinner's ingredients in kitchen amounts, and its steps: the same in the day's sheet
+  // and when cooking.
+  _recipeLists(plan, day, tick = true) {
+    const key = `${plan.id}|${day.date}`;
+    const portions = Number(day.servings) || this._peopleOn(day);
+    const ingredients = (day.ingredients || []).map((ing, i) => {
+      const id = `${key}|i${i}`, amount = kitchen(ing.amount) || usualAmount(ing.name, portions);
+      const done = tick && this._checked[id];
+      return `<li class="${done ? "done" : ""}"${tick ? ` data-action="tick" data-arg="${esc(id)}"` : ""}>
+          ${tick ? `<span class="box">${done ? "✓" : ""}</span>` : ""}
+          <span class="amount">${esc(amount)}</span> <span class="ing-name">${esc(ing.name)}${ing.note ? `<span class="muted">, ${esc(ing.note)}</span>` : ""}</span></li>`;
+    }).join("");
+    const steps = (day.steps || []).map((step, i) => {
+      const id = `${key}|s${i}`;
+      const timer = tick && step.minutes
+        ? this._timers[id]
+          ? `<button class="timer running" data-action="timer" data-arg="${esc(id)}|${step.minutes}"><span data-timer="${esc(id)}">${step.minutes}:00</span> ✕</button>`
+          : `<button class="timer" data-action="timer" data-arg="${esc(id)}|${step.minutes}">⏱ ${step.minutes} min</button>`
+        : "";
+      return `<li class="step ${tick && this._checked[id] ? "done" : ""}">
+          <div class="step-text"${tick ? ` data-action="tick" data-arg="${esc(id)}"` : ""}><span class="num">${i + 1}</span>${esc(step.text)}</div>
+          ${timer}</li>`;
+    }).join("");
+    return { ingredients, steps };
+  }
+
+  // The leftovers of a dinner: on the day itself, and on the day it is cooked.
+  _restBanner(plan, day) {
+    if (day.uses_leftovers_from) {
+      const food = plan.days.find((d) => d.date === day.uses_leftovers_from);
+      return `<div class="banner info">Rester af ${esc(food?.dish || "")} fra ${esc(dayWord(day.uses_leftovers_from, localToday()))} – varm op og server.</div>`;
+    }
+    const rests = plan.days.filter((d) => d.uses_leftovers_from === day.date).map((d) => d.date);
+    return rests.length ? `<div class="banner info">${esc(restNote(day.date, rests, localToday()))}</div>` : "";
+  }
+
   _dayModal(m) {
     const busy = !!m.busy;
     const dis = busy ? "disabled" : "";
     const plan = this._planOf(m.planId);
-    const food = m.food ? plan?.days.find((d) => d.date === m.food) : null;
-    const foodName = food ? `${dateLabel(food.date).split(" ")[0].toLowerCase()}ens ${food.dish}` : "";
-    const options = (m.options || [])
-      .map(
-        (o, i) => `<button class="option" data-action="swap-pick" data-arg="${i}" ${dis}>
-          <span class="option-dish"><b>${esc(o.dish)}</b>${o.type === "vegetar" ? ' <span class="badge eco">Vegetar</span>' : ""}${o.mealie ? ' <span class="badge mealie">Mealie</span>' : ""}${o.source === "ai" ? ' <span class="badge">AI-opskrift</span>' : ""}</span>
-          ${o.why ? `<span class="muted small">${esc(o.why)}</span>` : ""}
-          <span class="muted small">${o.active_minutes ? `${o.active_minutes} min aktiv` : ""}${o.total_minutes ? ` · ${o.total_minutes} min i alt` : ""}</span>
-          ${m.busy === "swap" && m.picked === i ? '<span class="muted small"><span class="spinner small"></span> Finder varer og skriver opskriften …</span>' : ""}
-        </button>`
-      )
-      .join("");
-    if (m.options) {
-      const forFood = m.mode === "source" && food;
+    const day = plan?.days.find((d) => d.date === m.date);
+    const when = dateLabel(m.date).toLowerCase();
+    const feast = feastName(m.date);
+    const empty = m.skipped || !m.dish || day?.type === "tom";
+    const close = `<button class="icon-btn close" data-action="modal-close" aria-label="Luk" ${dis}>${CLOSE_ICON}</button>`;
+    const error = m.error ? `<div class="banner error" role="alert">${esc(m.error)}</div>` : "";
+    const spin = (text) => `<span class="spinner small"></span> ${text}`;
+    // A day the family skipped: back as it was, or something else.
+    if (m.skipped && m.section === "skip") {
       return `
       <div class="scrim" data-action="modal-close"></div>
-      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="day-title">
-        <h2 id="day-title">${forFood ? `Ny ret ${esc(dateLabel(food.date).toLowerCase())}` : `Ret til ${esc(dateLabel(m.date).toLowerCase())}`}</h2>
-        <p class="muted small">${forFood ? `Erstatter ${esc(food.dish)} – resterne ${esc(dateLabel(m.date).toLowerCase())} følger med.` : m.leftovers ? `Laves ${esc(dateLabel(m.date).toLowerCase())} i stedet for resterne.` : "Vælg en ret. Indkøbslisten og opskriften bliver lavet om."}</p>
-        ${m.error ? `<div class="banner error">${esc(m.error)}</div>` : ""}
-        <div class="options">${options}</div>
-        <div class="row wrap dialog-actions">
-          <button class="btn" data-action="swap-options" ${dis}>
-            ${m.busy === "options" ? '<span class="spinner small"></span> Finder andre retter …' : aiLabel("Tre nye forslag")}</button>
-          <span class="spacer"></span>
-          <button class="btn" data-action="day-section" data-arg="dish" ${dis}>Tilbage</button>
+      <div class="dialog day-sheet" role="dialog" aria-modal="true" aria-labelledby="day-title">
+        <div class="dialog-top"><div><h2 id="day-title">Ingen middag ${esc(when)}</h2>
+          <p class="muted small">${esc(feast ? `${feast} · ${dateLabel(m.date)}` : dateLabel(m.date))}</p></div>${close}</div>
+        ${error}
+        <div class="day-more-list">
+          <button class="btn primary" data-action="day-back" ${dis}>${m.busy === "back" ? spin("Tager den tilbage …") : `Tag ${esc(m.aside)} tilbage`}</button>
+          <button class="btn" data-action="day-section" data-arg="add" ${dis}>Tilføj en anden middag</button>
         </div>
       </div>`;
     }
-    const sections = [["dish", "Ret"], ["rest", "Restedag"], ["text", "Ingen madlavning"], ["skip", "Spring over"]];
-    const seg = `<div class="seg fit day-kinds" role="tablist" aria-label="Hvad er dagen">${sections
-      .map(([k, l]) => `<button role="tab" class="${m.section === k ? "active" : ""}" aria-selected="${m.section === k}" data-action="day-section" data-arg="${k}" ${dis}>${l}</button>`)
-      .join("")}</div>`;
-    let body = "";
-    if (m.section === "dish") {
-      body = `${m.leftovers && food ? `<div class="banner info small"><div>Dagen er rester af ${esc(foodName)}. Vælger du en ret her, laves den ${esc(dateLabel(m.date).toLowerCase())}, og ${esc(food.dish)} laves i én portion.
-          <div class="row wrap"><button class="btn small" data-action="day-source-swap" ${dis}>${m.busy === "options" && m.mode === "source" ? '<span class="spinner small"></span> Finder retter …' : `Skift ${esc(food.dish)} i stedet`}</button></div></div></div>` : ""}
-        ${m.newDish ? `<div class="banner warn small"><div>En ny ret, der ikke var blandt ugens opskrifter. Godkend den, så kommer den i opskriftsamlingen, og listen kan sendes – eller skift den ud.
-          <div class="row wrap"><button class="btn primary small" data-action="day-approve" ${dis}>Godkend retten</button></div></div></div>` : ""}
-        <div class="row wrap">
-          <button class="btn primary" data-action="swap-options" ${dis}>
-            ${m.busy === "options" && m.mode !== "source" ? '<span class="spinner small"></span> Finder retter …' : aiLabel(m.dish && !m.leftovers && !m.written ? "Skift retten – tre forslag" : "Find en ret – tre forslag")}</button>
+    // Three dishes to choose from, with what they do to the price.
+    if (m.options || m.busy === "options" || (empty && m.section !== "rest" && m.section !== "text")) {
+      const food = m.mode === "source" && m.food ? plan?.days.find((d) => d.date === m.food) : null;
+      const options = (m.options || []).map((o, i) => {
+        const tags = [o.type === "vegetar" ? '<span class="badge eco">Vegetar</span>' : "", o.on_offer ? '<span class="badge offer">Tilbud</span>' : "",
+          o.mealie ? '<span class="badge mealie">Mealie</span>' : "", o.source === "ai" ? '<span class="badge">AI-opskrift</span>' : ""].join("");
+        const facts = [o.total_minutes ? `${o.total_minutes} min` : "", priceStep(o.extra) ? `${priceStep(o.extra)}${o.estimate ? " (cirka)" : ""}` : ""].filter(Boolean).join(" · ");
+        return `<button class="option" data-action="swap-pick" data-arg="${i}" ${dis}>
+          <span class="option-dish"><b>${esc(o.dish)}</b>${tags}</span>
+          ${o.why ? `<span class="muted small">${esc(o.why)}</span>` : ""}
+          ${facts ? `<span class="muted small">${esc(facts)}</span>` : ""}
+          ${m.busy === "swap" && m.picked === i ? `<span class="muted small">${spin("Finder varer …")}</span>` : ""}
+        </button>`;
+      }).join("");
+      const title = food ? `Ny ret ${dayWord(food.date, localToday())}` : empty ? "Tilføj middag" : `Skift ${m.dish}`;
+      return `
+      <div class="scrim" data-action="modal-close"></div>
+      <div class="dialog day-sheet" role="dialog" aria-modal="true" aria-labelledby="day-title">
+        <div class="dialog-top"><div><h2 id="day-title">${esc(title)}</h2>
+          <p class="muted small">${esc(feast ? `${feast} · ${dateLabel(m.date)}` : dateLabel(m.date))}${food ? ` · resterne ${esc(when)} følger med` : ""}</p></div>${close}</div>
+        ${error}
+        ${m.busy === "back" ? `<p class="muted">${spin("Gør dagen klar …")}</p>` : ""}
+        <div class="options" aria-live="polite">${options || (m.busy === "options" ? `<p class="muted">${spin("Finder tre retter …")}</p>` : "")}</div>
+        <div class="row wrap day-more">
+          <button class="btn" data-action="swap-options" ${dis}>${aiLabel(m.options ? "Tre andre" : "Tre forslag")}</button>
+          <label class="check"><input type="checkbox" data-action="day-veg" ${m.vegetarian ? "checked" : ""} ${dis}> Kun vegetar</label>
           <button class="btn" data-action="day-pick" ${dis}>Vælg i opskrifter</button>
         </div>
-        <label class="check"><input type="checkbox" data-action="day-veg" ${m.vegetarian ? "checked" : ""} ${dis}> Kun vegetarretter</label>
-        <label class="field">Skriv selv en ret
+        <div class="own-dish"><label class="field">Skriv selv en ret
           <input type="text" data-bind="daytext" value="${esc(m.written ? "" : m.text || "")}" maxlength="120" placeholder="Fx Tacos" enterkeyhint="done"></label>
-        <div class="row wrap">
-          <button class="btn" data-action="day-own-dish" ${dis} title="AI'en skriver rettens varer på indkøbslisten og laver opskriften">${m.busy === "own" ? '<span class="spinner small"></span> Finder varer …' : aiLabel("Køb ind til retten")}</button>
-        </div>
-        ${this._v3MoveRow(m)}
-        ${m.dish && !m.written && !m.leftovers ? `<div class="row wrap dialog-actions">
-          <button class="btn" data-action="day-recipe" ${dis}>Se opskriften</button>
-          ${this._mealieButton(m.planId, m.date)}
-          <span class="spacer"></span>
-          <button class="btn danger" data-action="day-clear" data-arg="delete" ${dis}>Slet retten</button></div>` : ""}`;
-    } else if (m.section === "rest") {
+          <button class="btn" data-action="day-own-dish" ${dis}>${m.busy === "own" ? spin("Finder varer …") : "Tilføj"}</button></div>
+        ${empty ? `<div class="row wrap day-more">${m.skipped ? "" : `<button class="btn" data-action="day-section" data-arg="rest" ${dis}>Rester</button>`}
+          <button class="btn" data-action="day-section" data-arg="text" ${dis}>Ingen madlavning</button></div>`
+          : `<div class="row"><button class="btn" data-action="day-section" data-arg="recipe" ${dis}>Tilbage</button></div>`}
+      </div>`;
+    }
+    let body = "";
+    const back = `<button class="btn" data-action="day-section" data-arg="${empty ? "add" : "recipe"}" ${dis}>Tilbage</button>`;
+    if (m.section === "rest") {
       const foods = this._foodDays(plan, m.date);
       body = foods.length
-        ? `<p class="muted small">Dagen spiser resten af en tidligere ret. Den ret laves i dobbelt portion – opskriften og indkøbslisten bliver rettet${m.dish && !m.leftovers && !m.written ? `, og ${esc(m.dish)} med dens egne varer fjernes` : ""}.</p>
+        ? `<p class="muted small">Retten den dag laves til flere, og indkøbslisten følger med${m.dish && !m.leftovers && !m.written ? `. ${esc(m.dish)} fjernes` : ""}.</p>
           <label class="field">Rester af
             <select data-bind="daysource">${foods
               .map((d) => `<option value="${esc(d.date)}" ${d.date === (m.source || foods[foods.length - 1].date) ? "selected" : ""}>${esc(dateLabel(d.date))}: ${esc(d.dish)}</option>`)
               .join("")}</select></label>
-          <div class="row wrap dialog-actions">
-            ${m.leftovers ? `<button class="btn" data-action="day-recipe" ${dis}>Se opskriften</button>` : ""}
-            <span class="spacer"></span>
-            <button class="btn primary" data-action="day-leftovers" ${dis}>${m.busy === "rest" ? '<span class="spinner small"></span> Retter madplanen …' : m.leftovers ? "Gem" : "Gør til restedag"}</button>
-          </div>`
-        : '<p class="muted">Der er ingen ret før denne dag at spise rester af. Flyt dagen, eller vælg en ret til en tidligere dag først.</p>';
+          <div class="row wrap dialog-actions">${back}<span class="spacer"></span>
+            <button class="btn primary" data-action="day-leftovers" ${dis}>${m.busy === "rest" ? spin("Retter madplanen …") : m.leftovers ? "Gem" : "Spis rester"}</button></div>`
+        : `<p class="muted">Der er ingen ret før ${esc(when)} at spise rester af.</p><div class="row">${back}</div>`;
     } else if (m.section === "text") {
-      const chips = ["Spiser ude", "Take-away", "Rugbrødsdag", "Skolefest"]
+      const chips = ["Spiser ude", "Take-away", "Rugbrød", "Skolefest"]
         .map((t) => `<button class="chip ${m.text === t ? "active" : ""}" data-action="day-chip" data-arg="${esc(t)}" ${dis}>${esc(t)}</button>`)
         .join("");
-      body = `<p class="muted small">Der laves ingen aftensmad, og der købes ikke ind til dagen${m.dish && !m.written && !m.leftovers ? ` – ${esc(m.dish)} og dens egne varer fjernes` : ""}.</p>
+      body = `<p class="muted small">Der købes ikke ind til ${esc(when)}${m.dish && !m.written && !m.leftovers ? `, og ${esc(m.dish)} fjernes` : ""}.</p>
         <div class="row wrap chips">${chips}</div>
         <label class="field">Hvad sker der
           <input type="text" data-bind="daytext" value="${esc(m.text || "")}" maxlength="120" placeholder="Fx Spiser ude" enterkeyhint="done"></label>
-        <div class="row wrap dialog-actions">
+        <div class="row wrap dialog-actions">${m.written ? "" : back}
           ${m.written ? `<button class="btn danger" data-action="day-clear" data-arg="delete" ${dis}>Fjern teksten</button>` : ""}
           <span class="spacer"></span>
-          <button class="btn primary" data-action="day-text" ${dis}>${m.written ? "Gem teksten" : "Ingen madlavning"}</button>
+          <button class="btn primary" data-action="day-text" ${dis}>Gem</button>
         </div>`;
-    } else if (m.skipped) {
-      body = `<p class="muted small">Dagen springes over: ingen aftensmad, og der købes ikke ind til den. Vælg en af de andre muligheder ovenfor, eller tag dagen tilbage, som den var.</p>
-        <div class="row wrap dialog-actions"><span class="spacer"></span>
-          <button class="btn primary" data-action="day-back" ${dis}>${m.busy === "back" ? '<span class="spinner small"></span> Tager dagen tilbage …' : "Tag dagen tilbage"}</button></div>`;
-    } else {
-      body = `<p class="muted small">Dagen tages ud af madplanen: ingen aftensmad, og ${m.dish && !m.written && !m.leftovers ? `${esc(m.dish)}s egne varer fjernes fra indkøbslisten` : "der købes ikke ind til den"}. Du kan tage den tilbage under madplanen.</p>
-        <div class="row wrap dialog-actions"><span class="spacer"></span>
-          <button class="btn danger" data-action="day-clear" data-arg="skip" ${dis}>Spring dagen over</button></div>`;
+    } else if (day) {
+      const people = this._peopleOn(day), home = (this._state?.settings?.household || []).length || 2;
+      const { ingredients, steps } = this._recipeLists(plan, day, false);
+      const cooked = !m.leftovers && !m.written;
+      const facts = [day.total_minutes ? `${day.time_about ? "cirka " : ""}${day.total_minutes} min` : "", TYPE_LABELS[day.type] || ""].filter(Boolean).join(" · ");
+      const more = m.section === "more";
+      const moving = m.section === "move";
+      const act = (action, label, arg = "", on = false) => `<button class="btn day-act${on ? " on" : ""}" data-action="${action}" data-arg="${esc(arg)}" aria-pressed="${on}" ${dis}>${label}</button>`;
+      body = `${facts ? `<p class="muted small day-facts">${esc(facts)}</p>` : ""}
+        ${m.newDish ? `<div class="banner warn small"><div>En ny ret. Godkend den, så kommer den i opskrifterne, og listen kan sendes.
+          <div class="row wrap"><button class="btn primary small" data-action="day-approve" ${dis}>Godkend retten</button></div></div></div>` : ""}
+        <div class="day-acts" role="group" aria-label="Ret dagen">
+          ${act("swap-options", m.busy === "options" ? spin("Skift") : "Skift")}
+          ${cooked && day.date >= localToday() ? act("day-section", "Flyt", moving ? "recipe" : "move", moving) : ""}
+          ${act("day-section", "Rester", "rest")}
+          ${act("day-section", "Mere", more ? "recipe" : "more", more)}
+        </div>
+        ${moving ? this._v3MoveRow(m) : ""}
+        ${more ? `<div class="day-more-list">
+          ${m.written ? "" : `<button class="btn" data-action="day-section" data-arg="text" ${dis}>Ingen madlavning</button>`}
+          <button class="btn" data-action="day-clear" data-arg="skip" ${dis}>Spring dagen over</button>
+          ${this._mealieButton(m.planId, m.date)}
+          <button class="btn danger" data-action="day-clear" data-arg="delete" ${dis}>${m.written ? "Fjern teksten" : "Slet retten"}</button></div>` : ""}
+        ${m.written ? "" : `<div class="people-row"><span id="ppl-l">Spiser</span>
+          <button class="pp-btn" data-action="day-people" data-arg="${people - 1}" aria-label="Én færre" ${dis || people <= 1 ? "disabled" : ""}>−</button>
+          <b class="ppl-n" aria-labelledby="ppl-l" aria-live="polite">${people}</b>
+          <button class="pp-btn" data-action="day-people" data-arg="${people + 1}" aria-label="Én mere" ${dis || people >= 40 ? "disabled" : ""}>+</button>
+          <span class="muted small">${people > home ? `${people - home} ${people - home === 1 ? "gæst" : "gæster"}` : people < home ? `I er ${home}` : ""}</span>
+          ${m.busy === "people" ? '<span class="spinner small"></span>' : ""}</div>`}
+        ${this._restBanner(plan, day)}
+        ${ingredients ? `<h3 class="day-h">Ingredienser</h3><ul class="ingredients plain">${ingredients}</ul>` : ""}
+        ${steps ? `<details class="day-steps"${m.steps ? " open" : ""}><summary>Sådan gør du · ${day.steps.length} trin</summary><ol class="steps">${steps}</ol>${day.tip ? `<p class="tip">💡 ${esc(day.tip)}</p>` : ""}</details>` : ""}
+        ${this._credit((this._state?.recipes || []).find((x) => x.id === day.recipe_id))}
+        <div class="row dialog-actions day-end">${(cooked || m.leftovers) && (steps || ingredients) ? `<button class="btn primary" data-action="day-recipe" ${dis}>Lav mad</button>` : ""}
+          <span class="spacer"></span><span class="day-rate">${this._v3RateRow(plan, day)}</span></div>`;
     }
+    const title = m.written ? m.text || m.dish : m.dish || "Ingen ret";
     return `
       <div class="scrim" data-action="modal-close"></div>
-      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="day-title">
-        <div class="dialog-top day-hero">${V3.dishArt(m.skipped ? "" : m.dish, "dlg-art")}<div><h2 id="day-title">${esc(m.skipped ? "Springes over" : m.dish || "Ingen ret")}</h2>
-          <p class="muted">${esc(dateLabel(m.date))}</p></div>
-          <button class="icon-btn close" data-action="modal-close" aria-label="Luk" ${dis}>${CLOSE_ICON}</button></div>
-        ${m.error ? `<div class="banner error">${esc(m.error)}</div>` : ""}
-        ${m.skipped ? "" : this._dayFoodHtml(plan, plan?.days.find((d) => d.date === m.date))}
-        ${seg}
-        ${m.busy === "back" && m.section !== "skip" ? '<p class="muted"><span class="spinner small"></span> Tager dagen tilbage …</p>' : body}
+      <div class="dialog day-sheet" role="dialog" aria-modal="true" aria-labelledby="day-title">
+        <div class="dialog-top day-hero">${V3.dishArt(empty ? "" : m.dish, "dlg-art")}<div><h2 id="day-title">${esc(title)}</h2>
+          <p class="muted">${esc(feast ? `${feast} · ${dateLabel(m.date)}` : dateLabel(m.date))}</p></div>${close}</div>
+        ${error}
+        ${empty || !day ? "" : this._dayFoodHtml(plan, day)}
+        ${body}
       </div>`;
   }
 
@@ -4638,7 +4777,7 @@ class Rema1000Panel extends HTMLElement {
           : await this._ws("middagsro/mealie/recipes");
       if (this._modal === m) m[source] = { loading: false, recipes: data.recipes || [] };
     } catch (err) {
-      if (this._modal === m) m[source] = { loading: false, recipes: [], error: err?.message || String(err) };
+      if (this._modal === m) m[source] = { loading: false, recipes: [], error: dansk(err) };
     }
     if (this._modal === m) this._renderModal();
   }
@@ -4767,7 +4906,7 @@ class Rema1000Panel extends HTMLElement {
   _defaultKind(iso) {
     const weekday = (new Date(`${iso}T12:00:00`).getDay() + 6) % 7;
     const fixed = (this._state?.settings?.fixed_days || []).find((f) => Number(f.weekday) === weekday);
-    return fixed ? { kind: fixedKindOf(fixed), text: fixed.text || "" } : { kind: "ai", text: "" };
+    return feastKind(iso, fixed ? { kind: fixedKindOf(fixed), text: fixed.text || "" } : { kind: "ai", text: "" });
   }
 
   // What a day of the next plan is this week: chosen here, or as the settings have it.
@@ -4778,62 +4917,6 @@ class Rema1000Panel extends HTMLElement {
     return this._defaultKind(iso);
   }
 
-  _generateControls(label = "Lav ny madplan") {
-    const generating = this._state?.status?.state === "generating";
-    const skip = this._planDates()
-      .map((iso) => {
-        const pick = this._picks[iso];
-        const k = this._kindOf(iso);
-        const options = Object.entries(DAY_KIND_LABELS)
-          .map(([key, l]) => `<option value="${key}" ${k.kind === key ? "selected" : ""}>${l}</option>`)
-          .join("");
-        const extra =
-          k.kind === "pick"
-            ? pick
-              ? `<span class="pick-chip"><button class="link" data-action="pick-open" data-arg="${iso}" title="Skift retten">${esc(pick.dish)}</button><button class="icon-btn" data-action="pick-remove" data-arg="${iso}" aria-label="Fjern ${esc(pick.dish)}">${CLOSE_ICON}</button></span>`
-              : `<button class="btn small primary pick-btn" data-action="pick-open" data-arg="${iso}">Find ret i opskrifter</button>`
-            : k.kind === "fixed"
-              ? `<input type="text" class="grow" data-bind="daykindtext" data-field="${iso}" value="${esc(k.text || "")}" placeholder="Fx Pizza">`
-              : "";
-        return `<div class="pickday ${pick && k.kind === "pick" ? "picked" : ""} ${k.kind === "skip" ? "skipped" : ""}"><b>${esc(dateLabel(iso))}</b>
-          <select data-bind="daykind" data-field="${iso}" aria-label="Hvad er ${esc(dateLabel(iso).toLowerCase())}">${options}</select>${extra}</div>`;
-      })
-      .join("");
-    const note = this._state?.note;
-    const cat = this._state?.catalogs || {};
-    const last = this._lastAvisDay();
-    return `<div class="row wrap">
-      <label class="field inline">Første dag
-        <input type="date" data-bind="start" value="${esc(this._startDate || "")}" ${last ? `max="${esc(last)}"` : ""}>
-      </label>
-    </div>
-    ${cat.current && !cat.upcoming && last
-      ? `<p class="muted small">Næste uges avis er ikke ude endnu. Hele den valgte periode planlægges med kendte priser og tilbud på indkøbsdagen.</p>`
-      : ""}
-    <div class="wishes">
-      <button class="btn" data-action="note-open">${note ? "Ret ønsker til madplanen" : "Ønsker til madplanen"}</button>
-      ${note ? `<p class="muted small note-preview">Bruges i næste madplan: ${esc(note)}</p>` : ""}
-    </div>
-    ${skip ? (() => {
-      const dates = this._planDates();
-      const tailored = dates.filter((iso) => {
-        const k = this._kindOf(iso);
-        const d = this._defaultKind(iso);
-        return k.kind !== d.kind || (k.kind === "fixed" && k.text !== d.text) || (k.kind === "pick" && this._picks[iso]);
-      }).length;
-      const open = tailored || this._folds?.has("days");
-      return `<details class="fold" data-fold="days" ${open ? "open" : ""}><summary>Tilpas dagene${tailored ? ` <span class="badge">${tailored} ${tailored === 1 ? "dag" : "dage"}</span>` : ""}</summary>
-        <p class="muted small">Dagene er som under Faste dage i indstillingerne – ændr dem for netop denne uge. En rugbrødsdag laves der ikke mad, og der købes ikke noget til.</p><div class="skipdays">${skip}</div></details>`;
-    })() : ""}
-    ${(this._state?.freezer_inventory || []).length ? `<label class="check"><input type="checkbox" data-bind="use-freezer" ${this._useFreezer !== false ? "checked" : ""}> Brug råvarer fra spisekammeret i denne madplan</label><p class="muted small">Prioritér spisekammerets indhold. Kun manglende mængder købes; du bekræfter selv forbruget bagefter.</p>` : ""}
-    <div class="row wrap skipgo">
-      <button class="btn primary" data-action="generate" ${generating || this._busy ? "disabled" : ""}>
-        ${generating ? "Laves …" : aiLabel(label)}
-      </button>
-      <button class="btn surprise" data-action="surprise" ${generating || this._busy ? "disabled" : ""}
-        title="Retter I aldrig har fået – fra andre køkkener og med overraskende smage">${SURPRISE_ICON}Overrask os</button>
-    </div>`;
-  }
 
   _inventoryCard(open = false) {
     const items = this._state?.freezer_inventory || [];
@@ -4876,14 +4959,6 @@ class Rema1000Panel extends HTMLElement {
       ${!shopping && !consumed ? '<p class="muted small">Lageret ændres først, når du bekræfter forbruget.</p>' : ""}</div>`;
   }
 
-  // Månedens frysermad, folded away under the weekly plan.
-  _freezerCard() {
-    const count = (this._state?.freezer_plans || []).length;
-    return `<details class="card fold freezer-card" data-fold="freezer" ${this._folds?.has("freezer") ? "open" : ""}>
-      <summary><span class="fold-title">Månedens frysermad</span>${count ? ` <span class="badge">${count} ${count === 1 ? "plan" : "planer"}</span>` : ""}</summary>
-      ${this._freezerControls(false)}
-    </details>`;
-  }
 
   _freezerControls(heading = true) {
     const busy = this._busy || this._state?.status?.state === "generating";
@@ -4934,137 +5009,6 @@ class Rema1000Panel extends HTMLElement {
     </details>`;
   }
 
-  _planView() {
-    const plan = this._plan;
-    if (plan?.kind === "freezer") return this._freezerView(plan);
-    const cat = this._state.catalogs;
-    const catLine = [
-      cat.current ? `Aktuel avis: ${esc(cat.current.label || "")} (til ${shortDate(localDay(cat.current.valid_to))})` : "",
-      cat.upcoming
-        ? `Næste avis: ${esc(cat.upcoming.label || "")} fra ${shortDate(localDay(cat.upcoming.valid_from))}`
-        : "Næste uges avis er ikke udkommet endnu",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    if (!plan) {
-      return `<div class="card hero">
-        <img src="${this._img("icon.png")}" class="hero-icon" alt="">
-        <h1>Ingen madplan endnu</h1>
-        <p>Madplanen laves med AI ud fra ugens tilbud og jeres indstillinger. Tjek indstillingerne først, og tryk så på knappen.</p>
-        ${this._generateControls("Lav madplan")}
-        <p class="muted">${catLine}</p>
-      </div>${this._freezerCard()}`;
-    }
-    const over = plan.budget && plan.total > plan.budget;
-    const today = localToday();
-    const dayRow = (owner, day) => {
-      const type = TYPE_LABELS[day.type] ?? day.type;
-      const past = day.date < today;
-      return `<div class="day-row ${past ? "past" : ""}"><button class="day art ${day.date === today ? "today" : ""}" data-action="day-menu" data-arg="${esc(owner.id)}|${day.date}">
-          ${V3.dishArt(day.dish || "", "d-art")}<span class="date">${day.date === today ? `I aften · ${esc(dateLabel(day.date))}` : esc(dateLabel(day.date))}</span>
-          <span class="dish ${day.dish ? "" : "muted"}">${esc(day.dish || "Ingen ret – tryk for at vælge en")}</span>
-          <span class="meta">${day.total_minutes ? `${day.total_minutes} min` : ""}${type ? ` <span class="badge">${esc(type)}</span>` : ""}${day.mealie ? ' <span class="badge mealie">Mealie</span>' : ""}${day.new_dish ? ' <span class="badge doubt">Ny ret – godkend</span>' : ""}${day.ai_recipe ? ' <span class="badge">AI-opskrift</span>' : ""}${owner.surprise ? ' <span class="badge surprise">Overraskelse</span>' : ""}</span>
-        </button><span class="day-tools">${this._rateButtons(owner, day)}${this._moveButtons(owner, day, past)}</span></div>`;
-    };
-    // A skipped day stays in the list, grey: tap it to take it back or make it something else.
-    const skippedRow = (planId, date) => `<div class="day-row skipped-day ${date < today ? "past" : ""}"><button class="day art" data-action="day-menu-skipped" data-arg="${esc(planId)}|${date}">
-          ${V3.dishArt("", "d-art")}<span class="date">${esc(dateLabel(date))}</span>
-          <span class="dish muted">Springes over – tryk for at ændre</span>
-          <span class="meta"><span class="badge">Springes over</span></span>
-        </button><span class="day-tools"></span></div>`;
-    // The newest plan decides each date; this week and the coming days show as one plan.
-    const timeline = this._timeline();
-    let title = plan.title;
-    let period = `${dateLabel(plan.start_date)} – ${dateLabel(plan.end_date)}`;
-    let skipped = (plan.skipped || []).map((date) => ({ planId: plan.id, date }));
-    let avis = plan.catalog ? ` · ${plan.catalog.label || ""}` : "";
-    let shopFrom = "";
-    let days;
-    if (timeline) {
-      const weeks = [...new Set(timeline.map((e) => e.week))];
-      title = weeks.length > 1 ? `Madplan uge ${weeks[0]}–${weeks[weeks.length - 1]}` : `Madplan uge ${weeks[0]}`;
-      const shown = timeline.filter((e) => e.day || e.skipped);
-      period = shown.length ? `${dateLabel(shown[0].date)} – ${dateLabel(shown[shown.length - 1].date)}` : period;
-      skipped = timeline.filter((e) => e.skipped && e.date >= today).map((e) => ({ planId: e.plan.id, date: e.date }));
-      avis = "";
-      // Days from older plans: the price and the list are the newest plan's.
-      if (timeline.some((e) => e.plan.id !== plan.id)) shopFrom = `indkøb fra ${dateLabel(plan.start_date)}`;
-      let week = null;
-      days = shown
-        .map((e) => {
-          const head = weeks.length > 1 && e.week !== week ? `<h3 class="week-head">Uge ${esc(e.week)}</h3>` : "";
-          week = e.week;
-          return head + (e.day ? dayRow(e.plan, e.day) : skippedRow(e.plan.id, e.date));
-        })
-        .join("");
-    } else {
-      days = [
-        ...plan.days.map((day) => ({ date: day.date, html: dayRow(plan, day) })),
-        ...(plan.skipped || []).map((date) => ({ date, html: skippedRow(plan.id, date) })),
-      ]
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .map((d) => d.html)
-        .join("");
-    }
-    const checklist = (plan.checklist || [])
-      .map((c) => `<li class="${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✗"} ${esc(c.requirement)}</li>`)
-      .join("");
-    return `
-      ${this._olderBanner()}
-      ${this._updateBanner(plan)}
-      <div class="card">
-        <div class="row between wrap">
-          <div>
-            <h1 class="plan-title">${esc(title)} <button class="help-q" data-action="plan-help" aria-expanded="${this._planHelp ? "true" : "false"}" aria-label="Hjælp" title="Hjælp">?</button></h1>
-            <p class="muted">${esc(period)}${esc(avis)}</p>
-          </div>
-          <div class="price ${over ? "over" : ""}">
-            <span class="big">${kr(plan.total)}</span>
-            <span class="muted">${[shopFrom, plan.budget ? `budget ${kr(plan.budget)}` : ""].filter(Boolean).map(esc).join(" · ")}</span>
-          </div>
-        </div>
-        ${plan.summary ? `<p>${esc(plan.summary)}</p>` : ""}
-        ${over ? `<div class="banner warn">Planen er over budget. Prøv at lave en ny, eller ret budgettet i indstillingerne.</div>` : ""}
-        ${(() => {
-          const broken = (plan.checklist || []).filter((c) => !c.ok);
-          return broken.length
-            ? `<div class="banner warn">Planen holder ikke alt, I har bedt om:<ul class="checklist">${broken.map((c) => `<li class="bad">✗ ${esc(c.requirement)}</li>`).join("")}</ul>Tryk på retten for at skifte den ud, eller lav en ny madplan.</div>`
-            : "";
-        })()}
-        ${(() => {
-          const waiting = (plan.days || []).filter((d) => d.new_dish);
-          return waiting.length
-            ? `<div class="banner warn">${waiting.length === 1 ? "1 ny ret venter" : `${waiting.length} nye retter venter`} på godkendelse: ${waiting.map((d) => esc(d.dish)).join(", ")}. Listen sendes først, når de er godkendt eller skiftet ud – tryk på retten.</div>`
-            : "";
-        })()}
-        ${planNotes(plan)}
-        ${this._planHelp ? '<p class="muted small help-text">Tryk på en ret for at se opskriften eller skifte den ud. 👍, 👎 og ♥ gemmer retten i opskriftsamlingen – tryk igen for at fortryde.</p>' : ""}
-        ${this._inventoryUsage(plan)}
-        <div class="days">${days}</div>
-        ${this._lunchHtml(plan)}
-        ${checklist || plan.deviations ? `<details class="plan-checks"><summary>Krav-tjekliste</summary><ul class="checklist">${checklist}</ul>${plan.deviations ? `<p class="muted">${esc(plan.deviations)}</p>` : ""}</details>` : ""}
-        <div class="plan-actions">
-          ${(() => {
-            const left = plan.shopping.filter((line) => !line.buy_from && !line.buy_at && !line.sent && !line.bought && !line.cleared && !line.listed && !line.skipped).length;
-            return `<button class="btn primary send-main" data-action="sl-ship" ${this._busy || !left ? "disabled" : ""}>
-              ${left ? `Send ${slVarer(left)} til butik` : "Sendt ✓"}</button>`;
-          })()}
-          ${plan.shopping.some((line) => line.buy_from)
-            ? `<p class="muted small later">+ ${plan.shopping.filter((line) => line.buy_from).length} varer købes senere – se Indkøb</p>`
-            : ""}
-          <div class="plan-more">
-            <button class="btn" data-action="tab" data-arg="shopping">Se indkøbsliste</button>
-            <button class="btn" data-action="open-day" data-arg="">Start madlavning</button>
-            ${this._state.mealie?.available ? `<button class="btn" data-action="mealie-sync" ${this._busy ? "disabled" : ""}>Sæt ugen i Mealie-kalenderen</button>` : ""}
-          </div>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Ny madplan</h2>
-        ${this._generateControls()}
-        <p class="muted">${catLine}</p>
-      </div>${this._freezerCard()}`;
-  }
 
   // Which plan and date the chosen recipe day belongs to; a new plan or a new
   // day starts again on today's dish.
@@ -5161,7 +5105,7 @@ class Rema1000Panel extends HTMLElement {
       target.results = [...before, ...(res.results || [])];
       target.more = !!res.more;
     } catch (err) {
-      target.error = err?.message || String(err);
+      target.error = dansk(err);
     }
     target.loading = false;
     into ? this._renderModal() : this._render();
@@ -5176,7 +5120,7 @@ class Rema1000Panel extends HTMLElement {
       if (this._cand !== c) return;
       c.data = data;
     } catch (err) {
-      c.error = err?.message || String(err);
+      c.error = dansk(err);
     }
     c.loading = false;
     if (this._tab === "recipes") this._render();
@@ -5302,7 +5246,7 @@ class Rema1000Panel extends HTMLElement {
       Object.assign(rr, { page: data.page, last: data.last_page, total: data.total, tags: data.tags || rr.tags });
       if (data.catalog) this._rrCatalog = data.catalog;
     } catch (err) {
-      rr.error = err?.message || String(err);
+      rr.error = dansk(err);
     }
     rr.loading = false;
     if (this._tab === "recipes") this._render();
@@ -5329,7 +5273,7 @@ class Rema1000Panel extends HTMLElement {
     } catch (err) {
       this._modal = null;
       this._renderModal();
-      this._say(`Fejl: ${err?.message || err}`);
+      this._say(dansk(err));
     }
   }
 
@@ -5357,9 +5301,9 @@ class Rema1000Panel extends HTMLElement {
       this._busy = false;
       if (m?.kind === "recipe" && this._modal === m) {
         m.busy = false;
-        m.error = err?.message || String(err);
+        m.error = dansk(err);
         this._renderModal();
-      } else this._say(`Fejl: ${err?.message || err}`);
+      } else this._say(dansk(err));
       this._render();
     }
   }
@@ -5425,33 +5369,9 @@ class Rema1000Panel extends HTMLElement {
           `<button class="chip ${i === idx ? "active" : ""}" data-action="day" data-arg="${i}">${plan.kind === "freezer" ? esc(d.dish) : d.date === today ? "I aften" : esc(dateLabel(d.date))}</button>`
       )
       .join("");
-    const ingredients = day.ingredients
-      .map((ing, i) => {
-        const id = `${key}|i${i}`;
-        return `<li class="${this._checked[id] ? "done" : ""}" data-action="tick" data-arg="${esc(id)}">
-          <span class="box">${this._checked[id] ? "✓" : ""}</span>
-          <span class="amount">${esc(ing.amount)}</span> <span class="ing-name">${esc(ing.name)}${ing.note ? `<span class="muted">, ${esc(ing.note)}</span>` : ""}</span></li>`;
-      })
-      .join("");
-    const steps = day.steps
-      .map((step, i) => {
-        const id = `${key}|s${i}`;
-        const timer = step.minutes
-          ? this._timers[id]
-            ? `<button class="timer running" data-action="timer" data-arg="${esc(id)}|${step.minutes}"><span data-timer="${esc(id)}">${step.minutes}:00</span> ✕</button>`
-            : `<button class="timer" data-action="timer" data-arg="${esc(id)}|${step.minutes}">⏱ ${step.minutes} min</button>`
-          : "";
-        return `<li class="step ${this._checked[id] ? "done" : ""}">
-          <div class="step-text" data-action="tick" data-arg="${esc(id)}"><span class="num">${i + 1}</span>${esc(step.text)}</div>
-          ${timer}</li>`;
-      })
-      .join("");
+    const { ingredients, steps } = this._recipeLists(plan, day);
     const type = TYPE_LABELS[day.type] ?? day.type;
-    const leftovers = day.uses_leftovers_from
-      ? `<div class="banner info">Rester fra ${esc(dateLabel(day.uses_leftovers_from))} – varm op og server.</div>`
-      : day.makes_leftovers
-        ? `<div class="banner info">Lav dobbelt portion – resten bruges i morgen.</div>`
-        : "";
+    const leftovers = plan.kind === "freezer" ? "" : this._restBanner(plan, day);
     return `
       <div class="chips">${chips}</div>
       <div class="card recipe">
@@ -5460,7 +5380,7 @@ class Rema1000Panel extends HTMLElement {
           ${this._rateButtons(plan, day)}
         </div>
         <button class="v3-wake${this._wake ? " on" : ""}" data-action="wake" aria-pressed="${this._wake ? "true" : "false"}"><span class="wk-sun">☀</span><span><b>${this._wake ? "Skærmen holdes tændt" : "Hold skærmen tændt"}</b><small>${this._wake ? "Tryk for at slippe den igen" : "Så telefonen ikke går i dvale, mens I laver mad"}</small></span><span class="wk-sw"><i></i></span></button>
-        <p class="muted">${plan.kind === "freezer" ? "Fryserret" : esc(dateLabel(day.date))}${day.servings ? ` · ${day.servings} ${plan.kind === "freezer" ? "portioner" : "personer"}` : ""}${day.active_minutes ? ` · ${day.active_minutes} min aktiv` : ""}${day.total_minutes ? ` · ${day.time_about ? "cirka " : ""}${day.total_minutes} min i alt` : ""}${type ? ` · ${esc(type)}` : ""}</p>
+        <p class="muted">${plan.kind === "freezer" ? "Fryserret" : esc(dateLabel(day.date))}${plan.kind === "freezer" ? (day.servings ? ` · ${day.servings} portioner` : "") : ` · ${this._peopleOn(day)} personer`}${day.active_minutes ? ` · ${day.active_minutes} min aktiv` : ""}${day.total_minutes ? ` · ${day.time_about ? "cirka " : ""}${day.total_minutes} min i alt` : ""}${type ? ` · ${esc(type)}` : ""}</p>
         ${this._credit((this._state?.recipes || []).find((x) => x.id === day.recipe_id))}
         ${day.ahead ? '<div class="banner info">Begynd i god tid: noget skal trække, hæve eller ligge i blød i flere timer.</div>' : ""}
         ${leftovers}
@@ -5537,14 +5457,6 @@ class Rema1000Panel extends HTMLElement {
       ${may.length ? `<p class="food-note">Læs på pakken: kan indeholde ${esc(slAnd(may))}.</p>` : ""}`;
   }
 
-  // What the plan was looked through for, and that it can't see everything.
-  _foodChecked(plan) {
-    const safety = this._state?.safety, checks = safety?.checks || [];
-    if (!checks.length || !plan?.days?.length) return "";
-    const bad = plan.days.filter((d) => d.unsafe?.length && d.date >= localToday());
-    return `${bad.length ? `<div class="banner error">${bad.length === 1 ? "1 ret passer" : `${bad.length} retter passer`} ikke til jer: ${bad.map((d) => `${esc(d.dish)} (${esc(slAnd(d.unsafe.map((u) => u.what)))})`).join(", ")}. Tryk på retten for at skifte den.</div>` : ""}
-      <p class="sub food-checked">Tjekket for ${esc(slAnd(checks))}. ${foodReads(safety)}</p>`;
-  }
 
   // Yes to something the family can't have is asked for once more, and it is for the
   // product on the screen: the server says no when it has become another one.
@@ -5569,45 +5481,42 @@ class Rema1000Panel extends HTMLElement {
 
   // The lines Middagsro is not sure about: what was chosen, what else it could be, and
   // the family's answer (keep, choose another, leave it out).
-  _reviewHtml(plan, lines) {
+  // The items Middagsro is not sure of: what it chose, a few others, and the answer in one tap.
+  // "Forkert vare" opens the item, with its choices and search.
+  _reviewHtml(plan, lines, bare = false) {
     const unsure = lines.filter((line) => this._needsReview(line));
     if (!unsure.length) return "";
     const mode = this._state?.settings?.uncertain_items || "review";
     const stopped = unsure.filter((line) => this._unsafe(line).length).length;
     const busy = this._busy ? "disabled" : "";
-    const items = unsure
-      .map((line) => {
-        const p = line.product;
-        const need = line.amount && line.unit && line.unit !== "pk" ? ` (${esc(`${line.amount} ${line.unit}`)})` : "";
-        const alternatives = (line.alternatives || [])
-          .filter((a) => !p || a.id !== p.id)
-          .slice(0, 4)
-          .map(
-            (a) => `<button class="alt" data-action="review-choose" data-arg="${esc(line.id)}|${a.id}" ${busy} title="${esc(a.underline || "")}">
-              ${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : ""}<span><b>${esc(a.name)}</b><span class="muted">${esc((a.underline || "").split("/")[0].trim())}${a.price != null ? ` · ${kr(a.price)}` : ""}</span></span></button>`
-          )
-          .join("");
-        return `<li class="review-line">
-          <div class="review-what"><b>${esc(line.name)}</b>${need}
-            <span class="muted">→ ${p ? `${esc(p.name)}${p.underline ? ` (${esc(p.underline.split("/")[0].trim())})` : ""}${line.packages > 1 ? ` × ${line.packages}` : ""}` : "ingen sikker vare fundet"}</span>
-            ${this._unsafe(line).length ? `<div><span class="badge doubt">${esc(this._unsafe(line).join(", "))}</span></div>` : ""}</div>
-          ${alternatives ? `<div class="alts">${alternatives}</div>` : ""}
-          <div class="row wrap review-actions">
-            ${p || this._unsafe(line).length ? `<button class="btn small primary" data-action="${this._unsafe(line).length ? "line-menu" : "review-keep"}" data-arg="${esc(line.id)}" ${busy}>${this._unsafe(line).length ? "Skift varen" : "✓ Behold"}</button>` : ""}
-            <button class="btn small" data-action="${this._unsafe(line).length ? "review-keep" : "line-menu"}" data-arg="${esc(line.id)}" ${busy}>${this._unsafe(line).length ? "Køb den alligevel" : "Søg anden vare"}</button>
-            <button class="btn small" data-action="review-have" data-arg="${esc(line.id)}" ${busy} title="Tag varen af listen denne gang – I har den">Har det</button>
-            <button class="btn small" data-action="review-skip" data-arg="${esc(line.id)}" ${busy} title="Udelad varen og vælg den ikke til ingrediensen igen">Forkert vare</button>
+    const items = unsure.map((line) => {
+      const p = line.product, bad = this._unsafe(line).length;
+      const need = line.amount && line.unit && line.unit !== "pk" ? `${kitchen(`${line.amount} ${line.unit}`)}` : "";
+      const size = (u) => String(u || "").split("/")[0].trim();
+      const alternatives = (line.alternatives || []).filter((a) => !p || a.id !== p.id).slice(0, 3)
+        .map((a) => `<button class="alt" data-action="review-choose" data-arg="${esc(line.id)}|${a.id}" ${busy} aria-label="Vælg ${esc(a.name)}">
+            ${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : ""}<span><b>${esc(a.name)}</b><span class="muted">${esc(size(a.underline))}${a.price != null ? ` · ${kr(a.price)}` : ""}</span></span></button>`).join("");
+      return `<li class="review-line">
+          <div class="review-what">${p?.image ? `<img class="rv-img" src="${esc(p.image)}" alt="" loading="lazy">` : ""}<span><b>${esc(line.name)}</b>${need ? ` <span class="muted">${esc(need)}</span>` : ""}
+            <span class="rv-pick">${p ? `${esc(p.name)}${p.underline ? `, ${esc(size(p.underline))}` : ""}${line.packages > 1 ? ` × ${line.packages}` : ""}` : "Ingen sikker vare fundet"}</span>
+            ${bad ? `<span class="badge doubt">${esc(this._unsafe(line).join(", "))}</span>` : ""}</span></div>
+          <div class="review-actions">
+            ${bad ? `<button class="btn small primary" data-action="line-menu" data-arg="${esc(line.id)}" ${busy}>Skift varen</button>
+              <button class="btn small" data-action="review-keep" data-arg="${esc(line.id)}" ${busy}>Køb den alligevel</button>`
+              : `${p ? `<button class="btn small primary" data-action="review-keep" data-arg="${esc(line.id)}" ${busy}>✓ Rigtig</button>` : ""}
+              <button class="btn small" data-action="line-menu" data-arg="${esc(line.id)}" ${busy}>${p ? "Forkert vare" : "Find en vare"}</button>`}
+            <button class="btn small" data-action="review-have" data-arg="${esc(line.id)}" ${busy}>Har det</button>
           </div>
+          ${alternatives && !bad ? `<div class="alts" aria-label="Eller en af disse">${alternatives}</div>` : ""}
         </li>`;
-      })
-      .join("");
-    return `<div class="banner warn review-banner"><div>
-      <b>${unsure.length} ${unsure.length === 1 ? "vare bør tjekkes" : "varer bør tjekkes"}</b> ${stopped ? "" : "– "}${stopped ? `${stopped === unsure.length ? "De " : `– ${stopped} af dem `}passer ikke til jeres allergier, fravalg eller opskrift og sendes ikke, før I siger ja. ${foodReads(this._state?.safety)}` : "Middagsro er ikke sikker på, at det er den rigtige vare til ingrediensen."}
-      ${stopped === unsure.length ? "" : mode === "review" ? "Listen sendes, når de er tjekket." : mode === "skip" ? "De sendes ikke med, medmindre I beholder eller vælger en vare." : "De sendes som valgt, hvis I ikke retter dem."}
-      ${stopped === unsure.length ? "" : "Jeres valg huskes til næste madplan."}
+    }).join("");
+    const head = stopped
+      ? `${stopped === unsure.length ? "" : `${unsure.length - stopped} ${unsure.length - stopped === 1 ? "vare" : "varer"} bør tjekkes. `}${stopped === 1 ? "1 vare passer" : `${stopped} varer passer`} ikke til jer og sendes ikke, før I siger ja.`
+      : `Er det den rigtige vare? ${mode === "review" ? "Listen sendes, når I har svaret." : mode === "skip" ? "Ellers sendes den ikke med." : "Ellers sendes den som valgt."}`;
+    const body = `<p class="rv-head">${bare ? "" : `<b>${unsure.length === 1 ? "1 vare bør tjekkes" : `${unsure.length} varer bør tjekkes`}.</b> `}${esc(head)}</p>
       <ul class="review">${items}</ul>
-      ${unsure.length > 1 && unsure.some((l) => l.product && !this._unsafe(l).length) ? `<button class="btn small" data-action="review-keep-all" ${busy}>Behold alle som valgt</button>` : ""}
-    </div></div>`;
+      ${unsure.length > 1 && unsure.some((l) => l.product && !this._unsafe(l).length) ? `<button class="btn small" data-action="review-keep-all" ${busy}>Alle er rigtige</button>` : ""}`;
+    return bare ? `<div class="review-banner bare">${body}</div>` : `<div class="banner warn review-banner"><div>${body}</div></div>`;
   }
 
   async _reviewAction(lineId, action, productId, okMessage) {
@@ -5621,30 +5530,6 @@ class Rema1000Panel extends HTMLElement {
     this._sayKept(plan, lineId);
   }
 
-  _productCard(p) {
-    const sale = onOffer(p);
-    const until = validTo(p.price_valid_to);
-    return `<div class="prod">
-      ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : '<span class="noimg">?</span>'}
-      <div class="prod-body">
-        <b>${esc(p.name)}</b>
-        <span class="muted small">${esc(p.underline || "")}</span>
-        <span class="prod-price">
-          <b class="${sale ? "sale" : ""}">${kr(p.price)}</b>
-          ${sale && p.normal_price && p.normal_price > p.price ? `<s class="muted">${kr(p.normal_price)}</s>` : ""}
-        </span>
-        <span>${p.is_advertised ? '<span class="badge offer">Avisvare</span>' : sale ? '<span class="badge offer">Tilbud</span>' : ""}
-          ${p.is_organic ? '<span class="badge eco">Øko</span>' : ""}
-          ${p.offer_from
-            ? `<span class="badge from">fra ${esc(dayShort(p.offer_from))}</span>`
-            : sale && until ? `<span class="muted small">til ${esc(until)}</span>` : ""}</span>
-        ${p.avis ? `<span class="muted small avis">Avis: ${esc(p.avis)}${p.avis_quantity ? ` · ${esc(p.avis_quantity)}` : ""}</span>` : ""}
-        ${this._favCheaper(p)}
-      </div>
-      ${this._bell(p)}
-      <button class="btn small primary" data-action="fav-add" data-arg="${esc(p.id)}" ${this._busy ? "disabled" : ""}>+ Tilføj</button>
-    </div>`;
-  }
 
   // A favourite or search result by its product id (for the bell and "Fjern").
   _productById(id) {
@@ -5672,7 +5557,7 @@ class Rema1000Panel extends HTMLElement {
       const data = await this._ws("middagsro/watch");
       this._watch = { items: data.items, loading: false, error: null };
     } catch (err) {
-      this._watch = { items: this._watch.items, loading: false, error: err?.message || String(err) };
+      this._watch = { items: this._watch.items, loading: false, error: dansk(err) };
     }
     if (this._tab === "favorites") this._render();
   }
@@ -5688,7 +5573,7 @@ class Rema1000Panel extends HTMLElement {
       this._render();
       this._loadWatch();
     } catch (err) {
-      this._say(`Fejl: ${err?.message || err}`);
+      this._say(dansk(err));
     }
   }
 
@@ -5726,7 +5611,7 @@ class Rema1000Panel extends HTMLElement {
       this._favSearch = { query, results: await this._ws("middagsro/search", { query }), loading: false };
     } catch (err) {
       this._favSearch = { query, results: [], loading: false };
-      this._say(`Søgningen fejlede: ${err?.message || err}`);
+      this._say(`Søgningen fejlede: ${dansk(err)}`);
     }
     this._render();
   }
@@ -5833,33 +5718,6 @@ class Rema1000Panel extends HTMLElement {
     return late ? dayName(late) : "senere på ugen";
   }
 
-  // The week's budget: what is left, the pace, and booking a purchase (also on the plan tab).
-  _budgetCard(compact = false) {
-    const b = this._state?.budget;
-    if (!b) return "";
-    const w = b.week;
-    const used = w.available > 0 ? Math.min(100, Math.max(0, (w.spent / w.available) * 100)) : 100;
-    const pace = w.available > 0 ? Math.min(100, Math.max(0, (w.pace / w.available) * 100)) : 0;
-    const over = w.remaining < 0;
-    const ahead = !over && w.spent > w.pace * 1.1;
-    const next = (b.purchases || []).length ? "" : '<p class="muted small">Kontér det, I handler for, så holder Middagsro øje med ugen og måneden.</p>';
-    const plannedNote = w.planned > 0
-      ? `<div class="banner ${w.after_planned < 0 ? "warn" : "info"} small">Resten af ugens lister er anslået til ${kr0(w.planned)}. ${w.after_planned < 0 ? `Det er ${kr0(-w.after_planned)} mere, end der er tilbage.` : `Så er der ${kr0(w.after_planned)} til resten.`}</div>`
-      : "";
-    return `<div class="card budget-card">
-      <div class="muted small">Ugens madbudget · uge ${w.week} · ${esc(shortDate(w.start))}–${esc(shortDate(w.end))}</div>
-      <div class="budget-left"><span class="big ${over ? "over" : ""}">${kr0(Math.abs(w.remaining))}</span>
-        <span class="muted">${over ? "over budgettet" : `tilbage · ${kr0(Math.max(0, w.per_day))} om dagen`}</span></div>
-      <div class="budget-bar ${over ? "over" : ahead ? "ahead" : ""}" role="img" aria-label="Brugt ${kr0(w.spent)} af ${kr0(w.available)}">
-        <span style="width:${used.toFixed(1)}%"></span><i style="left:${pace.toFixed(1)}%" title="Jævnt forbrug til og med i dag"></i></div>
-      <div class="row between muted small"><span>Brugt ${kr0(w.spent)} af ${kr0(w.available)}</span><span>${over ? "" : ahead ? "Foran tempoet" : "I tempo"}</span></div>
-      ${Math.abs(w.carry) >= 1 ? `<div class="muted small">${w.carry > 0 ? `Heraf ${kr0(w.carry)} sparet i tidligere uger` : `${kr0(-w.carry)} trukket fra – brugt for meget tidligere`} i ${MONTHS_SHORT[Number(w.start.slice(5, 7)) - 1]}.</div>` : ""}
-      ${plannedNote}
-      <div id="budget-book">${this._bookForm()}</div>
-      ${next}
-      ${compact ? `<div class="row"><button class="link" data-action="tab" data-arg="budget">Se økonomien</button>${(b.purchases || []).length ? '<button class="link" data-action="budget-purchases">Ret eller slet et køb</button>' : ""}</div>` : ""}
-    </div>`;
-  }
 
   _bookForm() {
     const chains = [this._storeId(), ...(this._state.settings.chains || []).filter((id) => id !== this._storeId()), "other"];
@@ -5977,61 +5835,7 @@ class Rema1000Panel extends HTMLElement {
       }`;
   }
 
-  _spendLabel(span, key) {
-    if (span === "week") return `u.${Number(key.slice(6))}`;
-    if (span === "year") return key;
-    return `${MONTHS_SHORT[Number(key.slice(5, 7)) - 1]} ${key.slice(2, 4)}`;
-  }
 
-  _spendOverview() {
-    const ov = this._state.receipts && this._state.receipts.overview;
-    if (!ov || !this._isRema()) return "";
-    const span = ["week", "month", "year"].includes(this._spendSpan) ? this._spendSpan : "month";
-    const g = ov[span];
-    const seg = `<div class="seg subnav">${[["week", "Uge"], ["month", "Måned"], ["year", "År"]]
-      .map(([k, l]) => `<button class="${span === k ? "active" : ""}" data-action="spend-span" data-arg="${k}">${l}</button>`)
-      .join("")}</div>`;
-    if (!g || !g.buckets.length) {
-      return `<div class="card spend-card"><h2 class="flush">REMA-forbrug</h2>
-        ${seg}
-        <p class="muted">Når der er kvitteringer, vises dit REMA 1000-forbrug her pr. uge, måned og år – med højeste, laveste, gennemsnit og hvor meget du har sparet på tilbud.</p></div>`;
-    }
-    const buckets = g.buckets;
-    const n = buckets.length;
-    const max = Math.max(...buckets.map((x) => x.spent), 1);
-    const W = 324, H = 148, L = 6, Rt = 318, T = 10, B = 120;
-    const step = (Rt - L) / n;
-    const bw = Math.max(5, step * 0.62);
-    const everyLabel = n <= 13 ? 1 : Math.ceil(n / 8);
-    const per = span === "week" ? "uge" : span === "month" ? "måned" : "år";
-    const bars = buckets
-      .map((bk, i) => {
-        const h = ((B - T) * bk.spent) / max;
-        const x = L + step * i + (step - bw) / 2;
-        const y = B - h;
-        const lab = this._spendLabel(span, bk.key);
-        const text = i % everyLabel === 0 || i === n - 1
-          ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 5}" class="axis" text-anchor="middle">${esc(lab)}</text>`
-          : "";
-        return `<g class="spend-bar" style="--d:${(i * 0.03).toFixed(2)}s">
-          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, h).toFixed(1)}" rx="3"><title>${esc(lab)}: ${kr0(bk.spent)}${bk.saved ? ` · sparet ${kr0(bk.saved)}` : ""} · ${bk.count} ${bk.count === 1 ? "køb" : "køb"}</title></rect>
-          ${text}</g>`;
-      })
-      .join("");
-    const stat = (label, value, sub) => `<div class="stat"><span class="muted small">${label}</span><b>${value}</b><span class="muted small">${sub}</span></div>`;
-    return `<div class="card spend-card">
-      <h2 class="flush">REMA-forbrug</h2>
-      ${seg}
-      <div class="stats spend-stats">
-        ${stat("Højeste", g.high ? kr0(g.high.spent) : "–", g.high ? esc(this._spendLabel(span, g.high.key)) : "")}
-        ${stat("Laveste", g.low ? kr0(g.low.spent) : "–", g.low ? esc(this._spendLabel(span, g.low.key)) : "")}
-        ${stat("Gennemsnit", kr0(g.avg), `pr. ${per}`)}
-        ${`<div class="stat save-stat"><span class="muted small">Sparet på tilbud</span><b>${kr0(g.saved_total)}</b><span class="muted small">i alt</span></div>`}
-      </div>
-      <svg class="spend-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="REMA-forbrug pr. ${per}">${bars}</svg>
-      <p class="muted small">Kun REMA 1000-kvitteringer. Viser de seneste ${n} ${per === "år" ? "år" : per + "er"}.</p>
-    </div>`;
-  }
 
   _budgetMonth(b) {
     const m = b.month;
@@ -6841,6 +6645,9 @@ const STYLE_BASE = `
     --rema-card: var(--ha-card-background, var(--card-background-color));
     --rema-subtle: var(--secondary-background-color);
     --rema-tint: color-mix(in srgb, var(--rema-accent) 12%, transparent);
+    /* The accent under white text, and as text on a light card: dark enough to read (4.5:1). */
+    --rema-fill: var(--rema-accent);
+    --rema-ink: var(--rema-accent);
     /* Bars that stay on screen while content scrolls under them: the card colour on the
        page background, so see-through (glass) themes don't show text behind them. */
     --rema-solid-card: linear-gradient(var(--card-background-color), var(--card-background-color)) var(--primary-background-color); }
@@ -7474,7 +7281,8 @@ const STYLE_BASE = `
     margin-top: 16px; padding: 12px 16px; background: var(--rema-solid-card); border: 1px solid var(--divider-color);
     border-radius: var(--ha-card-border-radius, 12px); box-shadow: 0 -2px 12px rgba(0, 0, 0, .12); }
   .toast { position: fixed; left: 50%; bottom: calc(24px + var(--rema-safe-bottom, env(safe-area-inset-bottom, 0px))); transform: translateX(-50%); background: var(--primary-text-color); color: var(--primary-background-color);
-    padding: 12px 20px; border-radius: 10px; z-index: 40; max-width: 90vw; box-shadow: 0 4px 12px rgba(0,0,0,.3); }
+    padding: 12px 20px; border-radius: 10px; z-index: 40; width: max-content; max-width: min(520px, calc(100vw - 24px)); box-sizing: border-box;
+    display: flex; align-items: center; gap: 14px; box-shadow: 0 4px 12px rgba(0,0,0,.3); }
   .budget-card .budget-left { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 8px; flex-wrap: wrap; }
   .budget-card .big { font-size: 28px; font-weight: 600; }
   .budget-card .big.over, .stat b.over { color: var(--rema-sale, #d33); }
@@ -7522,7 +7330,7 @@ const STYLE_BASE = `
   ul.purchases li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.15)); }
   ul.purchases .what { flex: 1; display: flex; flex-direction: column; }
   button.what.plain { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
-  .toast-btn { margin-left: 12px; background: none; border: 0; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 4px; }
+  .toast-btn { flex: none; margin: -8px -8px -8px 0; min-height: 44px; min-width: 44px; background: none; border: 0; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 4px 8px; }
   .timer-chip { font-variant-numeric: tabular-nums; font-size: 14px; padding: 2px 8px; border-radius: 12px; cursor: pointer; }
   .timer-chip:not(:empty) { background: var(--rema-sale, #d33); color: #fff; margin-right: 6px; }
   @media (max-width: 700px) {
@@ -8181,17 +7989,17 @@ const V3_METHODS = {
     const tiles = shown.map((e, i) => {
       const d = new Date(`${e.date}T12:00:00`), now = e.date === today, past = e.date < today;
       const day = e.day;
-      const dish = e.skipped ? "Springes over" : day?.dish || "Ingen ret";
+      const dish = e.skipped || !day?.dish || day?.type === "tom" ? "Tilføj middag" : day.dish;
       const type = day ? TYPE_LABELS[day.type] ?? "" : "";
       return `<button class="dtile${now ? " now" : ""}${past ? " past" : ""}${e.skipped ? " skipped" : ""}" data-action="${e.skipped ? "day-menu-skipped" : "day-menu"}" data-arg="${esc(e.plan.id)}|${esc(e.date)}" style="animation-delay:${i * 0.05}s">
         <span class="dt-day">${now ? "I aften" : V3.DAYS_LONG[d.getDay()]}</span><span class="dt-date">${d.getDate()}. ${V3.MONTHS[d.getMonth()]}</span>
-        ${V3.dishArt(e.skipped ? "" : dish)}<b>${esc(dish)}</b>
+        ${V3.dishArt(e.skipped || !day?.dish || day?.type === "tom" ? "" : dish)}<b>${esc(dish)}</b>
         <span class="dt-meta">${day?.total_minutes ? `${V3.ic("clock", 13)} ${day.total_minutes} min` : ""}${type ? `<span class="tag">${esc(type)}</span>` : ""}</span></button>`;
     }).join("");
     const dinners = (w?.entries || []).filter((e) => e.day && e.day.dish && !["rester", "egen", "tom"].includes(e.day.type)).length;
     const rest = (w?.entries || []).filter((e) => e.day && (e.day.type === "rester" || e.day.uses_leftovers_from)).length;
     const owner = (shown[0] || w?.entries?.[0] || { plan }).plan;
-    const left = owner.shopping.filter((l) => !l.buy_from && !l.buy_at && !l.sent && !l.bought && !l.cleared && !l.listed && !l.skipped).length;
+    const sent = this._sentState(owner);
     return `<div class="card plan-home">
       <div class="row between wrap"><div><div class="kicker">${esc(w ? `Madplan uge ${w.week}` : plan.title || "Madplan")}</div><h2>${idx === 0 ? "Denne uges aftensmad" : "Næste uges aftensmad"}</h2>
         <p class="sub">${owner.summary ? `${esc(owner.summary)} ` : ""}Tryk på en dag for at se opskriften eller skifte retten.</p></div>
@@ -8203,7 +8011,9 @@ const V3_METHODS = {
         <span class="pf-stat"><b class="num">${rest}</b><span>restedage</span></span>
         <span class="spacer"></span>
         <button class="btn" data-action="tab" data-arg="plan">Åbn madplanen</button>
-        ${left ? `<button class="btn primary" data-action="tab" data-arg="shopping">${V3.ic("bag", 16)} Indkøbslisten</button>` : `<span class="pill good">${V3.ic("check", 14)} Sendt til listen</span>`}
+        ${sent.basket ? `<button class="btn primary" data-action="tab" data-arg="shopping">${V3.ic("bag", 16)} Indkøbslisten</button>`
+          : sent.waiting ? `<button class="btn primary" data-action="sl-send" data-arg="all" ${this._busy ? "disabled" : ""}>${V3.ic("send", 16)} ${slVarer(sent.waiting)} mangler i ${esc(sent.places[0] || "butikken")}</button>`
+            : `<span class="pill good">${V3.ic("check", 14)} Sendt</span>`}
       </div></div>`;
   },
 
@@ -8220,7 +8030,7 @@ const V3_METHODS = {
         <button class="qgo" data-action="v3-qadd" aria-label="Tilføj">${V3.ic("plus", 22)}</button></div>
       <div class="qhits" id="v3-qhits" data-qhits>${this._v3QuickHits()}</div>
       ${!s.q && often.length ? `<div class="qchips"><span class="sub" style="margin:0 6px 0 0">Ofte købt</span>${often.map((i) => `<button data-action="v3-qfill" data-arg="${esc(V3.clean(i.name).split(/[ ,]/)[0])}">${esc(V3.clean(i.name).split(",")[0])}</button>`).join("")}</div>` : ""}
-      <div class="onlist"><span class="kicker">På ${esc(list?.name || this._listName())} · ${onList.length}</span><div class="ol-chips">${onList.slice(0, 40).map((i) => `<span class="olc">${i.amount > 1 ? `<b>${i.amount}×</b> ` : ""}${esc(i.name)}</span>`).join("") || '<span class="sub">Listen er tom.</span>'}</div></div>
+      <div class="onlist"><span class="kicker">På ${esc(list?.name || this._listName())} · ${onList.length}</span><div class="ol-chips">${onList.slice(0, 40).map((i) => `<span class="olc">${i.amount > 1 ? `<b>${i.amount}×</b> ` : ""}${esc(i.name)}</span>`).join("") || `<span class="sub">${this._plan && this._sentState(this._plan).basket ? `Tom. ${slVarer(this._sentState(this._plan).basket)} venter i Indkøb.` : "Listen er tom."}</span>`}</div></div>
     </div>`;
   },
 
@@ -8871,7 +8681,7 @@ Object.assign(V3_METHODS, {
     s.cmpLoading = key;
     this._ws("middagsro/baskets/compare", { plan_id: plan.id })
       .then((data) => { s.cmp[key] = { data }; })
-      .catch((err) => { s.cmp[key] = { error: err?.message || String(err) }; })
+      .catch((err) => { s.cmp[key] = { error: dansk(err) }; })
       .finally(() => { if (s.cmpLoading === key) s.cmpLoading = null; if (this._tab === "shopping") this._render(); });
   },
 
@@ -8965,7 +8775,7 @@ Object.assign(V3_METHODS, {
     const items = m.shop.items.map((it) => ({ product_id: it.product.id, packages: it.packages }));
     this._ws("middagsro/baskets/transfer", { target_entry_id: m.shop.entry_id, items })
       .then((result) => { m.result = result; })
-      .catch((err) => { m.error = err?.message || String(err); })
+      .catch((err) => { m.error = dansk(err); })
       .finally(() => { m.busy = false; if (this._modal === m) this._renderModal(); });
   },
 
@@ -9139,6 +8949,27 @@ Object.assign(V3_METHODS, {
         this._run(() => this._ws("middagsro/day/move", { plan_id: planId, date, direction }), direction === "up" ? "Retten er flyttet en dag tidligere." : "Retten er flyttet en dag senere.");
       },
       "v3-pw": () => { s.pw = Number(arg) || 0; s.pwPlan = this._plan?.id; this._render(); },
+      "first-count": () => {
+        const f = this._v3First(), [key, step] = String(arg).split("|");
+        if (key === "adults") f.adults = Math.max(1, Math.min(12, f.adults + Number(step)));
+        else if (Number(step) > 0 && f.kids.length < 12) f.kids.push(8);
+        else f.kids.pop();
+        this._render();
+      },
+      "first-allergy": () => {
+        const f = this._v3First(), on = !f.allergies.delete(arg);
+        if (on) f.allergies.add(arg);
+        if (arg === "nuts" && on) f.allergies.add("peanuts"); // most who can't have nuts can't have peanuts either
+        this._render();
+      },
+      "first-site": () => { const f = this._v3First(); if (!f.sites.delete(arg)) f.sites.add(arg); this._render(); },
+      "first-go": () => this._v3FirstGo(),
+      "recipes-find": () => { this._recipesSub = "sites"; this._goTab("recipes"); },
+      "v3-plan-pill": () => { s.planPill = s.planPill === arg ? null : arg; this._render(); },
+      "plan-home": () => {
+        const cut = String(arg).lastIndexOf("|"), name = String(arg).slice(0, cut), have = String(arg).slice(cut + 1) === "1";
+        this._editPlan(() => this._ws("middagsro/plan/home", { plan_id: this._plan.id, name, have }), have ? `${V3.cap(name)}: I har det.` : `${V3.cap(name)} er sat på listen.`);
+      },
       tab: () => {
         if (arg === "recipes" && this._tab !== "recipes") this._recipesSub = "collection";
         // The tab you are on, tapped again: back to the top.
@@ -9189,6 +9020,8 @@ Object.assign(V3_METHODS, {
     if (ds.bind?.startsWith("sl-") && this._slInput(el, ev)) return true;
     if (ds.bind === "v3qk") { if (ev.type === "input") this._v3QkInput(el); return true; }
     if (ds.bind === "v3amt") { s.amt = el.value; return true; }
+    if (ds.bind === "first-other") { this._v3First().other = el.value; return true; }
+    if (ds.bind === "first-age") { this._v3First().kids[Number(ds.field)] = Number(el.value); return true; }
     if (ds.bind === "v3q") {
       if (ev.type !== "input") return true;
       s.q = el.value;
@@ -9265,11 +9098,12 @@ Object.assign(V3_METHODS, {
     const d = new Date(`${e.date}T12:00:00`), now = e.date === today, past = e.date < today;
     const day = e.day;
     const arg = `${esc(e.plan.id)}|${esc(e.date)}`;
-    if (e.skipped || !day) {
+    const feast = feastName(e.date);
+    if (e.skipped || !day || day.type === "tom" || !day.dish) {
+      const action = e.skipped || !day ? "day-menu-skipped" : "day-menu";
       return `<div class="prow skipped${past ? " past" : ""}" style="animation-delay:${(i * 0.04).toFixed(2)}s">
-        <button class="pr-open" data-action="day-menu-skipped" data-arg="${arg}"><span class="pr-date"><span>${V3.DAYS[d.getDay()]}</span><b>${d.getDate()}</b><small>${V3.MONTHS[d.getMonth()]}</small></span>
-        ${V3.dishArt("", "pr-art")}<span class="pr-main"><b class="muted">Springes over</b><span class="pr-meta">Tryk for at ændre</span></span></button>
-        <div class="pr-tools"><button class="more-b" data-action="day-menu-skipped" data-arg="${arg}" aria-label="Mere">⋯</button></div></div>`;
+        <button class="pr-open" data-action="${action}" data-arg="${arg}"><span class="pr-date"><span>${V3.DAYS[d.getDay()]}</span><b>${d.getDate()}</b><small>${V3.MONTHS[d.getMonth()]}</small></span>
+        ${V3.dishArt("", "pr-art")}<span class="pr-main"><b class="muted">${feast ? `${esc(feast)}: ingen middag` : "Ingen middag"}</b>${past ? "" : `<span class="pr-meta"><span class="pr-add">+ Tilføj middag</span></span>`}</span></button></div>`;
     }
     const type = TYPE_LABELS[day.type] ?? day.type;
     const { recipe } = this._recipeForDay(e.plan, day);
@@ -9281,8 +9115,9 @@ Object.assign(V3_METHODS, {
       day.unsafe?.length && !past ? `<span class="tag t-bad">Har ${esc(slAnd(day.unsafe.map((u) => u.what)))} i</span>` : "",
       day.new_dish ? '<span class="tag t-new">Ny ret – godkend</span>' : "",
       day.ai_recipe ? '<span class="tag">AI-opskrift</span>' : "",
-      e.plan.surprise ? '<span class="tag">Overraskelse</span>' : "",
-      recipe?.times_planned ? `<span class="muted">lavet ${recipe.times_planned}×</span>` : "",
+      e.plan.surprise && !["rester", "egen", "fast"].includes(day.type) && !day.uses_leftovers_from ? '<span class="tag">Overraskelse</span>' : "",
+      day.makes_leftovers ? `<span class="muted">til ${1 + e.plan.days.filter((x) => x.uses_leftovers_from === day.date).length} aftener</span>` : "",
+      feast ? `<span class="muted">${esc(feast)}</span>` : "",
     ].join("");
     const grip = drag ? `<span class="pr-drag" title="Træk for at flytte" aria-label="Træk for at flytte ${esc(day.dish || "retten")}"><svg viewBox="0 0 12 20" aria-hidden="true"><g fill="currentColor"><circle cx="3" cy="3" r="1.6"/><circle cx="9" cy="3" r="1.6"/><circle cx="3" cy="10" r="1.6"/><circle cx="9" cy="10" r="1.6"/><circle cx="3" cy="17" r="1.6"/><circle cx="9" cy="17" r="1.6"/></g></svg></span>` : "";
     return `<div class="prow${now ? " now" : ""}${past ? " past" : ""}${drag ? " has-drag" : ""}"${drag ? ` data-date="${esc(e.date)}" data-plan="${esc(e.plan.id)}"` : ""} style="animation-delay:${(i * 0.04).toFixed(2)}s">${grip}
@@ -9298,6 +9133,7 @@ Object.assign(V3_METHODS, {
     const s = this._v3s();
     const cat = this._state.catalogs || {};
     if (!plan) {
+      if (this._state.set_up === false) return `<div class="v3">${this._v3FirstCard()}</div>`;
       return `<div class="v3">${this._v3GenCard("Lav madplan", true)}${this._freezerCard()}</div>`;
     }
     const { weeks, timeline } = this._v3AllWeeks();
@@ -9315,48 +9151,141 @@ Object.assign(V3_METHODS, {
     const past = upcoming.length && earlier.length
       ? `<details class="pr-past" data-fold="pastdays"${this._folds?.has("pastdays") ? " open" : ""}><summary>Tidligere i ugen · ${earlier.length} ${earlier.length === 1 ? "dag" : "dage"}</summary><div class="prows">${earlier.map((e, i) => this._v3Prow(e, i)).join("")}</div></details>`
       : "";
-    const left = owner.shopping.filter((l) => !l.buy_from && !l.buy_at && !l.sent && !l.bought && !l.cleared && !l.listed && !l.skipped).length;
     const lines = owner.shopping.filter((l) => !l.skipped).length;
-    const pill = owner.status === "generating" ? ["acc", "Laves …"] : owner.status === "sent" ? (left ? ["acc", `Sendt · ${left} nye varer`] : ["good", "Sendt til listen"]) : ["acc", "Kladde – ikke sendt endnu"];
+    const sent = this._sentState(owner);
+    const pill = owner.status === "generating" ? ["acc", "Laves …"] : sent.basket ? ["acc", "Ikke sendt"] : sent.waiting ? ["acc", `${slVarer(sent.waiting)} mangler i ${sent.places[0] || "butikken"}`] : lines ? ["good", "Sendt ✓"] : ["acc", "Ingen varer"];
     const title = timeline ? `Madplan uge ${w.week}` : owner.title;
     const first = w.entries[0]?.date, last = w.entries.at(-1)?.date;
     const fa = first ? new Date(`${first}T12:00:00`) : null, la = last ? new Date(`${last}T12:00:00`) : null;
     const period = fa && la ? (fa.getMonth() === la.getMonth() ? `${fa.getDate()}.–${la.getDate()}. ${V3.MONTHS_LONG[la.getMonth()]}` : `${fa.getDate()}. ${V3.MONTHS[fa.getMonth()]}–${la.getDate()}. ${V3.MONTHS[la.getMonth()]}`) : "";
     const over = latest && plan.budget && plan.total > plan.budget;
-    const broken = latest ? (plan.checklist || []).filter((c) => !c.ok) : [];
+    const broken = latest ? (plan.checklist || []).filter((c) => !c.ok && (this._hasPrices() || !/budget/i.test(c.requirement))) : [];
     const waiting = latest ? (plan.days || []).filter((d) => d.new_dish) : [];
-    const checklist = (plan.checklist || []).map((c) => `<li class="${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✗"} ${esc(c.requirement)}</li>`).join("");
+    const failed = latest ? plan.shopping.filter((l) => l.failed && !l.product && !l.skipped && !l.sent) : [];
+    const unsafe = latest ? plan.days.filter((d) => d.unsafe?.length && d.date >= today) : [];
+    const home = latest ? plan.check_home || [] : [];
+    const safety = this._state?.safety, checks = safety?.checks || [];
+    // A shop without prices knows only its offers: nothing is said about the budget.
+    const said = (plan.checklist || []).filter((c) => this._hasPrices() || !/budget/i.test(c.requirement));
+    const checklist = said.map((c) => `<li class="${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✗"} ${esc(c.requirement)}</li>`).join("");
     const mealie = this._state.mealie?.available ? `<button class="btn" data-action="mealie-sync" ${this._busy ? "disabled" : ""}>Sæt ugen i Mealie</button>` : "";
-    const actions = latest
-      ? `<button class="btn primary big" data-action="sl-ship" ${this._busy || !left ? "disabled" : ""}>${V3.ic("send", 18)} ${left ? `Send ${slVarer(left)} til butik` : "Sendt ✓"}</button>
-        ${plan.shopping.some((l) => l.buy_from) ? `<p class="sub later">+ ${plan.shopping.filter((l) => l.buy_from).length} varer købes senere – se Indkøb</p>` : ""}
-        <button class="btn" data-action="tab" data-arg="shopping">Se indkøbslisten</button><button class="btn" data-action="open-day" data-arg="">Start madlavning</button>${mealie}`
-      : `<button class="btn" data-action="tab" data-arg="shopping">Se indkøbslisten</button><button class="btn" data-action="open-day" data-arg="">Start madlavning</button>${mealie}`;
+    const busy = this._busy ? "disabled" : "";
+    const send = !latest ? "" : sent.basket
+      ? `<button class="btn primary big" data-action="sl-ship" ${busy}>${V3.ic("send", 18)} Send ${slVarer(sent.basket)} til butik</button>`
+      : sent.waiting ? `<button class="btn primary big" data-action="sl-send" data-arg="all" ${busy}>${V3.ic("send", 18)} Send ${slVarer(sent.waiting)} til ${esc(sent.places[0] || "butikken")}</button>` : "";
+    const actions = `${send}${latest && plan.shopping.some((l) => l.buy_from) ? `<p class="sub later">+ ${plan.shopping.filter((l) => l.buy_from).length} varer købes senere – se Indkøb</p>` : ""}
+        <button class="btn" data-action="tab" data-arg="shopping">Se indkøbslisten</button><button class="btn" data-action="open-day" data-arg="">Lav mad</button>${mealie}`;
+    // What is good to know but not needed every day: folded into small pills.
+    const open = s.planPill;
+    const pills = [
+      home.length && ["home", `Tjek hjemme · ${home.length}`],
+      checks.length && ["food", `Uden ${slAnd(checks)}`.replace(/^Uden (.)/, (x, c) => `Uden ${c.toLowerCase()}`)],
+      checklist && ["rules", broken.length ? `Ønsker · ${broken.length} holder ikke` : "Ønsker ✓"],
+    ].filter(Boolean);
+    const pillRow = pills.length ? `<div class="ph-pills">${pills.map(([k, l]) => `<button class="ph-pill${open === k ? " on" : ""}" data-action="v3-plan-pill" data-arg="${k}" aria-expanded="${open === k}">${esc(l)}</button>`).join("")}</div>` : "";
+    const homeRow = (x) => `<li><span><b>${esc(x.name)}</b> <span class="sub">${esc((x.days || []).join(", "))}</span></span>
+      <button class="btn small" data-action="plan-home" data-arg="${esc(x.name)}|1" ${busy}>Har</button><button class="btn small" data-action="plan-home" data-arg="${esc(x.name)}|0" ${busy}>Mangler</button></li>`;
+    const pillBody = open === "home" && home.length
+      ? `<div class="ph-open"><p class="sub">Opskrifterne bruger det. Har I det ikke, kommer det på listen.</p><ul class="home-list">${home.map(homeRow).join("")}</ul></div>`
+      : open === "food" && checks.length ? `<div class="ph-open"><p class="sub">Retterne og varerne er tjekket for ${esc(slAnd(checks))}. ${foodReads(safety)}</p></div>`
+        : open === "rules" && checklist ? `<div class="ph-open"><ul class="checklist">${checklist}</ul>${plan.deviations ? `<p class="sub">${esc(plan.deviations)}</p>` : ""}</div>` : "";
     const anim = this._v3Anim("plan", `${owner.id}|${idx}|${w.entries.length}`);
     return `${this._olderBanner()}${this._updateBanner(plan)}<div class="v3${anim}">
       <div class="card plan-head">
-        <div class="row between wrap">${weeks.length > 1 ? `<div class="seg">${weeks.map((x, i) => `<button class="${i === idx ? "on" : ""}" data-action="v3-pw" data-arg="${i}">Uge ${x.week}</button>`).join("")}</div>` : "<span></span>"}
-          <span class="row"><span class="pill ${pill[0]}">${pill[1]}</span><button class="help-q" data-action="plan-help" aria-expanded="${this._planHelp ? "true" : "false"}" aria-label="Hjælp" title="Hjælp">?</button></span></div>
-        <div class="ph-grid"><div><h2>${esc(title)}</h2>
-          <p class="sub">${esc(period)}${owner.summary ? ` · ${esc(owner.summary)}` : ""} Tryk på en dag for opskrift, skift og rester.</p></div>
-          <div class="ph-price${over ? " over" : ""}"><b class="num">${V3.krd(owner.total, 2)}</b><span>${lines} varer at købe${latest && plan.budget ? ` · budget ${kr0(plan.budget)}` : ""}</span></div></div>
-        ${over ? '<div class="banner warn">Planen er over budget. Prøv at lave en ny, eller ret budgettet i indstillingerne.</div>' : ""}
-        ${broken.length ? `<div class="banner warn">Planen holder ikke alt, I har bedt om:<ul class="checklist">${broken.map((c) => `<li class="bad">✗ ${esc(c.requirement)}</li>`).join("")}</ul>Tryk på retten for at skifte den ud, eller lav en ny madplan.</div>` : ""}
-        ${waiting.length ? `<div class="banner warn">${waiting.length === 1 ? "1 ny ret venter" : `${waiting.length} nye retter venter`} på godkendelse: ${waiting.map((d) => esc(d.dish)).join(", ")}. Listen sendes først, når de er godkendt eller skiftet ud – tryk på retten.</div>` : ""}
-        ${latest ? planNotes(plan) : ""}${this._foodChecked(plan)}
-        ${this._planHelp ? '<p class="sub help-text">Tryk på en ret for at se opskriften, skifte den ud eller flytte den. 👍, 👎 og ♥ gemmer retten i opskriftsamlingen – tryk igen for at fortryde.</p>' : ""}
-        ${latest ? this._inventoryUsage(plan) : ""}
-        ${dragging ? `<p class="dnd-hint"><span class="dnd-ic"><svg viewBox="0 0 12 20" aria-hidden="true"><g fill="currentColor"><circle cx="3" cy="3" r="1.6"/><circle cx="9" cy="3" r="1.6"/><circle cx="3" cy="10" r="1.6"/><circle cx="9" cy="10" r="1.6"/><circle cx="3" cy="17" r="1.6"/><circle cx="9" cy="17" r="1.6"/></g></svg></span>Træk i håndtaget til venstre for at flytte en ret til en anden dag – de andre retter rykker med.</p>` : ""}
+        <div class="row between ph-top">${weeks.length > 1 ? `<div class="seg">${weeks.map((x, i) => `<button class="${i === idx ? "on" : ""}" data-action="v3-pw" data-arg="${i}">Uge ${x.week}</button>`).join("")}</div>` : `<h2 class="ph-title">${esc(title)}</h2>`}
+          <span class="row"><span class="pill ${pill[0]}">${esc(pill[1])}</span><button class="help-q" data-action="plan-help" aria-expanded="${this._planHelp ? "true" : "false"}" aria-label="Hjælp" title="Hjælp">?</button></span></div>
+        <div class="ph-line"><span class="sub">${esc(period)}${owner.summary ? ` · ${esc(owner.summary)}` : ""}</span>
+          <span class="ph-price${over && this._hasPrices() ? " over" : ""}">${this._hasPrices() ? `<b class="num">${V3.krd(owner.total, 2)}</b> ` : ""}<span>${slVarer(lines)}</span></span></div>
+        ${this._planHelp ? '<p class="sub help-text">Tryk på en dag for opskriften. Der kan I også skifte retten, flytte den, ændre hvor mange der spiser, eller spise rester. Træk i ⋮⋮ for at flytte en ret. 👍, 👎 og ♥ gemmer retten i opskrifterne.</p>' : ""}
+        ${unsafe.length ? `<div class="banner error">${unsafe.length === 1 ? "1 ret passer" : `${unsafe.length} retter passer`} ikke til jer: ${unsafe.map((d) => `${esc(d.dish)} (${esc(slAnd(d.unsafe.map((u) => u.what)))})`).join(", ")}. Tryk på retten for at skifte den.</div>` : ""}
+        ${failed.length ? `<div class="banner warn"><div>${slVarer(failed.length)} blev ikke fundet, fordi ${esc(this._shopName())} ikke svarede: ${esc(slAnd(failed.slice(0, 3).map((l) => l.name)))}${failed.length > 3 ? " m.fl." : ""}.
+          <div class="row wrap"><button class="btn small primary" data-action="rematch-missing" ${busy}>Prøv igen</button></div></div></div>` : ""}
+        ${waiting.length ? `<div class="banner warn">${waiting.length === 1 ? "1 ny ret venter" : `${waiting.length} nye retter venter`} på godkendelse: ${waiting.map((d) => esc(d.dish)).join(", ")}. Tryk på retten.</div>` : ""}
+        ${over && this._hasPrices() ? '<div class="banner warn">Planen er over budget.</div>' : ""}
+        ${latest && plan.made?.few ? `<div class="banner info"><div>Kun ${plan.made.few} af jeres opskrifter passede, så nogle retter går igen.
+          <div class="row wrap"><button class="btn small" data-action="recipes-find" ${busy}>Find flere opskrifter</button></div></div></div>` : ""}
+        ${latest && plan.made?.by === "rules" ? `<div class="banner info">Lavet uden AI${plan.made.why ? `: ${esc(plan.made.why)}` : ""}. Retterne er valgt blandt jeres opskrifter.</div>` : ""}
+        ${pillRow}${pillBody}
         <div class="prows${dragging ? " dnd" : ""}">${rows || '<p class="sub">Ingen dage i ugen.</p>'}</div>
         ${past}
+        ${latest ? this._inventoryUsage(plan) : ""}
         ${latest ? this._lunchHtml(plan) : ""}
-        ${latest && (checklist || plan.deviations) ? `<details class="plan-checks"><summary>Krav-tjekliste</summary><ul class="checklist">${checklist}</ul>${plan.deviations ? `<p class="muted">${esc(plan.deviations)}</p>` : ""}</details>` : ""}
         <div class="vplan-actions">${actions}</div>
       </div>
       ${this._v3GenCard()}
       ${this._freezerCard()}
       <p class="sub cat-line">${esc([cat.current ? `Aktuel avis: ${cat.current.label || ""} (til ${shortDate(localDay(cat.current.valid_to))})` : "", cat.upcoming ? `Næste avis: ${cat.upcoming.label || ""} fra ${shortDate(localDay(cat.upcoming.valid_from))}` : "Næste uges avis er ikke udkommet endnu"].filter(Boolean).join(" · "))}</p>
     </div>`;
+  },
+
+  // Where a plan's items are: in its basket (not sent), on Middagsro's lists but not in the
+  // shop's own app (waiting), or there. "Sendt" is said only of the last.
+  _sentState(plan) {
+    const basket = (plan?.shopping || []).filter((l) => !l.buy_from && !l.skipped && !["listed", "sent", "buy_at", "cart", "bought", "done", "cleared"].some((k) => l[k])).length;
+    const rows = this._state?.lists ? this._slOpen(this._slItems()).filter((i) => (i.plan || i.came?.plan_id) === plan?.id && !i.late) : [];
+    const waiting = rows.filter((i) => !i.at && this._slCan(i.shop));
+    const places = [...new Set(waiting.map((i) => this._slPlace(this._slDest(i.shop, i.shop), i.shop)).filter(Boolean))];
+    return { basket, waiting: waiting.length, places };
+  },
+
+  /* A new family: who eats, what they can't eat, and where the recipes come from. Then the
+     first plan. The fields are the settings' own; nothing is planned for people made up. */
+  _v3First() {
+    if (!this._first) {
+      const set = this._state.settings || {}, home = set.household || [];
+      this._first = {
+        adults: Math.max(1, home.filter((x) => x.role !== "child").length || 2),
+        kids: home.filter((x) => x.role === "child").map((x) => Number(x.age) || 8),
+        allergies: new Set(set.allergies || []), other: set.allergies_other || "",
+        sites: new Set(set.recipe_sites || []), inPlan: !!set.recipe_sites_in_plan,
+      };
+    }
+    return this._first;
+  },
+
+  _v3FirstCard() {
+    const f = this._v3First(), busy = this._busy || this._state?.status?.state === "generating" ? "disabled" : "";
+    const stepper = (key, n, label, min) => `<div class="fs-row"><span id="fs-${key}">${label}</span>
+      <button class="pp-btn" data-action="first-count" data-arg="${key}|-1" aria-label="${label}: én færre" ${n <= min ? "disabled" : ""}>−</button>
+      <b class="ppl-n" aria-labelledby="fs-${key}" aria-live="polite">${n}</b>
+      <button class="pp-btn" data-action="first-count" data-arg="${key}|1" aria-label="${label}: én mere" ${n >= 12 ? "disabled" : ""}>+</button></div>`;
+    const ages = f.kids.map((age, i) => `<label class="fs-age">Barn ${i + 1}<select data-bind="first-age" data-field="${i}" aria-label="Alder, barn ${i + 1}">${Array.from({ length: 18 }, (_, a) => `<option value="${a}" ${a === age ? "selected" : ""}>${a} år</option>`).join("")}</select></label>`).join("");
+    const chip = (kind, key, label, on) => `<button class="chip${on ? " active" : ""}" data-action="first-${kind}" data-arg="${esc(key)}" aria-pressed="${on}">${esc(label)}</button>`;
+    const allergies = (this._state.options?.allergies || Object.keys(ALLERGY_LABELS)).map((k) => chip("allergy", k, ALLERGY_LABELS[k] || k, f.allergies.has(k))).join("");
+    const sites = (this._state.recipe_sites || []).map((x) => chip("site", x.id, x.name, f.sites.has(x.id))).join("");
+    return `<div class="card first">
+      <h2>Lav jeres første madplan</h2>
+      <p class="sub">To ting først, så passer mængderne og maden til jer.</p>
+      <h3>Hvem spiser med?</h3>
+      ${stepper("adults", f.adults, "Voksne", 1)}${stepper("kids", f.kids.length, "Børn", 0)}
+      ${ages ? `<div class="fs-ages">${ages}</div>` : ""}
+      <h3>Er der noget, I ikke kan tåle?</h3>
+      <div class="chips wrap">${allergies}</div>
+      <label class="field">Andet <input type="text" data-bind="first-other" value="${esc(f.other)}" placeholder="Fx kiwi"></label>
+      ${sites ? `<h3>Opskrifter fra</h3><p class="sub">${esc(genitive(this._shopName()))} egne opskrifter er altid med.</p><div class="chips wrap">${sites}</div>` : ""}
+      <div class="row wrap gen-go"><button class="btn primary big" data-action="first-go" ${busy}>${AI_ICON} Lav madplanen</button></div>
+      <p class="sub">Butik: ${esc(this._shopName())}. Alt kan ændres under Indstillinger.</p>
+    </div>`;
+  },
+
+  async _v3FirstGo() {
+    const f = this._v3First(), base = clone(this._formBase || this._state.settings);
+    const adult = (i) => ({ role: "adult", age: 40, sex: i % 2 ? "male" : "female" });
+    const settings = {
+      ...base,
+      household: [...Array.from({ length: f.adults }, (_, i) => adult(i)), ...f.kids.map((age, i) => ({ role: "child", age, sex: i % 2 ? "male" : "female" }))],
+      allergies: [...f.allergies],
+      peanuts_ok: f.allergies.has("nuts") && !f.allergies.has("peanuts"),
+      allergies_other: f.other.trim(),
+      recipe_sites: [...f.sites],
+      recipe_sites_in_plan: f.sites.size > 0,
+    };
+    await this._run(async () => {
+      const saved = await this._ws("middagsro/settings", { settings, base });
+      this._setForm(saved || settings);
+      this._first = null;
+      await this._generate();
+    }, GENERATING_MESSAGE);
   },
 
   /* Ny madplan: first day, wishes, the days, and the two buttons. */
@@ -9418,7 +9347,7 @@ Object.assign(V3_METHODS, {
     return `<div class="rgrid">${list.map((r, i) => `<div class="rcard" style="animation-delay:${Math.min(i, 20) * 0.025}s">
         <button class="rc-open" data-action="rc-open" data-arg="${esc(r.id)}">${V3.dishArt(r.name, "rc-art")}${r.favorite ? '<span class="rc-heart">♥</span>' : r.rating === "dislike" ? '<span class="rc-heart no">👎</span>' : ""}
         <b>${esc(r.name)}</b>
-        <span class="vrc-meta">${src(r) ? `<span class="tag">${esc(src(r))}</span>` : ""}${r.type === "vegetar" ? '<span class="tag t-veg">Vegetar</span>' : ""}<span>${r.times_planned ? `lavet ${r.times_planned}×` : "ikke lavet endnu"}${r.total_minutes ? ` · ${r.total_minutes} min` : ""}</span>${this._hasPrices() && !r.ready && r.missing ? `<span class="tag t-new">Mangler ${r.missing} ${r.missing === 1 ? "vare" : "varer"}</span>` : ""}</span></button>
+        <span class="vrc-meta">${src(r) ? `<span class="tag">${esc(src(r))}</span>` : ""}${r.type === "vegetar" ? '<span class="tag t-veg">Vegetar</span>' : ""}<span>${[r.times_planned ? `planlagt ${r.times_planned}×` : "", r.total_minutes ? `${r.total_minutes} min` : ""].filter(Boolean).join(" · ")}</span>${this._hasPrices() && !r.ready && r.missing ? `<span class="tag t-new">Mangler ${r.missing} ${r.missing === 1 ? "vare" : "varer"}</span>` : ""}</span></button>
         ${this._recipeRateButtons(r)}</div>`).join("")}</div>`;
   },
 
@@ -9435,7 +9364,7 @@ Object.assign(V3_METHODS, {
         <div class="qbar small">${V3.ic("plus", 18)}<input type="url" inputmode="url" data-bind="rc" data-field="link" value="${esc(this._rc.link)}" placeholder="Indsæt et link til en opskrift" aria-label="Link til en opskrift">
           <button class="qgo" data-action="rc-import" ${this._rc.importing ? "disabled" : ""} aria-label="Hent opskrift">${this._rc.importing ? '<span class="spinner small"></span>' : V3.ic("plus", 18)}</button></div>
         <div class="row wrap" style="margin-top:12px">
-          <button class="btn" data-action="rc-scan" ${this._rc.scanning ? "disabled" : ""}>${this._rc.scanning ? '<span class="spinner small"></span> Læser opskriften …' : `${CAMERA_ICON} Scan fra kogebog`}</button>
+          <button class="btn scan-btn" data-action="rc-scan" ${this._rc.scanning ? "disabled" : ""}>${this._rc.scanning ? '<span class="spinner small"></span> Læser opskriften …' : `${CAMERA_ICON} Scan fra kogebog`}</button>
           <input type="file" id="scan-input" accept="image/*" multiple hidden>
           <button class="btn" data-action="rc-new">Skriv selv</button></div>
         <p class="foot">Opskriften hentes fra siden eller billedet, og du kan rette den, før den gemmes. Linket og billederne gemmes ikke. Tag gerne flere billeder, hvis opskriften fylder mere end én side.</p>
@@ -9635,7 +9564,7 @@ Object.assign(V3_METHODS, {
     if (!el) return;
     const k = this._v3Qk();
     // Indkøb has its own field for adding, and its own buttons at the bottom.
-    const hide = !this._state || (this._tab === "shopping" && !k.open) || this.hasAttribute("embed") || (!!this._modal && !k.open);
+    const hide = !this._state || ((this._tab === "shopping" || this._tab === "settings") && !k.open) || this.hasAttribute("embed") || (!!this._modal && !k.open);
     el.hidden = hide;
     if (hide || k.open) return;
     if (el.dataset.built === "fab") return;
@@ -9935,7 +9864,6 @@ const SL_METHODS = {
     return this._sl;
   },
 
-  _slWide() { return matchMedia("(min-width: 901px)").matches; },
 
   _slLogo(shop) {
     return shop ? this._chainLogo(shop, "tiny") : '<span class="chain-logo tiny" style="--c:#7a869c"><span>?</span></span>';
@@ -10005,7 +9933,7 @@ const SL_METHODS = {
         const called = line.must_have || line.added || !line.name;
         const name = called && p ? V3.clean(p.name) : this._freeName(line);
         push({ key: `l${line.id}`, kind: "line", line, plan, came, shop: main, late: line.buy_from || "", name,
-          sub: p ? about(p, name) : need, qty: line.packages || 1, price: line.cost || null,
+          sub: p ? about(p, name) : [need, line.not_sold ? line.note : ""].filter(Boolean).join(" · "), qty: line.packages || 1, price: line.cost || null,
           done: !!line.bought, skipped: !!line.skipped, at: "", g: group(line, name), img: p?.image });
       }
     }
@@ -10074,7 +10002,6 @@ const SL_METHODS = {
 
   _slCan(shop) { return this._slDests(shop).length > 0; },
 
-  _slUnsent(items) { return this._slOpen(items).filter((i) => !i.at && this._slCan(i.shop)); },
 
   /* ---------------------------------------------------------------- the page */
   _shoppingView() {
@@ -10086,7 +10013,8 @@ const SL_METHODS = {
     const seg = `<div class="sl-seg" role="tablist">${[["plan", "Madplan", ""], ["list", "Lister", ""], ["spar", "Spar", save >= 1 ? `<em>${kr0(save)}</em>` : ""], ["off", "Tilbud", ""]]
       .map(([k, n, e]) => `<button role="tab" data-action="sl-tab" data-arg="${k}" aria-selected="${s.tab === k}">${n}${e}</button>`).join("")}</div>`;
     if (s.tab === "plan") return `<div class="sl sl-page">${seg}</div>${this._slBasket()}`;
-    const go = open.some((i) => !i.noTick), can = open.some((i) => this._slCan(i.shop));
+    // "Send varer" when something isn't in the shop's app yet, or could be moved to another place.
+    const go = open.some((i) => !i.noTick), can = open.some((i) => this._slCan(i.shop) && (!i.at || this._slDests(i.shop).length > 1));
     const act = s.tab === "list" && (go || can)
       ? `<div class="sl-act"><div>${go ? `<button class="sl-btn${can ? "" : " p"}" data-action="sl-go">${V3.ic("bag", 20)}Handl nu</button>` : ""}${can ? `<button class="sl-btn p" data-action="sl-send" data-arg="${esc(s.shop)}" ${this._busy ? "disabled" : ""}>${V3.ic("send", 19)}Send varer</button>` : ""}</div></div>` : "";
     return `<div class="sl sl-page">${seg}${s.tab === "off" ? this._slOffers() : s.tab === "spar" ? this._slSave(items, compare) : `${this._slAdd()}${this._slList(items)}`}${act}</div>`;
@@ -10152,7 +10080,7 @@ const SL_METHODS = {
               <span class="limg">${V3.pic(p?.image, V3.groupOf(line.name))}</span>
               <div class="what">
                 <span class="title"><b>${esc(line.must_have || line.added || !line.name ? (p ? V3.clean(p.name) : this._freeName(line)) : this._freeName(line))}</b> ${badges}</span>
-                <span class="muted">${need ? `${esc(need)} · ` : ""}${esc(p ? `${V3.clean(p.name)}${p.underline ? ` · ${p.underline.toLowerCase()}` : ""}` : this._state?.shop?.bilka_cart ? "Vælg en vare" : "Tilføjes som fritekst")}</span>
+                <span class="muted">${need ? `${esc(need)} · ` : ""}${esc(p ? `${V3.clean(p.name)}${p.underline ? ` · ${p.underline.toLowerCase()}` : ""}` : line.not_sold ? "Skrives på listen, som den står" : this._state?.shop?.bilka_cart ? "Vælg en vare" : "Tilføjes som fritekst")}</span>
                 ${line.offer_name && !line.offer_missed ? `<span class="muted">Avisvare: ${esc(line.offer_name)}${line.swapped_from ? ` – i stedet for ${esc(line.swapped_from)}` : ""}</span>` : ""}
                 ${this._unsafe(line).length ? "" : this._foodNote(line)}
                 ${line.note ? `<span class="note">${esc(line.note)}</span>` : ""}
@@ -10176,15 +10104,16 @@ const SL_METHODS = {
         <div class="row between wrap"><div><h1>Indkøb ${esc(dayShort(lateDay))}</h1><p class="muted">Tilbud, der først gælder fra ${esc(dayShort(lateDay))}.</p></div><div class="price"><span class="big">${kr(sum(lateLines))}</span></div></div>
         <ul class="lines">${lateLines.map(row).join("")}</ul>${this._shopSearchHtml("late")}
         <div class="row wrap actions"><button class="btn primary" data-action="sl-ship" data-arg="late" ${busy || (lateReady.length ? "" : "disabled")}>Send ${slVarer(lateReady.length)} til butik</button></div></div>` : "";
-    const last = plan.last_listed;
+    const last = plan.last_listed, st = this._sentState(plan), onward = st.places[0] || "butikken";
     return `${pick}<div class="shopv">${older}${this._inventoryUsage(plan, null, true)}<div class="card shop-card">
       <div class="row between wrap">
-        <div><div class="kicker">Indkøbsliste · ${esc(plan.title || "Madplan")}</div><h1>${ready.length ? slVarer(ready.length) : gone ? "Alt er sendt" : "Ingen varer"}</h1>${lateLines.length ? `<p class="muted">plus ${slVarer(lateLines.length)} ${esc(dayShort(lateDay))}</p>` : ""}</div>
+        <div><div class="kicker">Indkøbsliste · ${esc(plan.title || "Madplan")}</div><h1>${ready.length ? slVarer(ready.length) : gone ? (st.waiting ? "På listen" : "Alt er sendt") : "Ingen varer"}</h1>${lateLines.length ? `<p class="muted">plus ${slVarer(lateLines.length)} ${esc(dayShort(lateDay))}</p>` : ""}</div>
         <div class="row shop-head"><div class="price ${plan.budget && plan.total > plan.budget ? "over" : ""}"><span class="big">${kr(gone ? sum(mainLines) : plan.total)}</span>
           <span class="muted">${!this._hasPrices() ? "tilbudsvarerne" : gone ? `hele planen ${kr(plan.total)}` : plan.budget ? `budget ${kr(plan.budget)}` : ""}</span></div>
           <span class="store-badge" title="Butik: ${esc(this._slShop(main))}">${this._chainLogo(main, "big")}</span></div>
       </div>
-      ${gone ? `<div class="banner info sent-banner"><span>✓ ${gone === 1 ? "1 vare er" : `${gone} varer er`} sendt til Lister${last?.at ? ` ${esc(sentWhen(last.at))}` : ""}. Kurven her har kun det, der ikke er sendt endnu.</span>${last ? `<button class="btn small" data-action="sl-takeback" ${busy}>Genskab seneste kurv</button>` : ""}</div>` : ""}
+      ${st.waiting ? `<div class="banner warn sent-banner"><span><b>${slVarer(st.waiting)} mangler i ${esc(onward)}.</b> De ligger på Lister her.</span><button class="btn small primary" data-action="sl-send" data-arg="all" ${busy}>Send dem nu</button></div>` : ""}
+      ${gone ? `<div class="banner info sent-banner"><span>${gone === 1 ? "1 vare" : `${gone} varer`} fra planen er på Lister${last?.at ? ` (${esc(sentWhen(last.at))})` : ""}. Her er kun det, der ikke er sendt.</span>${last ? `<button class="btn small" data-action="sl-takeback" ${busy}>Tag dem tilbage hertil</button>` : ""}</div>` : ""}
       ${cleared ? `<div class="banner info"><span>${cleared === 1 ? "1 vare blev fjernet" : `${cleared} varer blev fjernet`}, da I ryddede listen.</span><button class="btn small" data-action="sl-refill" ${busy}>Læg tilbage her</button></div>` : ""}
       ${this._reviewHtml(plan, mainLines)}
       ${mainLines.length ? '<p class="muted small">Tryk på en vare for at rette antal, skifte den ud eller slette den.</p>' : '<p class="muted">Kurven er tom. Søg en vare frem nedenfor for at tilføje den.</p>'}
@@ -10194,7 +10123,8 @@ const SL_METHODS = {
       ${compare?.loading ? '<p class="muted small"><span class="spinner small"></span> Sammenligner med de andre butikkers tilbud …</p>' : ""}
       ${sections}
       ${this._shopSearchHtml("main")}
-      <div class="row wrap actions"><button class="btn primary sl-shipbtn" data-action="sl-ship" data-arg="main" ${busy || (ready.length ? "" : "disabled")}>${ready.length ? `Send ${slVarer(this._slReady(plan, false).all.length)} til butik` : "Alt er sendt ✓"}</button></div>
+      <div class="row wrap actions">${ready.length ? `<button class="btn primary sl-shipbtn" data-action="sl-ship" data-arg="main" ${busy}>Send ${slVarer(this._slReady(plan, false).all.length)} til butik</button>`
+        : st.waiting ? `<button class="btn primary sl-shipbtn" data-action="sl-send" data-arg="all" ${busy}>Send ${slVarer(st.waiting)} til ${esc(onward)}</button>` : `<button class="btn primary sl-shipbtn" disabled>Alt er sendt ✓</button>`}</div>
       <details class="shopping-tools" data-fold="sltools"${this._folds?.has("sltools") ? " open" : ""}><summary>Flere muligheder</summary><div class="row wrap">${this._slMenu().map(([action, arg, name, text]) => `<button class="btn small" data-action="${action}" data-arg="${arg}" title="${esc(text)}" ${busy}>${name}</button>`).join("")}</div></details>
     </div>${late}</div>`;
   },
@@ -10241,7 +10171,11 @@ const SL_METHODS = {
   },
 
   _slShipSheet(m) {
+    if (m.busy === "ship") return this._slSheet("Sender …", '<p class="sl-mut"><span class="spinner small"></span> Varerne lægges på listen.</p>');
     const plan = this._plan, { all, waits } = this._slReady(plan, m.arg === "late");
+    // Items Middagsro isn't sure of are answered first, here in the sheet.
+    const ask = (this._state?.settings?.uncertain_items || "review") === "review" ? all.filter((l) => this._needsReview(l)) : [];
+    if (ask.length) return this._slSheet(ask.length === 1 ? "Tjek 1 vare først" : `Tjek ${ask.length} varer først`, `${this._reviewHtml(plan, ask, true)}`);
     if (!all.length) return waits.length ? this._slSheet("Ingen varer er klar", `${this._slFoodSum([], waits)}<button class="sl-btn p w" data-action="sl-close">Se varerne</button>`) : "";
     const main = this._storeId(), prices = this._hasPrices(), best = this._slPicks(all, "best"), sum = (p) => p.reduce((t, x) => t + (x.cost || 0), 0);
     const saving = prices ? sum(this._slPicks(all, main)) - sum(best) : 0;
@@ -10251,20 +10185,28 @@ const SL_METHODS = {
     const opt = (id, name, text, price) => `<button class="sl-op" role="radio" data-action="sl-shipsel" data-arg="${esc(id)}" aria-checked="${m.to === id}" ${m.busy ? "disabled" : ""}><i></i><span><b>${name}</b><span class="sl-sm">${text}</span></span><span class="r sl-num">${price}</span></button>`;
     const options = [];
     if (saving > 0.5) options.push(opt("best", `Hvor det er billigst <span class="sl-tag">−${kr(saving)}</span>`, split.map(([id, n]) => `${esc(this._slShop(id))} ${n}`).join(" · "), kr(sum(best))));
-    options.push(opt(main, esc(this._slShop(main)), `Alle ${slVarer(all.length)}`, prices ? kr(sum(this._slPicks(all, main))) : ""));
+    options.push(opt(main, esc(this._slShop(main)), (all.length === 1 ? "1 vare" : `Alle ${slVarer(all.length)}`), prices ? kr(sum(this._slPicks(all, main))) : ""));
     for (const id of this._slOrder([]).filter((x) => x && x !== main)) {
       const store = this._slStore(id);
       if (!store) { options.push(opt(id, esc(this._slShop(id)), "Kender kun tilbudspriser", "")); continue; }
       const got = this._slShopPrices(id), picks = got ? this._slPicks(all, id) : [];
       const lack = all.filter((l) => !picks.some((x) => x.line_id === l.id)).map((l) => l.name);
       options.push(opt(id, esc(this._slShop(id)), !got ? '<span class="spinner small"></span> Finder priserne …' : got.failed ? "Svarer ikke lige nu" : lack.length
-        ? `${picks.length} af ${slVarer(all.length)}. ${esc(slAnd(lack.slice(0, 2)))}${lack.length > 2 ? " m.fl." : ""} bliver her` : `Alle ${slVarer(all.length)}`, picks.length ? kr(sum(picks)) : ""));
+        ? `${picks.length} af ${slVarer(all.length)}. ${esc(slAnd(lack.slice(0, 2)))}${lack.length > 2 ? " m.fl." : ""} bliver her` : (all.length === 1 ? "1 vare" : `Alle ${slVarer(all.length)}`), picks.length ? kr(sum(picks)) : ""));
     }
     const picks = this._slPicks(all, m.to), week = this._state.budget?.week, over = week && prices ? Math.round(sum(picks) - week.remaining) : 0;
     const now = plan.start_date <= localToday();
     return this._slSheet(`Send ${slVarer(all.length)} til butik`, `<p class="sl-mut">Varerne kommer på butikkens liste under Lister.</p><div role="radiogroup" aria-label="Butik">${options.join("")}</div>
       ${this._slFoodSum(all, waits)}${m.error ? `<div class="banner error">${esc(m.error)}</div>` : ""}${over > 0 && now ? `<p class="sl-sm">De bringer ugen ca. ${kr0(over)} over madbudgettet.</p>` : ""}
-      <button class="sl-btn p w" data-action="sl-doship" ${m.busy || !picks.length ? "disabled" : ""}>${m.busy ? '<span class="spinner small"></span> Sender …' : picks.length ? `Send ${slVarer(picks.length)}` : "Intet at sende"}</button>`);
+      ${this._sls().dest._auto != null ? `<button class="sl-ck" role="checkbox" data-action="sl-auto" aria-checked="${!!this._sls().dest._auto}" ${m.busy ? "disabled" : ""}><i>${V3.ic("check", 16)}</i><b>Send dem videre til ${esc(this._slOnward(m.to === "best" ? null : m.to))}</b></button>` : ""}
+      <button class="sl-btn p w" data-action="sl-doship" ${m.busy || !picks.length ? "disabled" : ""}>${m.busy ? '<span class="spinner small"></span> Sender …' : picks.length ? `Send ${slVarer(picks.length)}${this._sls().dest._auto ? ` til ${esc(this._slOnward(m.to === "best" ? null : m.to))}` : ""}` : "Intet at sende"}</button>`);
+  },
+
+  // Where a shop's items go after its list here (REMA-appen, eTilbudsavis, a basket).
+  _slOnward(shop) {
+    const ids = shop ? [shop] : this._slOrder([]).filter(Boolean).slice(0, 2);
+    const names = [...new Set(ids.filter((id) => this._slCan(id)).map((id) => this._slPlace(this._slDest(id, id), id)).filter(Boolean))];
+    return names.length ? slAnd(names) : "butikkens app";
   },
 
   // Put picks on the shops' lists, and say where they went.
@@ -10282,6 +10224,44 @@ const SL_METHODS = {
     });
   },
 
+
+  // "Send til butik": the items go on the shop's list here, and then (asked the first time,
+  // remembered after) on to the shop's own app or eTilbudsavis in the same sheet.
+  async _slShipThen(m) {
+    const s = this._sls(), plan = this._plan, main = this._storeId();
+    const lines = this._slReady(plan, m.arg === "late").all, picks = this._slPicks(lines, m.to);
+    if (!plan || !picks.length || m.busy) return;
+    const shops = this._slOrder([]).filter((id) => picks.some((x) => (x.dealer_id || main) === id));
+    let count = 0, ok = false;
+    m.busy = "ship";
+    this._renderModal();
+    this._compare = null;
+    await this._editPlan(async () => {
+      count = (await this._ws("middagsro/list/put", { plan_id: plan.id, picks: picks.map(({ cost, ...pick }) => pick) })).count;
+      ok = true;
+    }, null);
+    m.busy = false;
+    if (this._modal !== m) return;
+    const key = m.arg === "late" ? "late" : shops.length === 1 ? shops[0] : "all";
+    const next = { kind: "sl-send", arg: key, after: { count, shops }, stay: new Set(this._slGroups(key).map((g) => g.key)) };
+    if (!ok || !this._slGroups(key).length) {
+      this._modal = null;
+      this._renderModal();
+      if (ok) this._say(`${slVarer(count)} er på listen til ${slAnd(shops.map((id) => this._slShop(id)))}.`);
+      return;
+    }
+    if (s.dest._auto === false) {
+      this._modal = null;
+      this._renderModal();
+      this._say(`${slVarer(count)} er på listen til ${slAnd(shops.map((id) => this._slShop(id)))}.`);
+      this._toastAction = { label: "Send videre", action: "sl-send", arg: key };
+      this._renderToast();
+      return;
+    }
+    this._modal = next;
+    if (s.dest._auto === true) return this._slDoSend(next);
+    this._renderModal();
+  },
 
   _slAdd() {
     const s = this._sls();
@@ -10328,7 +10308,7 @@ const SL_METHODS = {
     const main = this._storeId();
     const avis = this._remaAvisMatches(q);
     let data = { products: [], offers: [], best: null }, error = "";
-    try { data = await this._ws("middagsro/search/everywhere", { query: q }); } catch (err) { error = err?.message || String(err); }
+    try { data = await this._ws("middagsro/search/everywhere", { query: q }); } catch (err) { error = dansk(err); }
     const own = await avis;
     if (s.q.trim() !== q) return; // typed on since
     const best = (source, id) => data.best?.source === source && String(data.best.id) === String(id);
@@ -10440,7 +10420,7 @@ const SL_METHODS = {
     const ids = rows.filter((i) => i.kind === "line").map((i) => i.line.id);
     const missing = shop === this._storeId() && !day ? (plan?.missing_products || []).filter((m) => ids.includes(m.id)) : [];
     const check = !fold && missing.length ? `<div class="banner warn"><div><b>${slVarer(missing.length)} mangler et match</b> og er ikke sendt: ${esc(slAnd(missing.map((m) => m.name)))}. Tryk på varen for at vælge en, eller <button class="link" data-action="rematch-missing">søg igen</button>.</div></div>` : "";
-    const send = open.length && this._slCan(shop) ? `<button class="sl-btn s t" data-action="sl-send" data-arg="${esc(key)}" ${this._busy ? "disabled" : ""}>${V3.ic("send", 17)}Send varer</button>` : "";
+    const send = open.some((i) => !i.at || this._slDests(shop).length > 1) && this._slCan(shop) ? `<button class="sl-btn s t" data-action="sl-send" data-arg="${esc(key)}" ${this._busy ? "disabled" : ""}>${V3.ic("send", 17)}Send varer</button>` : "";
     return `<section class="sl-card sl-sec"><div class="sl-sh"><button class="sl-tg" data-action="sl-fold" data-arg="${esc(key)}" aria-expanded="${!fold}">${this._slLogo(shop)}<span><h2>${esc(this._slShop(shop))}${day ? ` · fra ${esc(dayShort(day))}` : ""}</h2>
       <span class="sl-sm sl-num">${open.length ? slVarer(open.length) : done.length ? "Alt er købt" : "Ingen varer"}${sum ? ` · ${kr0(sum)}` : ""}${day ? " · tilbud, der først gælder der" : ""}</span></span></button>${send}</div>
       ${open.length ? `<div class="sl-wo sl-sm">${esc(this._slWhere(open))}</div>` : ""}
@@ -10456,7 +10436,7 @@ const SL_METHODS = {
       : `<button class="sl-bx" data-action="sl-tick" data-arg="${esc(i.key)}" aria-pressed="${i.done}" aria-label="${esc(i.name)} er købt"><i>${V3.ic("check", 18)}</i></button>`;
     return `<div class="sl-li${i.done ? " on" : ""}${i.skipped ? " out" : ""}">${tick}<span class="sl-im">${V3.pic(i.img, i.g)}</span>
       <button class="sl-mid" data-action="sl-item" data-arg="${esc(i.key)}"><span><b>${i.qty > 1 ? `${i.qty} × ` : ""}${esc(i.name)} ${tags}</b>
-        <small>${i.sub ? `<span class="sl-one">${esc(i.sub)}</span>` : ""}${from ? `<span class="sl-tag g">${esc(from)}</span>` : ""}${cheap ? `<span class="s">Spar ${kr(cheap.saving)} i ${esc(this._chainName(cheap.dealer_id))}</span>` : ""}</small>${this._foodNote(i.line || i.came)}</span>
+        <small>${i.sub ? `<span class="sl-one">${esc(i.sub)}</span>` : ""}${from ? `<span class="sl-tag g">${esc(from)}</span>` : ""}${i.line?.stuck || i.line?.put_again || i.line?.sending ? `<span class="sl-tag g">Venter på ${esc(this._slAppName())}</span>` : ""}${cheap ? `<span class="s">Spar ${kr(cheap.saving)} i ${esc(this._chainName(cheap.dealer_id))}</span>` : ""}</small>${this._foodNote(i.line || i.came)}</span>
         <span class="sl-pr sl-num">${i.price ? `${i.about ? "ca. " : ""}${kr(i.price)}` : ""}</span></button></div>`;
   },
 
@@ -10476,7 +10456,7 @@ const SL_METHODS = {
     const none = !(this._state.settings.chains || []).length ? 'Vælg de andre butikker, I kommer i, under <button class="link" data-action="settings-open" data-arg="chains">Indstillinger</button>.'
       : got >= 1 ? "" : "Her står der, når en vare i Lister er billigere i en af jeres andre butikker.";
     const card = compare?.loading && !found.length ? '<div class="sl-card"><p class="sl-sm"><span class="spinner small"></span> Sammenligner med de andre butikkers tilbud …</p></div>'
-      : `<div class="sl-card"><h2>${found.length ? `Spar ${kr(saving)}` : "Ingen varer er billigere andre steder"}</h2><p class="sl-sm">${found.length ? `${slVarer(found.length)} koster mindre i en anden af jeres butikker. Så lander det samlede køb på ${kr(total - saving)}` : none}${got >= 1 ? ` I sparer allerede ${kr(got)} på det, der ligger i andre butikker end ${esc(this._slShop(main))}.` : ""}</p>
+      : `<div class="sl-card"><h2>${found.length ? `Spar ${kr(saving)}` : (this._state.settings.chains || []).some((id) => id !== main) && compare && !compare.loading ? "Ingen varer er billigere andre steder" : "Spar"}</h2><p class="sl-sm">${found.length ? `${slVarer(found.length)} koster mindre i en anden af jeres butikker. Så lander det samlede køb på ${kr(total - saving)}` : none}${got >= 1 ? ` I sparer allerede ${kr(got)} på det, der ligger i andre butikker end ${esc(this._slShop(main))}.` : ""}</p>
         ${found.map((x) => `<div class="sl-sv">${this._slLogo(x.dealer_id)}<span><b>${esc(x.heading)}</b><span class="sl-sm">${esc([x.quantity, x.price != null ? kr(x.price) : ""].filter(Boolean).join(" · "))} i stedet for ${esc(x.i.name)} til ${kr(x.i.price)}</span> <span class="sl-tag">−${kr(x.saving)}</span></span><button class="sl-btn s" data-action="sl-switch" data-arg="${esc(x.i.key)}|${esc(x.dealer_id)}" ${busy}>Flyt</button></div>`).join("")}
         ${found.length > 1 ? `<button class="sl-btn p w" data-action="sl-switchall" ${busy}>Flyt alle ${found.length}, og spar ${kr(saving)}</button>` : ""}</div>`;
     return `${sum}${card}<div class="v3">${this._v3Compare({ id: null, list: compare?.sig || "", count: open.length })}</div>`;
@@ -10566,6 +10546,14 @@ const SL_METHODS = {
     const name = (g) => `${this._slShop(g.shop)}${g.key === "late" ? ` · fra ${dayShort(g.rows[0].late)}` : ""}`;
     const send = jobs.reduce((t, j) => t + j.ready.length, 0), move = jobs.reduce((t, j) => t + (j.go ? j.move.length : 0), 0);
     const label = [send ? `Send ${slVarer(send)}` : "", move ? `${send ? "flyt" : "Flyt"} ${send ? move : slVarer(move)}` : ""].filter(Boolean).join(" og ");
+    if (m.after) {
+      const places = [...new Set(jobs.filter((j) => j.to).map((j) => this._slPlace(j.to, j.shop)))];
+      return this._slSheet(`${slVarer(m.after.count)} er på listen`, `<p class="sl-mut">De ligger på listen til ${esc(slAnd(m.after.shops.map((id) => this._slShop(id))))} her i Middagsro.</p>
+        ${this._slFoodSum([], waits)}
+        <button class="sl-btn p w" data-action="sl-dosend" ${m.busy || !send ? "disabled" : ""}>${m.busy ? '<span class="spinner small"></span> Sender …' : `Send dem til ${esc(slAnd(places))} nu`}</button>
+        <button class="sl-btn w" data-action="sl-later" ${busy}>Ikke nu</button>
+        <p class="sl-sm">Middagsro husker jeres valg. Det kan ændres, når I sender næste gang.</p>`);
+    }
     return this._slSheet(all ? "Send varer" : `Send varer · ${name(jobs[0])}`, `${jobs.map((j) => {
       const from = [...new Set(j.move.map((i) => this._slPlace(i.at, j.shop)))];
       return `<div class="sl-ds${all ? "" : " one"}">${all ? `<div class="sl-dh">${this._slLogo(j.shop)}<span>${esc(name(j))}</span><span class="sl-sm">${slVarer(j.rows.length)}</span></div>` : `<p class="sl-mut">${esc(this._slWhere(j.rows))}</p>`}
@@ -10577,8 +10565,14 @@ const SL_METHODS = {
 
 
   _slDoSend(m) {
+    m.off ||= new Set();
+    m.stay ||= new Set();
     const jobs = this._slGroups(m.arg).map((g) => this._slJob(g, m)).filter((j) => j.to && (j.ready.length || (j.go && j.move.length)));
     if (!jobs.length || m.busy) return;
+    if (m.after) {
+      this._sls().dest._auto = true;
+      try { localStorage.setItem(SL_DEST, JSON.stringify(this._sls().dest)); } catch { /* not kept */ }
+    }
     m.busy = true;
     this._renderModal();
     const places = new Set(), missing = [];
@@ -10808,7 +10802,9 @@ const SL_METHODS = {
       "sl-week": () => this._slWeek(arg),
       "sl-ship": () => { this._ensureCompare(); open("sl-ship", arg === "late" ? "late" : "main"); },
       "sl-shipsel": () => { m.to = arg; this._renderModal(); },
-      "sl-doship": () => { const lines = this._slReady(this._plan, m.arg === "late").all, picks = this._slPicks(lines, m.to); this._modal = null; this._renderModal(); this._slShip(picks); },
+      "sl-doship": () => this._slShipThen(m),
+      "sl-auto": () => { s.dest._auto = !s.dest._auto; this._slKeepDest(); },
+      "sl-later": () => { s.dest._auto = false; this._slKeepDest(); this._slClose(); },
       "sl-shipto": () => { const [id, shop] = arg.split("|"), line = this._plan?.shopping.find((l) => l.id === id); if (line && this._unsafe(line).length) return this._openLine(id); if (line) this._slShip(this._slPicks([line], shop)); },
       "sl-shipall": () => this._slShip(this._slPicks(this._slBasketLines(this._plan).filter((l) => !l.skipped && !l.buy_from && !this._unsafe(l).length && this._compare?.lines?.[l.id]?.dealer_id === arg), "best")),
       "sl-takeback": () => { let n = 0; this._compare = null; this._editPlan(async () => { n = (await this._ws("middagsro/list/take_back", { plan_id: this._plan.id })).count; }, () => `${slVarer(n)} er tilbage i madplanens kurv.`); },
@@ -12208,10 +12204,118 @@ const V3_STYLE = `
   @media (prefers-reduced-motion: reduce) { #v3-fab *, .qk-scrim { animation: none !important; transition: none !important; } }
   .qk-count[hidden] { display: none; }
 
+  /* The day's sheet: the dinner first, what can be done with it in one row. */
+  .dialog:focus { outline: none; }
+  .day-sheet .day-facts { margin: -4px 0 8px; }
+  .day-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 6px; margin: 4px 0 10px; }
+  .day-act { min-height: 44px; padding: 8px 6px; }
+  .day-act.on { background: var(--rema-tint); color: var(--rema-accent); border-color: var(--rema-accent); }
+  .day-more-list { display: grid; gap: 8px; margin: 0 0 12px; }
+  .day-more-list .btn, .day-more .btn, .own-dish .btn { min-height: 44px; }
+  .day-more { gap: 8px; align-items: center; margin: 10px 0; }
+  .own-dish { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+  .own-dish .field { margin: 0; }
+  .people-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
+  .pp-btn { display: grid; place-items: center; padding: 0; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--divider-color); background: var(--rema-card); font: inherit; font-size: 22px; line-height: 1; color: var(--primary-text-color); }
+  .pp-btn:disabled { opacity: .4; }
+  .ppl-n { min-width: 2ch; text-align: center; font-size: 18px; }
+  .option-dish { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+  .day-h { font-size: 15px; margin: 12px 0 6px; }
+  .ingredients.plain li { cursor: default; }
+  .day-steps { margin: 8px 0; }
+  .day-steps summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+  .badge.offer { background: color-mix(in srgb, var(--rema-sale, #d93a30) 14%, transparent); color: var(--primary-text-color); }
+  .option { min-height: 44px; }
+  .toast-btn:focus-visible, .day-act:focus-visible, .people-row .pp-btn:focus-visible, .btn:focus-visible, .chip:focus-visible, .option:focus-visible { outline: 2px solid var(--rema-accent); outline-offset: 2px; }
+
+  /* Madplan's head: the week, its price and status on two lines; the rest folded. */
+  .v3 .plan-head .ph-top { gap: 8px; flex-wrap: nowrap; }
+  .v3 .plan-head .ph-title { margin: 0; font-size: 20px; min-width: 0; }
+  .v3 .ph-line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 6px 0 10px; }
+  .v3 .ph-line .ph-price { text-align: right; display: block; white-space: nowrap; }
+  .v3 .ph-line .ph-price b { font-size: 20px; }
+  .v3 .ph-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+  .v3 .ph-pill { min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--divider-color); background: var(--rema-card); color: var(--primary-text-color); font: inherit; font-size: 13px; cursor: pointer; }
+  .v3 .ph-pill.on { border-color: var(--rema-accent); background: var(--rema-tint); }
+  .v3 .ph-pill:focus-visible { outline: 2px solid var(--rema-accent); outline-offset: 2px; }
+  .v3 .ph-open { margin: 0 0 12px; padding: 10px 12px; border-radius: 14px; background: var(--rema-subtle); }
+  .v3 .home-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+  .v3 .home-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
+  .v3 .home-list .btn { min-height: 40px; }
+  @media (max-width: 700px) { .v3 .ph-pill { min-height: 40px; } }
+
+  /* A phone shows the week: one tap on a dinner opens it; ratings live in its sheet. */
+  .v3 .pr-add { color: var(--rema-accent); font-weight: 600; }
+  .day-rate { display: flex; gap: 4px; }
+  .day-rate .vrate { width: 44px; height: 44px; border-radius: 14px; border: 1px solid var(--divider-color); background: var(--rema-card); cursor: pointer; font-size: 17px; filter: grayscale(1); opacity: .75; }
+  .day-rate .vrate.on { filter: none; opacity: 1; border-color: var(--rema-accent); background: var(--rema-tint); }
+  @media (max-width: 700px) {
+    .v3 .prow, .v3 .prow.has-drag { grid-template-columns: minmax(0, 1fr); padding: 0; }
+    .v3 .prow.has-drag { grid-template-columns: 28px minmax(0, 1fr); }
+    .v3 .pr-tools { display: none; }
+    .v3 .pr-open { grid-template-columns: 38px 48px minmax(0, 1fr); gap: 10px; padding: 8px 10px 8px 6px; min-height: 64px; }
+    .v3 .pr-art { width: 48px; height: 48px; }
+    .v3 .prows { gap: 6px; }
+  }
+
+  /* "Bør tjekkes": one item per row, the answer in one tap. */
+  .review-banner .rv-head { margin: 0 0 8px; }
+  .review-banner .review-what { display: flex; gap: 10px; align-items: flex-start; }
+  .review-banner .review-what > span { display: grid; gap: 2px; min-width: 0; }
+  .review-banner .rv-img { width: 44px; height: 44px; object-fit: contain; border-radius: 8px; background: #fff; flex: none; }
+  .review-banner .rv-pick { font-size: 13.5px; color: var(--secondary-text-color); }
+  .review-banner .review-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+  .review-banner .review-actions .btn { min-height: 40px; }
+  .review-banner .alts { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; padding-bottom: 2px; }
+  .review-banner .alts .alt { flex: none; max-width: 220px; }
+  .review-banner.bare .review { margin: 0; }
+
+  /* The first visit. */
+  .v3 .card.first h3 { font-size: 15px; margin: 16px 0 6px; }
+  .v3 .fs-row { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
+  .v3 .fs-row > span { min-width: 64px; }
+  .v3 .fs-ages { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+  .v3 .fs-age { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+  .v3 .fs-age select { min-height: 40px; }
+  .v3 .card.first .chips.wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+  .v3 .card.first .chip { min-height: 40px; }
+
+  /* Contrast: the theme's blue is darkened where white text sits on it, or it is text itself. */
+  :host(:not([dark])) { --rema-fill: color-mix(in srgb, var(--rema-accent) 72%, #000); --rema-ink: color-mix(in srgb, var(--rema-accent) 70%, #000); }
+  .btn.primary, .chip.active, .sl-btn.p, .v3 .btn.primary, .v3 .chip.active, .v3 .tag.now, .v3 .cart-n, .to-rema-line .plus { background: var(--rema-fill); border-color: var(--rema-fill); }
+  .v3 .btn.primary { box-shadow: 0 8px 20px -10px var(--rema-fill); }
+  :host(:not([dark])) .note { color: color-mix(in srgb, var(--rema-warn) 45%, #000); }
+  :host(:not([dark])) .v3 .tag.t-rester { color: color-mix(in srgb, var(--g-mejeri) 62%, #000); }
+  :host(:not([dark])) .v3 .tag.t-frost { color: color-mix(in srgb, var(--g-drikke) 62%, #000); }
+  :host(:not([dark])) .v3 .tag.offer { color: color-mix(in srgb, var(--bad) 70%, #000); }
+  .v3 .dtile.skipped { opacity: 1; }
+  .v3 .dtile.skipped b { color: var(--secondary-text-color); }
+  .help-q { position: relative; }
+  .help-q::after { content: ""; position: absolute; inset: -10px; }
+  .v3 .hb-quick .hb-link { min-height: 44px; }
+  @media (pointer: coarse) { .btn, .btn.small, .chip { min-height: 44px; } }
+  .v3 .pr-add, .help-q, a { color: var(--rema-ink); }
+  @media (prefers-reduced-motion: reduce) { .day-hero .dlg-art, .v3 .prow, .v3 .pr-art { animation: none !important; transition: none !important; } }
+
+  @media (max-width: 700px) { .dialog.wide { width: 100%; } }
+  .btn .ico, .scan-btn svg { width: 18px; height: 18px; flex: none; }
+
+  .seg.subnav button.active, .steps .num { background: var(--rema-fill); }
+  @media (pointer: coarse) { .seg.subnav button { min-height: 44px; } .step-text { min-height: 44px; } }
+
+  .timer { color: var(--rema-ink); border-color: var(--rema-ink); }
+  @media (pointer: coarse) { .timer { min-height: 44px; } }
+
+  /* A day without a dinner lines up with the dinners beside their drag handles. */
+  .v3 .prows.dnd > .prow:not(.has-drag) { padding-left: 36px; }
+  @media (max-width: 700px) { .v3 .prows.dnd > .prow:not(.has-drag) { padding-left: 28px; } }
+
+  .dialog.still { animation: none; }
+
 `;
 const STYLE = STYLE_BASE + V3_STYLE;
 
 if (!customElements.get("middagsro-panel")) customElements.define("middagsro-panel", Rema1000Panel);
 
 // For the dashboard cards (middagsro-cards.js), which use the panel's own drawing.
-export { Rema1000Panel, STYLE, TAB_ICONS, TYPE_LABELS, WEEKDAYS, esc, kr, kr0, dateLabel, shortDate, sentWhen, localToday };
+export { Rema1000Panel, STYLE, TAB_ICONS, TYPE_LABELS, WEEKDAYS, esc, kr, kr0, dateLabel, shortDate, sentWhen, localToday, dansk };

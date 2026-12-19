@@ -607,8 +607,9 @@
   panel.hass = hass;
   await wait(60);
   const tab = q.get("tab");
-  if (tab && tab !== "plan") panel._goTab(tab);
+  if (tab && tab !== panel._tab) panel._goTab(tab);
   if (q.get("day")) {
+    panel._recipesSub = "week";
     panel._day = Number(q.get("day"));
     panel._dayKey = panel._recipeKey();
     panel._render();
