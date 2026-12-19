@@ -527,8 +527,10 @@ class _Maker:
         return day == self.frame.dates[0] and day in fixed_rest_dates(self.settings, [day])
 
     def _rest(self, asked: set[date] | None = None) -> dict[date, date]:
-        own = set(fixed_rest_dates(self.settings, self.frame.dates))
-        taken = {*self.locked, *veg_dates(self.settings, self.frame.dates)}
+        # Guests are served a dinner, not what is left of one made for the family.
+        guests = {day for day, more in self.frame.extra.items() if more > 0}
+        own = set(fixed_rest_dates(self.settings, self.frame.dates)) - guests
+        taken = {*self.locked, *veg_dates(self.settings, self.frame.dates), *guests}
         taken |= {
             w.day
             for w in self.frame.wants
@@ -1144,7 +1146,9 @@ def told(
             elif hits and hits[0][0] > 0:
                 _f, day, dish = hits[0]
                 say(f"Ønsket {quoted} er kun delvist med: {_weekday(day)} {dish.name}", False)
-            elif want.day is not None and want.day in days and not days[want.day].get("dish"):
+            elif (
+                want.day in days and chosen.get(want.day) is None and not days[want.day].get("dish")
+            ):
                 say(f"Ønsket {quoted} kunne ikke opfyldes: der er ingen aftensmad den dag", False)
             elif settings and (
                 why := [w for word in want.words for w in look({"name": word}, settings).why]
@@ -1216,7 +1220,7 @@ def told(
             )
         elif want.kind in ("people", "guests") and want.day is not None and want.day in days:
             people = days[want.day].get("people")
-            if not days[want.day].get("dish"):
+            if chosen.get(want.day) is None and not days[want.day].get("dish"):
                 say(
                     f"{_weekday(want.day).capitalize()}: der er ingen aftensmad i planen, "
                     f"så {quoted} er ikke regnet med",

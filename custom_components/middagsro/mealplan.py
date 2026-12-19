@@ -679,6 +679,7 @@ def recipe_line(ingredient: dict[str, Any], factor: float = 1.0) -> dict[str, An
         if base is not None and base[0] in ("g", "ml"):
             amount, unit = base[1] * factor, base[0]
             amount = math.ceil(amount / 10) * 10 if amount > 10 else round(amount, 1)
+            amount = int(amount) if float(amount).is_integer() else amount  # "5", not "5.0"
         elif base is not None:
             amount, unit = math.ceil(number * factor), ("stk" if base[0] == "stk" else "pk")
         elif raw_unit in ("", "styk", "stks", "x"):

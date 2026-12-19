@@ -574,6 +574,8 @@ _PHRASES = tuple((a, f" {_normal(a)} ") for a in _ALIAS_ORDER if " " in a)
 
 
 _MADE_WITH = re.compile(r" (?:med|m|i) ")
+# Words for a whole kind of thing, which another word of the name may say more of.
+_GENERAL = frozenset({"ost"})
 
 
 @lru_cache(maxsize=8192)
@@ -598,10 +600,16 @@ def lookup(text: str) -> Entry | None:
         return lookup(head)
     words = name.split()
     # The thing a Danish phrase is about comes last ("grønne bønner", "hakket oksekød").
-    for word in reversed(words):
+    for at in range(len(words) - 1, -1, -1):
+        word = words[at]
         # "hønsebouillonterninger": the cubes of a stock the catalogue knows.
         stem = re.sub(r"terning(?:er)?$", "", word)
         if len(word) >= 2 and (found := _ALIASES.get(word) or _ALIASES.get(stem)):
+            # "Parmesan ost" is parmesan: a kind before its own general word says which.
+            if found.key in _GENERAL:
+                for before in words[:at]:
+                    if (one := _ALIASES.get(before)) is not None and one.kinds & found.kinds:
+                        return one
             return found
     found = next(
         (entry for word in reversed(words) if (entry := _compound_of(word)) is not None), None

@@ -62,3 +62,19 @@ def test_a_whole_bird_much_too_small_is_two() -> None:
 )
 def test_what_the_dinner_gives_itself_is_not_bought(text: str) -> None:
     assert recipe_line(read_ingredients([text])[0]) is None
+
+
+def test_a_small_amount_is_written_as_a_number() -> None:
+    """ "Tomatpuré 5.0 g" on the list: a whole number is written whole."""
+    line = recipe_line(read_ingredients(["5 g tomatpuré"])[0])
+    assert line is not None
+    assert line["amount"] == 5
+    assert isinstance(line["amount"], int)
+
+
+def test_a_cheese_named_before_ost_is_that_cheese() -> None:
+    """ "Parmesan ost" and "140 g parmesan" are one thing to buy, not "ost" and parmesan."""
+    from custom_components.middagsro.ingredients import spec_for  # noqa: PLC0415
+
+    assert spec_for("Parmesan ost").key == spec_for("140 g parmesan").key == "parmesan"
+    assert spec_for("revet ost").key == "ost"

@@ -573,6 +573,7 @@ def _write_amount(line: dict[str, Any], need: dict[str, float], piece_g: int | N
     amount = real[unit]
     if unit in ("g", "ml"):
         amount = math.ceil(amount / 10 - 0.001) * 10 if amount > 10 else round(amount, 1)
+        amount = int(amount) if float(amount).is_integer() else amount  # "5 g", not "5.0 g"
     else:
         amount = math.ceil(amount - 0.001)
     line["amount"], line["unit"] = amount, _UNITS[unit]
