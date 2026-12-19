@@ -923,7 +923,7 @@ class Rema1000Panel extends HTMLElement {
     const text = search.query.trim();
     const typed = !this._hasPrices() && text && !search.loading && search.searched
       ? `<div class="result-pair"><button class="result" data-action="shop-add-text" data-arg="${part}" ${this._busy ? "disabled" : ""}>
-          <span><b>${esc(text)}</b><span class="muted">Som fritekst</span></span><span class="add">+ Tilføj</span></button></div>`
+          <span><b>${esc(text)}</b><span class="muted">Skrives på listen, som det står</span></span><span class="add">+ Tilføj</span></button></div>`
       : "";
     const offers = !search.loading && search.offers?.length
       ? `<p class="muted small avis-head">I ${esc(this._shopGen())} avis</p>${search.offers
@@ -970,7 +970,7 @@ class Rema1000Panel extends HTMLElement {
   }
 
   _planAdded(name) {
-    return this._hasPrices() ? `${name} er lagt i madplanens kurv.` : `${name} er lagt i madplanens kurv. Den kommer på butikkens liste, når I sender.`;
+    return this._hasPrices() ? `${name} er lagt på madplanens liste.` : `${name} er lagt på madplanens liste. Den kommer på butikkens liste, når I sender.`;
   }
 
   _addToTodo(todo, name) {
@@ -2433,7 +2433,7 @@ class Rema1000Panel extends HTMLElement {
         this._shopSearch[part] = { query: "", results: [], loading: false };
         this._editPlan(
           () => this._ws("middagsro/plan/add", { plan_id: this._plan.id, product_id: product.id, part }),
-          `${product.name} er lagt i madplanens kurv.`
+          `${product.name} er lagt på madplanens liste.`
         );
       },
       "pantry-open": () => this._pantryOpen(),
@@ -2477,7 +2477,7 @@ class Rema1000Panel extends HTMLElement {
       "send-restore": () =>
         this._editPlan(
           () => this._ws("middagsro/send/restore", { plan_id: this._plan?.id }),
-          "Den seneste kurv er lagt tilbage – send den igen, når du er klar."
+          "Varerne er lagt tilbage under Indkøb › Madplan – send dem igen, når I er klar."
         ),
       "line-remove": () =>
         this._editPlan(() => this._ws("middagsro/plan/remove", { plan_id: this._plan.id, line_id: arg }), "Varen er fjernet."),
@@ -3075,7 +3075,7 @@ class Rema1000Panel extends HTMLElement {
       const line = await this._ws("middagsro/plan/add", { plan_id: this._plan.id, pantry: name });
       if (!this._viewingLatest) this._plan = await this._ws("middagsro/plan", { plan_id: this._plan.id });
       await this._load();
-      this._say(line.product ? `${line.product.name} er tilføjet til indkøbslisten.` : `${line.name} er tilføjet som fritekst.`);
+      this._say(line.product ? `${line.product.name} er tilføjet til indkøbslisten.` : `${line.name} er skrevet på indkøbslisten.`);
     } catch (err) {
       m.error = dansk(err);
     }
@@ -3379,7 +3379,7 @@ class Rema1000Panel extends HTMLElement {
         <div class="line-head">
           ${p?.image ? `<img src="${esc(p.image)}" alt="">` : '<span class="noimg">?</span>'}
           <div><h2 id="line-title">${esc(p ? p.name : line.name)}</h2>
-          <p class="muted small">${esc(p?.underline || "Fritekst")}${line.amount && line.unit && line.unit !== "pk" ? ` · behov ${esc(`${line.amount} ${line.unit}`)}` : ""}</p></div>
+          <p class="muted small">${esc(p?.underline || "Skrives på listen, som det står")}${line.amount && line.unit && line.unit !== "pk" ? ` · behov ${esc(`${line.amount} ${line.unit}`)}` : ""}</p></div>
         </div>
         ${m.error ? `<div class="banner error">${esc(m.error)}</div>` : ""}
         <div class="row wrap stepper">
@@ -5516,8 +5516,10 @@ class Rema1000Panel extends HTMLElement {
     });
   }
 
+  // The same rule as matching.needs_review (keep them alike).
   _needsReview(line) {
     if (this._unsafe(line).length) return true;
+    if (line.not_sold && !line.product) return false; // the shop doesn't sell it: on the list as written, no question
     return ["medium", "low"].includes(line.confidence) && !line.reviewed && !line.must_have && !line.added && !line.sent && !line.skipped;
   }
 
@@ -5631,11 +5633,11 @@ class Rema1000Panel extends HTMLElement {
         () => (plan
           ? this._ws("middagsro/plan/add", { plan_id: plan.id, product_id: deal.product_id, part: "main" })
           : this._ws("middagsro/list/add", { product_id: deal.product_id, amount: 1 })),
-        `${deal.heading} er lagt i kurven.`
+        `${deal.heading} er lagt på ${plan ? "madplanens liste" : "listen"}.`
       );
     }
     if (deal.source === "rema_avis") {
-      return this._editPlan(() => this._ws("middagsro/chains/rema_add", { offer: deal.offer, plan_id: plan?.id || null }), `${deal.heading} er lagt i kurven.`);
+      return this._editPlan(() => this._ws("middagsro/chains/rema_add", { offer: deal.offer, plan_id: plan?.id || null }), `${deal.heading} er lagt på ${plan ? "madplanens liste" : "listen"}.`);
     }
     if (!plan) return this._say("Lav en madplan først – så får hver butik sin egen indkøbsliste.");
     return this._editPlan(
@@ -5680,7 +5682,7 @@ class Rema1000Panel extends HTMLElement {
                 ${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy">` : '<span class="noimg">?</span>'}
                 <div class="what"><b>${esc(d.heading || "")}</b><span class="muted small">${esc([this._chainName(d.dealer_id), d.underline, when(d)].filter(Boolean).join(" · "))}</span></div>
                 <span class="ev-price sale">${d.price != null ? kr(d.price) : ""}${d.normal_price && d.price != null && d.normal_price > d.price ? `<s class="muted small">${kr(d.normal_price)}</s>` : ""}</span>
-                <button class="btn small" data-action="watch-add" data-arg="${esc(item.key)}|${i}" ${this._busy ? "disabled" : ""}>+ ${d.dealer_id === this._storeId() ? "Kurv" : esc(this._chainName(d.dealer_id))}</button>
+                <button class="btn small" data-action="watch-add" data-arg="${esc(item.key)}|${i}" ${this._busy ? "disabled" : ""}>+ ${d.dealer_id === this._storeId() ? "Listen" : esc(this._chainName(d.dealer_id))}</button>
               </li>`
             )
             .join("")}</ul>
@@ -6405,7 +6407,7 @@ class Rema1000Panel extends HTMLElement {
           ${this._hasPrices() ? `<input class="grow" type="search" data-bind="search" value="${esc(this._search.query)}" placeholder="Søg i ${esc(this._shopName())}, fx letmælk">
           <button class="btn small" data-action="search">Søg</button>
           ${clearBtn("search")}` : ""}
-          <button class="btn small" data-action="add-row" data-arg="must_haves">+ ${this._hasPrices() ? "Fritekst" : "Tilføj vare"}</button>
+          <button class="btn small" data-action="add-row" data-arg="must_haves">+ ${this._hasPrices() ? "Skriv selv" : "Tilføj vare"}</button>
         </div>
         <div class="results">${results}</div>
         ${lunchHtml}
@@ -10153,7 +10155,7 @@ const SL_METHODS = {
               <span class="limg">${V3.pic(p?.image, V3.groupOf(line.name))}</span>
               <div class="what">
                 <span class="title"><b>${esc(line.must_have || line.added || !line.name ? (p ? V3.clean(p.name) : this._freeName(line)) : this._freeName(line))}</b> ${badges}</span>
-                <span class="muted">${need ? `${esc(need)} · ` : ""}${esc(p ? `${V3.clean(p.name)}${p.underline ? ` · ${p.underline.toLowerCase()}` : ""}` : line.not_sold ? "Skrives på listen, som den står" : this._state?.shop?.bilka_cart ? "Vælg en vare" : "Tilføjes som fritekst")}</span>
+                <span class="muted">${need ? `${esc(need)} · ` : ""}${esc(p ? `${V3.clean(p.name)}${p.underline ? ` · ${p.underline.toLowerCase()}` : ""}` : line.not_sold ? "Skrives på listen, som den står" : this._state?.shop?.bilka_cart ? "Vælg en vare" : "Skrives på listen, som den står")}</span>
                 ${line.offer_name && !line.offer_missed ? `<span class="muted">Avisvare: ${esc(line.offer_name)}${line.swapped_from ? ` – i stedet for ${esc(line.swapped_from)}` : ""}</span>` : ""}
                 ${this._unsafe(line).length ? "" : this._foodNote(line)}
                 ${line.note ? `<span class="note">${esc(line.note)}</span>` : ""}
@@ -10189,7 +10191,7 @@ const SL_METHODS = {
       ${gone ? `<div class="banner info sent-banner"><span>${gone === 1 ? "1 vare" : `${gone} varer`} fra planen er på Lister${last?.at ? ` (${esc(sentWhen(last.at))})` : ""}. Her er kun det, der ikke er sendt.</span>${last ? `<button class="btn small" data-action="sl-takeback" ${busy}>Tag dem tilbage hertil</button>` : ""}</div>` : ""}
       ${cleared ? `<div class="banner info"><span>${cleared === 1 ? "1 vare blev fjernet" : `${cleared} varer blev fjernet`}, da I ryddede listen.</span><button class="btn small" data-action="sl-refill" ${busy}>Læg tilbage her</button></div>` : ""}
       ${this._reviewHtml(plan, mainLines)}
-      ${mainLines.length ? '<p class="muted small">Tryk på en vare for at rette antal, skifte den ud eller slette den.</p>' : '<p class="muted">Kurven er tom. Søg en vare frem nedenfor for at tilføje den.</p>'}
+      ${mainLines.length ? '<p class="muted small">Tryk på en vare for at rette antal, skifte den ud eller slette den.</p>' : '<p class="muted">Ingen varer endnu. Søg en vare frem nedenfor for at tilføje den.</p>'}
       ${Object.entries(basketSavings).map(([id, t]) => `<div class="banner info chain-save">${this._chainLogo(id)}
         <span><b>${t.count} ${t.count === 1 ? "vare er" : "varer er"} billigere i ${esc(this._chainName(id))}</b> – spar ${kr(t.saving)} Tryk på logoet ved en vare for at købe den der.</span>
         <button class="btn small" data-action="sl-shipall" data-arg="${esc(id)}" ${busy}>Lav ${esc(this._chainName(id))}-liste</button></div>`).join("")}
@@ -10606,7 +10608,7 @@ const SL_METHODS = {
     const other = [...new Set(items.filter((i) => i.at === "shop").map((i) => this._slPlace("shop", i.shop)))];
     return this._slSheet(s.shop === "all" ? "Ryd listerne" : `Ryd listen til ${this._slShop(s.shop)}`, `${where.length ? `<p class="sl-mut">Varerne fjernes også i ${esc(slAnd(where))}.${other.length ? ` ${esc(slAnd(other))} bliver, som den er.` : ""}</p>` : ""}
       <button class="sl-mi" data-action="sl-empty" data-arg="bought" ${done ? "" : "disabled"}>${V3.ic("check", 22)}<span><b>Fjern de købte</b><span class="sl-sm">${done ? `${slVarer(done)} med flueben` : "Ingen varer har flueben endnu"}</span></span></button>
-      <button class="sl-mi d" data-action="sl-empty" data-arg="all">${V3.ic("bag", 22)}<span><b>Tøm ${s.shop === "all" ? "alle lister" : "hele listen"}</b><span class="sl-sm">${slVarer(items.length)}. Madplanens kurv bliver, som den er</span></span></button>`);
+      <button class="sl-mi d" data-action="sl-empty" data-arg="all">${V3.ic("bag", 22)}<span><b>Tøm ${s.shop === "all" ? "alle lister" : "hele listen"}</b><span class="sl-sm">${slVarer(items.length)}. Madplanens varer bliver, som de er</span></span></button>`);
   },
 
 
@@ -10880,7 +10882,7 @@ const SL_METHODS = {
       "sl-later": () => { s.dest._auto = false; this._slKeepDest(); this._slClose(); },
       "sl-shipto": () => { const [id, shop] = arg.split("|"), line = this._plan?.shopping.find((l) => l.id === id); if (line && this._unsafe(line).length) return this._openLine(id); if (line) this._slShip(this._slPicks([line], shop)); },
       "sl-shipall": () => this._slShip(this._slPicks(this._slBasketLines(this._plan).filter((l) => !l.skipped && !l.buy_from && !this._unsafe(l).length && this._compare?.lines?.[l.id]?.dealer_id === arg), "best")),
-      "sl-takeback": () => { let n = 0; this._compare = null; this._editPlan(async () => { n = (await this._ws("middagsro/list/take_back", { plan_id: this._plan.id })).count; }, () => `${slVarer(n)} er tilbage i madplanens kurv.`); },
+      "sl-takeback": () => { let n = 0; this._compare = null; this._editPlan(async () => { n = (await this._ws("middagsro/list/take_back", { plan_id: this._plan.id })).count; }, () => `${slVarer(n)} er tilbage under Madplan.`); },
       "sl-refresh": () => this._run(() => this._ws("middagsro/etilbud/refresh", { force: true }), "eTilbudsavis er hentet igen."),
       "sl-keepold": () => {
         s.keep = [...s.keep, ...this._slReplaced(this._slItems()).map((i) => i.came.plan_id)].filter((x, i, l) => l.indexOf(x) === i).slice(-20);
@@ -10962,7 +10964,7 @@ const SL_METHODS = {
           await this._ws("middagsro/list/undo");
         }, "Listen er, som den var.");
       },
-      "sl-refill": () => this._editPlan(() => this._ws("middagsro/list/refill", { plan_id: this._plan.id }), "Varerne er tilbage i madplanens kurv."),
+      "sl-refill": () => this._editPlan(() => this._ws("middagsro/list/refill", { plan_id: this._plan.id }), "Varerne er tilbage under Madplan."),
       "sl-qty": () => {
         const i = this._slItems().find((x) => x.key === m.arg);
         m.qty = Math.max(1, Math.min(99, (m.qty ?? i?.qty ?? 1) + Number(arg)));

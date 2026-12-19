@@ -279,7 +279,7 @@ class ProductMatcher:
             chosen = next((p for p in priced if any(fits(n, p)[0] for n in names)), None)
         if chosen is None:
             if self.prices:
-                line["note"] = "Ingen vare fundet – tilføjes som fritekst"
+                line["note"] = "Ingen vare fundet – skrives på listen, som den står"
             return
         if not line.get("use_mode"):
             packages = int(line["amount"] or 1)  # a weekly item: its amount is packages
@@ -796,7 +796,7 @@ class ProductMatcher:
         line["cost"] = round(packages * offer.price, 2) if offer.price else None
         line["price_source"] = "avis"
         line["note"] = (
-            "Partivare – kun i butikken, tilføjes som fritekst"
+            "Partivare – kun i butikken, skrives på listen, som den står"
             if started
             else "Avisvare – REMA har den først, når tilbuddet starter; vælges, når listen sendes"
         )

@@ -1075,7 +1075,7 @@ async def test_must_have_lines(
                             "product_id": None}  # fmt: skip
     await planner._async_match(line)
     assert line["product"] is None
-    assert "fritekst" in line["note"]
+    assert "skrives på listen" in line["note"]
 
     line = {"name": "Mælk", "search": "mælk", "amount": None, "must_have": True,
             "product_id": None}  # fmt: skip
@@ -1308,7 +1308,7 @@ async def test_avis_item_rema_does_not_have_yet(
     # Once the offer runs and REMA still doesn't have it: a partivare.
     freezer.move_to(datetime(2026, 10, 18, 8, tzinfo=UTC))
     await planner._async_match(fish, None, LAKS)
-    assert fish["note"] == "Partivare – kun i butikken, tilføjes som fritekst"
+    assert fish["note"] == "Partivare – kun i butikken, skrives på listen, som den står"
 
     # Several products and no price: the part of the offer the line is about.
     snack = replace(

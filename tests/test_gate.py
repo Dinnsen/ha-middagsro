@@ -397,7 +397,7 @@ async def test_a_weekly_item_is_what_it_is_called() -> None:
         line = await match(matcher(shelf), "Kaffe", must_have=True, amount=2, recipe=None)
         assert line is not None
         assert (line["product"] or {}).get("id") == bought
-    assert line["note"] == "Ingen vare fundet – tilføjes som fritekst"
+    assert line["note"] == "Ingen vare fundet – skrives på listen, som den står"
 
 
 async def test_the_family_must_have_it_gluten_free() -> None:

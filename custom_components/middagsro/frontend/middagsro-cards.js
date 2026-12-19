@@ -471,7 +471,7 @@ class ShoppingCard extends MiddagsroCard {
     }
     const status = s.main.length
       ? `${plural(s.main.length, "vare", "varer")} · ${kr(s.mainCost)}`
-      : s.lastSent ? `Sendt ${sentWhen(s.lastSent)}` : "Kurven er tom";
+      : s.lastSent ? `Sendt ${sentWhen(s.lastSent)}` : "Ingen varer på listen";
     const share = s.total ? Math.round((s.sent / s.total) * 100) : 0;
     return `<div class="mc static">
       <button class="mc-open" data-view="shopping" data-title="${esc(title)}" data-f="card" aria-label="Åbn indkøb">
@@ -588,7 +588,7 @@ class BubbleCard extends MiddagsroCard {
       ? s.list ? `${s.listName}: ${plural(s.list.count, "vare", "varer")}` : TEXT.no_plan
       : s.main.length
         ? `${plural(s.main.length, "vare", "varer")} · ${kr(s.mainCost)}`
-        : s.lastSent ? `Sendt ${sentWhen(s.lastSent)}` : "Kurven er tom";
+        : s.lastSent ? `Sendt ${sentWhen(s.lastSent)}` : "Ingen varer på listen";
     return this._shell({
       view: "shopping",
       title: name,
