@@ -656,6 +656,9 @@ async def _async_from_shared(
         known = await data.client.async_get_primary_list()
     for item in items:
         line = came.get(item["client_id"])
+        shop = (line.get("buy_at") or planner.dealer_id) if line is not None else item["shop"]
+        if shop != (planner.dealer_id if target is entry else dealer_of(target)):
+            continue  # another shop's (a phone that wasn't up to date): it stays here
         name = item["name"].split(NOTE_SEP)[0]
         put: dict[str, Any] = {"amount": item["count"], "transfer_id": f"move:{item['client_id']}"}
         product = None
@@ -758,7 +761,11 @@ async def _async_to_shared(
     else:
         for plan in planner.store.plans:
             for line in plan.get("shopping") or []:
-                if line.get("id") in line_ids and line.get("cart"):
+                if (
+                    line.get("id") in line_ids
+                    and line.get("cart")
+                    and line.get("buy_at") == dealer_id
+                ):
                     rows.append((plan, line))
                     takes.append(
                         {
