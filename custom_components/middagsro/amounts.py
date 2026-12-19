@@ -106,6 +106,8 @@ _PIECE_WORDS = {
     "grapefrugt": 300, "squash": 300, "hokkaido": 1200, "græskar": 1500, "knoldselleri": 700,
     "schnitzel": 130, "schnitzler": 130, "fiskefrikadeller": 60, "frikadeller": 60, "falafel": 25,
     "rösti": 60, "croissant": 60, "croissanter": 60, "toastbrød": 30, "bolle": 60, "boller": 60,
+    "gyoza": 20, "gyozas": 20, "dumpling": 25, "dumplings": 25, "forårsrulle": 60, "forårsruller": 60,
+    "wonton": 15, "wontons": 15, "dimsum": 25,
 }  # fmt: skip
 _PIECE_KEYS = {
     "svinekoteletter": 100, "nakkekoteletter": 130, "torsk": 100, "fiskefilet": 100, "laks": 100,
@@ -139,7 +141,21 @@ _DENSITY_OF_KIND = (
 _USUAL_PACK = {
     "kokosmælk": 400, "hakkede tomater": 400, "flåede tomater": 400, "kidneybønner": 400,
     "kikærter": 400, "sorte bønner": 400, "hvide bønner": 400, "bacon": 200,
+    "creme fraiche": 200, "hytteost": 250,
 }  # fmt: skip
+# What one portion of a side takes, for a recipe that names it without an amount ("Kartofler").
+_PORTION = {
+    "kartofler": 250, "bagekartofler": 250, "ris": 75, "pasta": 100, "spaghetti": 100, "nudler": 75,
+    "bulgur": 70, "couscous": 70, "quinoa": 70, "perlebyg": 70, "pommes frites": 200,
+}  # fmt: skip
+
+
+def portion(name: str, portions: float) -> dict[str, float] | None:
+    """What a side named without an amount takes for so many portions; None if not a side."""
+    grams = _PORTION.get(spec_for(name).key)
+    return {"g": round(grams * portions)} if grams and portions > 0 else None
+
+
 # How many a bunch or a bag holds, when its size isn't written ("1 BDT.", "1 POSE").
 _IN_A_BUNCH = {"forårsløg": 8, "radiser": 12, "radise": 12, "hjertesalat": 2, "asparges": 20,
                "gulerødder": 8, "citrongræs": 3}  # fmt: skip
@@ -240,11 +256,14 @@ def _counted(
     if base is not None and base[0] in ("g", "ml"):
         return {base[0]: base[1]}
     if unit in _PACKS:
+        cup = unit in ("bæger", "bægre")  # a cup, whatever tub the recipe was linked to
         if (inside := _BRACKET.search(raw)) and (number == 1 or inside.group(1) in ("à", "a")):
             size = to_base(float(inside.group(2).replace(",", ".")), inside.group(3))
         else:
-            size = package_size(underline)
-        usual = spec.key in _USUAL_PACK and unit in ("dåse", "dåser", "ds", "pakke", "pakker")
+            size = None if cup else package_size(underline)
+        usual = spec.key in _USUAL_PACK and (
+            cup or unit in ("dåse", "dåser", "ds", "pakke", "pakker")
+        )
         return {size[0]: number * size[1]} if size else {USUAL if usual else "pack": number}
     if unit in _PIECES:
         return {"stk": number}

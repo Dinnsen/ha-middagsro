@@ -690,7 +690,11 @@ async def async_say_home(
         raise _invalid("line_not_found")
     if not have:
         line = _new_line(
-            name[:1].upper() + name[1:], name, line_category(name), added=False, at_home=name
+            name[:1].upper() + name[1:],
+            name,
+            line_category(name),
+            added=False,
+            at_home=row.get("kind") or name,  # "mel (glutenfri)" is kept for the flour
         )
         if total := _sum_amounts(row["amounts"]):
             line.update(amount=total[0], unit=total[1])

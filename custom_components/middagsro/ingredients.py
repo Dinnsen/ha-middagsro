@@ -572,6 +572,9 @@ def _normal(text: str) -> str:
 _PHRASES = tuple((a, f" {_normal(a)} ") for a in _ALIAS_ORDER if " " in a)
 
 
+_MADE_WITH = re.compile(r" (?:med|m|i) ")
+
+
 @lru_cache(maxsize=8192)
 def lookup(text: str) -> Entry | None:
     """The catalogue entry an ingredient is written as ("2 fed hvidløg, pressede" -> hvidløg).
@@ -584,6 +587,10 @@ def lookup(text: str) -> Entry | None:
         return None
     if name in _ALIASES:
         return _ALIASES[name]
+    head = _MADE_WITH.split(name, maxsplit=1)[0].strip()
+    if head != name and head:
+        # "GYOZA M/KYLLING" is gyoza, not a chicken; "makrel i tomat" a mackerel.
+        return lookup(head)
     padded = f" {name} "
     for alias, written in _PHRASES:
         if written in padded:
@@ -732,7 +739,11 @@ def spec_for(
     form = "any"
     if all_words & _FORM_FROZEN:
         form, explicit = "frozen", {FROZEN}
-    elif all_words & _FORM_CANNED or canned_tomatoes(cleaned):
+    elif (
+        all_words & _FORM_CANNED
+        or canned_tomatoes(cleaned)
+        or any({"dåse", "glas"} & set(parts(word)) for word in words)  # glaskartofler
+    ):
         form, explicit = "canned", {CANNED}
     elif all_words & _FORM_DRIED:
         form, explicit = "dried", {SPICE}

@@ -43,6 +43,7 @@ from .amounts import (
     measure,
     package_size,
     packages_of,
+    portion,
     share,
     to_base,
     weigh,
@@ -55,7 +56,7 @@ from .inventory import allocate_dishes, ingredient_key
 from .linking import kind_of
 from .matching import distinguishing_words, line_spec, named_apart, plan_total
 from .recipes import scale_amount, split_ingredient
-from .safety import diet_words
+from .safety import diet_words, free_name, free_words
 from .storage import ensure_line_ids
 from .words import _tokens, _uses_item, ingredient_name, is_tap_water, pantry_words
 
@@ -327,10 +328,14 @@ def _parts(plan: dict[str, Any], settings: dict[str, Any], fresh: Collection[str
             home = bool(item.get("basic")) or in_pantry(name, pantry)
             if home:
                 home_words += [t.lower() for t in (name, str(product.get("name") or "")) if t]
+            amount = measure(name, text, product.get("underline"))
+            if not text.strip() and not home:
+                # "Kartofler" with no number, beside another dish's 2 kg: a portion each.
+                amount = portion(name, household_portions(settings) * dinners(day)) or amount
             mine.append(
                 _Part(
                     day, index, name, item,
-                    measure(name, text, product.get("underline")),
+                    amount,
                     home=home,
                     refused=not own and bool(food_conflicts([name], settings)),
                 )
@@ -1273,7 +1278,9 @@ def follow_dinners(plan: dict[str, Any], settings: dict[str, Any]) -> None:
 def needs_at_home(plan: dict[str, Any], settings: dict[str, Any]) -> list[dict[str, Any]]:
     """What the recipes use that is neither bought nor among the family's own basics
     (REMA's recipes leave out onions and spices): to be looked for at home, until the
-    family has said how it is (``home_said``) for the dishes that use it."""
+    family has said how it is (``home_said``) for the dishes that use it. A basic that
+    breaks the family's allergy is looked for in its free version ("mel (glutenfri)"),
+    also when it is among their own basics: nobody is told to use the ordinary one."""
     pantry = pantry_words(str(settings.get("pantry") or ""))
     said = plan.get("home_said") or {}
     found: dict[str, dict[str, Any]] = {}
@@ -1283,14 +1290,19 @@ def needs_at_home(plan: dict[str, Any], settings: dict[str, Any]) -> list[dict[s
         for item in day.get("ingredients") or []:
             name = str(item.get("name") or "")
             kind = kind_of(name)
-            if (
-                not item.get("basic")
-                or kind is None
-                or str(day.get("dish") or "") in (said.get(kind) or [])
-                or any(_uses_item(word, name) for word in pantry)
-            ):
+            own = any(_uses_item(word, name) for word in pantry)
+            if kind is None or not (item.get("basic") or own):
                 continue
-            row = found.setdefault(kind, {"name": kind, "amounts": [], "days": [], "dishes": []})
+            free = free_words({"name": name}, settings)
+            shown = (
+                free_name({"name": ingredient_name(name) or kind, "free": free}) if free else kind
+            )
+            dish = str(day.get("dish") or "")
+            if (own and not free) or dish in (said.get(shown) or said.get(kind) or []):
+                continue
+            row = found.setdefault(shown, {"name": shown, "amounts": [], "days": [], "dishes": []})
+            if free:
+                row["kind"] = kind  # what "Mangler" buys and is kept for
             if item.get("amount"):
                 row["amounts"].append(str(item["amount"]))
             if day["weekday"] not in row["days"]:

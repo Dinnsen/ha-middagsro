@@ -211,7 +211,9 @@ _HOW = re.compile(
     re.IGNORECASE,
 )
 # "1 rød og 1 gul peberfrugt", "1 tsk karry + 1 tsk paprika": each with its own amount.
-_AND_MORE = re.compile(rf"\s*(?:\+|,|\bog\b)\s*(?={_NUMBER}\s*[a-zæøå])", re.IGNORECASE)
+_AND_MORE = re.compile(
+    rf"\s*(?:\+|(?<!\d),|,(?=\s)|\bog\b)\s*(?={_NUMBER}\s*[a-zæøå])", re.IGNORECASE
+)  # not "1,4 kg"
 _ONLY_HOW = re.compile(
     r"(?:rød|rødt|røde|gul|gult|gule|grøn|grønt|grønne|stor|stort|store|lille|små|hel|helt|halv|"
     r"frisk|friske|tørret)$",
@@ -361,6 +363,10 @@ def read_line(text: str) -> list[dict[str, str]]:
     name, plus, extra = name.partition(" + ")
     if plus:
         notes.append(f"+ {extra.strip()}")
+    head, comma, rest = name.partition(", ")
+    if comma and _WEIGHT_LAST.search(head):  # "1 kylling på ca. 1,4 kg, parteret"
+        name = head
+        notes.append(rest.strip())
     # "1 spsk. Paprika 7 gram": a conversion after the name.
     if (tail := _WEIGHT_LAST.search(name)) and tail.start():
         if not amount:

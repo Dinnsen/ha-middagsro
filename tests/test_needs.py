@@ -752,3 +752,45 @@ async def test_what_a_package_is_enough_for_is_asked_once(
     line = plan["shopping"][0]
     assert line["packages"] == 4
     assert not line.get("count_unsure")
+
+
+def test_a_side_without_an_amount_is_a_portion_each() -> None:
+    """ "Kartofler" with no number beside another dinner's 2 kg: a portion each besides, not
+    the other dinner's potatoes only (attacker planer1 no. 5). Settings without a household
+    count two portions."""
+    plan = plan_of(
+        [
+            dinner("18", "Forloren hare", item("Kartofler")),
+            dinner("19", "Hakkebøffer", item("kartofler", "2 kg")),
+        ],
+        row("Kartofler", "2 KG. / DANMARK", recipe=True),
+    )
+    look(plan)
+    assert amounts_of(plan) == [("Kartofler", 2500, "g", 2)]
+
+
+def test_glass_potatoes_are_not_fresh_ones() -> None:
+    """A jar of "glaskartofler" is its own line, never fresh potatoes (planer1 no. 6)."""
+    plan = plan_of(
+        [
+            dinner("18", "Brunede kartofler", item("glaskartofler", "1 glas")),
+            dinner("19", "Hakkebøffer", item("kartofler", "1 kg")),
+        ]
+    )
+    look(plan)
+    assert len(plan["shopping"]) == 2, amounts_of(plan)
+
+
+def test_a_cup_is_a_cup() -> None:
+    """ "1 bæger creme fraiche" linked to a 500 g tub is one usual cup, not 500 g: one of
+    REMA's 200 g cups."""
+    need = measure("creme fraiche", "1 bæger", "500 GR. / ARLA")
+    assert packages_of(need or {}, "200 GR. / REMA 1000", "creme fraiche") == (1, True)
+    assert packages_of(need or {}, "500 GR. / ARLA", "creme fraiche") == (1, True)
+
+
+def test_eleven_gyoza() -> None:
+    """Eleven gyoza of a 191 g bag ("GYOZA M/KYLLING" is no whole chicken): two bags."""
+    line = row("Frosne gyoza", "191 GR. / INSPIRING FOOD", amount=11, unit="stk", recipe=True)
+    line["search"] = "GYOZA M/KYLLING"
+    assert needs._count(line)[0] == 2
