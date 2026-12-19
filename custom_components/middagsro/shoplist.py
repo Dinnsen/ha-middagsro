@@ -547,6 +547,11 @@ def list_origins(planner: MealPlanner, items: list[ShoppingListItem]) -> dict[in
             **came_from(plan, line),
             "replaced": is_replaced(planner, plan),
             **{k: line[k] for k in ("has", "may") if line.get(k)},
+            # What the plan counted it at, and from which day (an offer that starts later):
+            # the list shows the plan's price until then, so the two pages agree.
+            "cost": line.get("cost"),
+            "packages": line.get("packages"),
+            "price_day": line.get("buy_from") or plan.get("start_date"),
         }
         for key, (plan, line) in _sent_lines(planner, items).items()
     }

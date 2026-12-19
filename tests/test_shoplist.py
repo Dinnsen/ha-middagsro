@@ -278,6 +278,10 @@ async def test_where_items_come_from(lidl: MockConfigEntry, ws: Panel, site: Web
     assert here["Hakket oksekød (500 g)"]["plan_id"] == "p"
     assert "must_have" not in here["Hakket oksekød (500 g)"]
     assert here[pasta["name"]]["must_have"] is True
+    # What the plan counted the item at, and from which day: Lister shows the same price.
+    meat = here["Hakket oksekød (500 g)"]
+    assert (meat["cost"], meat["packages"]) == (beef["cost"], beef["packages"])
+    assert meat["price_day"] == (beef.get("buy_from") or plan["start_date"])
     # An old plan's items are no longer told apart.
     plan["start_date"] = "2020-01-01"
     items = (await ws("state"))["rema_list"]["items"]

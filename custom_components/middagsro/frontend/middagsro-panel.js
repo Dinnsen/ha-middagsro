@@ -10111,8 +10111,11 @@ const SL_METHODS = {
     for (const i of st.rema_list?.items || []) {
       const c = i.came;
       const name = c && !c.must_have && !c.added ? c.name : V3.clean(i.name);
-      push({ key: `a${i.id}`, kind: "app", item: i, came: c, shop: main, name, sub: about(i, name),
-        qty: i.amount || 1, price: i.price ?? null, done: !!i.bought, noTick: cart, at: "app", g: group(c, name), img: c?.product?.image || i.image || this._slPics?.[i.product_id] || null });
+      // Before the plan's shopping day its offer price counts, as on Madplan; today's is said too.
+      const ahead = c?.cost != null && i.price != null && (c.packages || 1) === (i.amount || 1) && c.price_day > localToday() && Math.abs(c.cost - i.price) >= 0.5;
+      push({ key: `a${i.id}`, kind: "app", item: i, came: c, shop: main, name,
+        sub: ahead ? `${about(i, name)} · ${kr(c.cost)} fra ${dateLabel(c.price_day).split(" ")[0].toLowerCase()}, i dag ${kr(i.price)}` : about(i, name),
+        qty: i.amount || 1, price: ahead ? c.cost : i.price ?? null, done: !!i.bought, noTick: cart, at: "app", g: group(c, name), img: c?.product?.image || i.image || this._slPics?.[i.product_id] || null });
     }
     for (const i of et) {
       if (chains.has(i.client_id)) continue; // shown as the plan's own row
