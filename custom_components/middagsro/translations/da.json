@@ -281,6 +281,9 @@
     "line_sent": {
       "message": "Varen er allerede sendt – ret den på indkøbslisten."
     },
+    "line_sent_move": {
+      "message": "Varen er allerede sendt, og butikken tog den ikke af listen nu, så den er ikke flyttet. Prøv igen om lidt."
+    },
     "line_not_found": {
       "message": "Varen findes ikke på madplanens indkøbsliste."
     },

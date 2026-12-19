@@ -281,6 +281,9 @@
     "line_sent": {
       "message": "The item has been sent already: change it on the shopping list."
     },
+    "line_sent_move": {
+      "message": "The item has been sent already, and the shop didn't take it off the list now, so it was not moved. Try again in a moment."
+    },
     "line_not_found": {
       "message": "The item is not on the meal plan's shopping list."
     },

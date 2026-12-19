@@ -715,18 +715,32 @@ async def async_move_line(
     heading: str | None = None,
     offer_id: str | None = None,
 ) -> dict[str, Any]:
-    """Buy an item in another shop (its price there), or back at REMA."""
+    """Buy an item in another shop (its price there), or back at REMA.
+
+    A line on the family's own shop's list (sent) is taken off it first, or it would be
+    bought in both shops; if the shop doesn't take it off now, it stays where it is."""
     from .needs import async_sync  # noqa: PLC0415
 
     plan = planner.store.get_plan(plan_id)
     if plan is None:
         raise _invalid("plan_not_found")
     line = _line(plan, line_id)
+    if dealer_id and not line.get("buy_at") and _on_own_list(line):
+        await planner.async_unlist([line], plan)
+        if _on_own_list(line):
+            await planner.store.async_save()
+            planner._notify()
+            raise _invalid("line_sent_move")
     await async_put_in_shop(planner, line, dealer_id, price, heading, offer_id)
     await async_sync(planner, plan)
     await planner.store.async_save()
     planner._notify()
     return plan
+
+
+def _on_own_list(line: dict[str, Any]) -> bool:
+    """Is a line on the family's own shop's list or in its basket (or on its way there)?"""
+    return any(line.get(key) for key in ("sent", "sending", "etilbud", "etilbud_left"))
 
 
 async def async_put_in_shop(
