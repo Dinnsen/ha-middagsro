@@ -576,7 +576,7 @@ class EtilbudList:
     async def async_load_lists(self) -> None:
         """Read the account's lists again (to choose another)."""
         async with self._lock:
-            await self._async_guard(self._async_read_lists())
+            await self._async_guard(self._async_read_lists(), lists=True)
 
     async def _async_read_lists(self) -> None:
         self.lists = await self._api().async_lists()
@@ -621,6 +621,11 @@ class EtilbudList:
         for planner, _plan, line in list(self._lines()):
             leave(line, FAMILY)
             planners[planner.entry_id] = planner
+        for planner, plan in self._plans():
+            for line in plan.get("shopping") or []:
+                if line.get("put_again") == "etilbud":
+                    del line["put_again"]  # to go back on there: in the basket, for the shop
+                    planners[planner.entry_id] = planner
         self.data.pop("refs", None)
         for planner in planners.values():
             await planner.store.async_save()
@@ -718,8 +723,13 @@ class EtilbudList:
         for entry in sorted(entries, key=lambda entry: entry.entry_id):
             await stack.enter_async_context(entry.runtime_data.planner._send_lock)
 
-    async def _async_guard[T](self, job: Coroutine[Any, Any, T]) -> T:
-        """Run a job; remember what went wrong, and a login that has run out."""
+    async def _async_guard[T](self, job: Coroutine[Any, Any, T], *, lists: bool = False) -> T:
+        """Run a job; remember what went wrong, and a login that has run out. Without a
+        login and a list (logged out, or the list taken out meanwhile) no job runs; one that
+        reads the account's ``lists`` needs the login only."""
+        if not (self.data.get("token") if lists else self.ready):
+            job.close()
+            raise EtilbudError("Forbind først eTilbudsavis under Indstillinger.")
         self._jobs += 1
         try:
             result = await job
@@ -764,6 +774,12 @@ class EtilbudList:
         for planner, plan, line in list(self._lines()):
             ref = line["etilbud"]
             item = remote.get(ref["id"])
+            if item is None and not ref.get("on"):
+                # On its way there when the answer (or the power) was lost, and it never
+                # got there: in the basket again, to be sent anywhere.
+                del line["etilbud"]
+                changed[planner.entry_id] = planner
+                continue
             if item is None:
                 continue
             if not ref.get("on"):  # sent before, but the answer was lost
@@ -1001,7 +1017,10 @@ class EtilbudList:
         self, planner: MealPlanner, plan: dict[str, Any], line: dict[str, Any]
     ) -> bool:
         """Put a line that was on the list on it again, as it is now. If that fails (False)
-        it is in the basket; the caller tries again later."""
+        it is in the basket; the caller tries again later. Without eTilbudsavis (logged out,
+        or the list taken out) it is in the basket for the shop's own list (True)."""
+        if not self.ready:
+            return True
         last = plan.get("last_sent")
         done = True
         try:
@@ -1228,8 +1247,11 @@ class EtilbudList:
         except EtilbudError as err:
             raise failure or err from err
         there = [line for line in lines if line["etilbud"]["id"] in remote]
-        for line in there:
-            self._arrived(plan, line, remote[line["etilbud"]["id"]])
+        for line in lines:
+            if line in there:
+                self._arrived(plan, line, remote[line["etilbud"]["id"]])
+            else:
+                del line["etilbud"]  # never got there: in the basket, for any list
         if basket := [line["id"] for line in there if not line.get("buy_at")]:
             plan["last_sent"] = {"at": dt_util.now().isoformat(), "ids": basket}
         await self._store.async_save(self.data)

@@ -10,7 +10,7 @@ import asyncio
 from collections import defaultdict
 import copy
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import NonCallableMock, patch
 
 from custom_components.middagsro import api, etilbud as et, mealplan as mp
 from custom_components.middagsro.api import RemaClient, RemaConnectionError, RemaError
@@ -190,6 +190,7 @@ class Tap:
 
     async def back(self, kept: Any) -> None:
         k, s, w = copy.deepcopy(kept), self.w.store, self.w
+        forget_calls(w)
         for key in list(w.planner._sends):
             w.planner._sends.pop(key)()
         s.plans, s.freezer_plans, s.recipes = k["plans"], k["freezer"], k["recipes"]
@@ -227,6 +228,20 @@ class Tap:
         self.start()
         await self.w.entry.runtime_data.shopping_list.async_refresh()
         self.start()
+
+
+def forget_calls(world: fs.World) -> None:
+    """The mocks under the world note every call with what it was given: each save of the
+    whole store (pytest-homeassistant's ``_async_write_data``) and every call to a shop's
+    mocked client. A sweep makes hundreds of thousands, kept until the test ends: gigabytes
+    in a full sweep. eTilbudsavis' fake site notes every request too (``site.calls``).
+    Nothing reads them here, so they are forgotten between runs."""
+    world.site.calls.clear()
+    write = vars(Store).get("_async_write_data")
+    offers = getattr(world.planner.chains, "async_offers", None)
+    for mocked in (getattr(write, "mock", write), world.planner.client, offers):
+        if isinstance(mocked, NonCallableMock):
+            mocked.reset_mock()
 
 
 def said_sent(world: fs.World) -> dict[str, int]:

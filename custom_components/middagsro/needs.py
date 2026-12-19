@@ -1284,8 +1284,8 @@ async def async_sync(
     settings = planner.store.settings
     fresh = set(new_days or ())
     know_lines(plan, settings, fresh)
+    await async_name_sent(planner, every_line([plan]))
     await planner.async_settle_sending(plan)
-    await _async_name_sent(planner, plan)
     await _async_settle_taking(planner, plan)
     retry = []
     for line in plan["shopping"]:
@@ -1569,40 +1569,49 @@ async def take_back(
     await _async_take_back(planner, plan, lines, [])
 
 
-async def _async_name_sent(planner: MealPlanner, plan: dict[str, Any]) -> None:
+def every_line(plans: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The lines of plans, also those that left them and wait to come off the list."""
+    return [line for p in plans for line in [*p["shopping"], *(p.get("unlisting") or [])]]
+
+
+async def async_name_sent(planner: MealPlanner, lines: Iterable[dict[str, Any]]) -> bool:
     """Lines put on the shop's list by name before Middagsro kept the name they were
     written with (``sent_as``): the name is the one there now, or, when only that is on
-    the list, the one without the word of an allergy told after it was sent. Nothing is
-    written; a name that can't be looked up now is looked up next time."""
+    the list, the one without the word of an allergy told after it was sent. Run once at
+    the start (``__init__.py``), and again before a line is looked for on the list while
+    one is unnamed (the shop didn't answer then). Nothing is written to the list. True
+    when a line got its name."""
     from .mealplan import name_label  # noqa: PLC0415
 
-    lines = [
-        line
-        for line in [*plan["shopping"], *(plan.get("unlisting") or [])]
-        if line.get("sent")
-        and not line.get("sent_as")
-        and not any(
-            line.get(key) for key in ("etilbud", "etilbud_left", "buy_at", "product", "avis_item")
-        )
-    ]
-    unsure = []
+    unsure, named = [], False
     for line in lines:
+        if (
+            not (line.get("sent") or line.get("sending"))
+            or line.get("sent_as")
+            or any(
+                line.get(key)
+                for key in ("etilbud", "etilbud_left", "buy_at", "product", "avis_item")
+            )
+        ):
+            continue
         if name_label(line) == name_label(line, free=False):
             line["sent_as"] = name_label(line)
+            named = True
         else:
             unsure.append(line)
     if not unsure or planner._take_items is None:
-        return
+        return named
     try:
         shopping_list = await planner.client.async_get_primary_list()
     except (RemaError, HomeAssistantError) as err:
         _LOGGER.debug("Could not read the list to see the names on it: %s", err)
-        return
+        return named
     for line in unsure:
         now, before = name_label(line), name_label(line, free=False)
         gone = shopping_list.find(product_id=None, name=now) is None
         old = gone and shopping_list.find(product_id=None, name=before) is not None
         line["sent_as"] = before if old else now
+    return True
 
 
 async def _async_settle_taking(planner: MealPlanner, plan: dict[str, Any]) -> None:
@@ -1649,20 +1658,32 @@ async def _async_settle_taking(planner: MealPlanner, plan: dict[str, Any]) -> No
 def give_up_waiting(plan: dict[str, Any]) -> list[str]:
     """The shop hasn't answered for a day: what waits for it is let go, and named for the
     family (``list_gave_up``, shown in the panel). What was on its way there counts as
-    sent, so it is never bought twice; what was to be put on again is left unsent."""
+    sent, so it is never bought twice; what was to be put on again is left unsent, as is
+    what was on its way to eTilbudsavis. Following a new household is let go too
+    (``follow``). The names told before stay, so nothing the family should look at is
+    wiped by a later day with nothing new."""
+    from .mealplan import on_way_to_etilbud  # noqa: PLC0415
+
     names = [str(line["name"]) for line in plan.pop("unlisting", None) or []]
+    plan.pop("follow", None)
     stamp = dt_util.now().isoformat()
     for line in plan["shopping"]:
         waited = False
         for key in ("stuck", "put_again", "taking", "taking_to"):
-            waited |= line.pop(key, None) not in (None, False)
+            value = line.pop(key, None)
+            waited |= value is not None and value is not False  # ``taking`` 0: all of it
         if note := line.pop("sending", None):
             line["sent"] = line.get("sent") or note.get("at") or stamp
+            waited = True
+        if on_way_to_etilbud(line):
+            del line["etilbud"]  # maybe there: named, and in the basket here
             waited = True
         if waited:
             names.append(str(line["name"]))
     names = list(dict.fromkeys(names))
-    plan["list_gave_up"] = {"at": stamp, "names": names}
+    if names:
+        before = (plan.get("list_gave_up") or {}).get("names") or []
+        plan["list_gave_up"] = {"at": stamp, "names": list(dict.fromkeys([*before, *names]))}
     return names
 
 
@@ -1694,6 +1715,9 @@ async def _async_put_again(planner: MealPlanner, plan: dict[str, Any]) -> None:
     """Lines that were lowered, and couldn't be put on the list again with the new amount."""
     from .etilbud import etilbud_list  # noqa: PLC0415
 
+    for line in plan["shopping"]:
+        if line.get("buy_at"):
+            line.pop("put_again", None)  # bought in another shop now: that list has it
     again = [x for x in plan["shopping"] if x.get("put_again") and not x.get("sent")]
     await planner.async_settle_sending(plan, again)
     again = [x for x in again if not x.get("sent") and not x.get("sending")]

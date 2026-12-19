@@ -285,6 +285,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
     entry.async_on_unload(async_call_later(hass, 90, _retry_lists))
     entry.async_on_unload(async_call_later(hass, 120, _check_watch))
     planner.async_restore_sends()
+    entry.async_create_task(hass, planner.async_name_sent(), eager_start=False)
     await planner.async_tell_interrupted()
     # The shared list in eTilbudsavis, if the family has logged in there (etilbud.py).
     await etilbud_list(hass).async_load()
