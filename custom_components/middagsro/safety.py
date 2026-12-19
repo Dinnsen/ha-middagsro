@@ -39,6 +39,7 @@ from .allergens import (
     label_parts,
     tokens,
 )
+from .letters import fold
 from .lexicon import FORM_OF, HOME, PLAIN, THING_OF, _one_letter, parts
 from .words import _tokens
 
@@ -117,6 +118,7 @@ KINDS: dict[str, str] = {
     "ost": "mozzarella parmesan feta cheddar brie ricotta mascarpone flødeost hytteost halloumi skimmelost gouda salatost camembert emmentaler pecorino",
     "pasta": "spaghetti penne lasagneplade tagliatelle makaroni gnocchi ravioli tortellini fettuccine",
 }
+KINDS = {kind: fold(more) for kind, more in KINDS.items()}  # read as the names are: "røsti"
 _SAME = {
     "hør": "hørfrø",     "paprika": "peberfrugt", "svampe": "svamp", "citrus": "citrusfrugt", "citrusfrugter": "citrusfrugt",
     "bælgfrugter": "bælgfrugt", "bælgplanter": "bælgfrugt", "stenfrugter": "stenfrugt",

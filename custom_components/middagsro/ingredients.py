@@ -23,6 +23,7 @@ from functools import lru_cache
 import re
 from typing import Any
 
+from .letters import fold
 from .lexicon import THINGS, is_known, parts, split
 from .words import _tokens, canned_tomatoes, ingredient_name, is_tap_water
 
@@ -557,9 +558,9 @@ _ENTRIES: tuple[Entry, ...] = (
 CATALOG: dict[str, Entry] = {entry.key: entry for entry in _ENTRIES}
 _ALIASES: dict[str, Entry] = {}
 for _entry in _ENTRIES:
-    _ALIASES.setdefault(_entry.key, _entry)
+    _ALIASES.setdefault(fold(_entry.key), _entry)
     for _alias in _entry.aliases:
-        _ALIASES.setdefault(_alias, _entry)
+        _ALIASES.setdefault(fold(_alias), _entry)  # as a name is read: "tomatpuré" is "tomatpure"
 # Longest aliases first, so "frisk basilikum" is tried before "basilikum".
 _ALIAS_ORDER = sorted(_ALIASES, key=len, reverse=True)
 

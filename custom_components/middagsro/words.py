@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 import re
 
+from .letters import fold
 from .lexicon import HOME, PLAIN, THINGS, parts
 
 _ABBREVIATIONS = {
@@ -143,7 +144,6 @@ _NEUTRAL_WORDS = {
     "klassiske",
 }
 
-_ACCENTS = str.maketrans("éèêëáàâíìîïóòôúùûüçñ", "eeeeaaaiiiiooouuuucn")
 
 # These raw ingredients are prepared at home; meat, cheese and canned tomatoes
 # retain descriptors that identify the product to buy.
@@ -397,7 +397,7 @@ def canned_tomato_product(
 
 def _tokens(text: str) -> list[str]:
     """Lower-case words of a product name, with REMA's abbreviations expanded."""
-    words = re.findall(r"[a-zæøå]+", text.lower().translate(_ACCENTS))
+    words = re.findall(r"[a-zæøå]+", fold(text))
     return [_ABBREVIATIONS.get(w, w) for w in words]
 
 

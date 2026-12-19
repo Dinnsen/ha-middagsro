@@ -15,6 +15,8 @@ from __future__ import annotations
 from functools import lru_cache
 import re
 
+from .letters import fold, fold_pattern
+
 # One part to a line: its name, then the other ways it is written (the ordinary endings
 # -e, -r, -er, -en, -et, -ne, -erne, -s ... are read by themselves).
 #
@@ -1129,7 +1131,6 @@ _PHRASES: tuple[tuple[str, str], ...] = (
     (r"tilsat lage|max \d+|flere varianter|fra dagen før|en smule|ready to (?:serve|go|cook)", " "),
 )  # fmt: skip
 
-_ACCENTS = str.maketrans("éèêëáàâäíìîïóòôöúùûüçñ", "eeeeaaaaiiiioooouuuucn")
 _ENDINGS = (
     "e",
     "r",
@@ -1158,7 +1159,7 @@ _NOT_LAST = {"and", "is", "rug", "hel", "rør", "lam", "te", "øl"}
 def _read(table: str) -> dict[str, str]:
     """Every way a part is written -> the part, from a table's lines."""
     forms: dict[str, str] = {}
-    lines = [line.split() for line in table.strip().splitlines() if line.strip()]
+    lines = [line.split() for line in fold(table).strip().splitlines() if line.strip()]
     for words in lines:
         for word in words:
             forms.setdefault(word, words[0])
@@ -1180,13 +1181,17 @@ THING_OF = _read(_THINGS)
 FORM_OF = {form: part for form, part in _read(_FORMS).items() if form not in THING_OF}
 THINGS = frozenset(THING_OF.values()) | {"pommesfrites", "pølsehorn", "vaniljestang", "landskinke", "citronsyre", "mirin", "løgring", "kartoffelbåd", "ostehaps", "pizzaost", "blomkålsris", "fladbønne", "suppehøne", "tebirkes", "glasnudel", "grana", "honningmelon", "cantaloupe", "galia"}  # fmt: skip
 FORMS = frozenset(FORM_OF.values()) | {"flået", "tamari"}
-PLAIN = frozenset(_PLAIN.split())
-HOME = frozenset(_HOME.split())
-BRANDS = frozenset(_BRANDS.split())
+PLAIN = frozenset(fold(_PLAIN).split())
+HOME = frozenset(fold(_HOME).split())
+BRANDS = frozenset(fold(_BRANDS).split())
 _KNOWN = {**FORM_OF, **THING_OF, **{word: word for word in (*THINGS, *FORMS)}}
 _LONG = {word for word in _KNOWN if len(word) > _SHORT} | _SHORT_PARTS
-_COMPILED = tuple((re.compile(rf"(?<![a-zæøå])(?:{p})(?![a-zæøå])"), to) for p, to in _PHRASES)
-_ANY_PHRASE = re.compile(rf"(?<![a-zæøå])(?:{'|'.join(p for p, _ in _PHRASES)})(?![a-zæøå])")
+_COMPILED = tuple(
+    (re.compile(rf"(?<![a-zæøå])(?:{fold_pattern(p)})(?![a-zæøå])"), to) for p, to in _PHRASES
+)
+_ANY_PHRASE = re.compile(
+    rf"(?<![a-zæøå])(?:{'|'.join(fold_pattern(p) for p, _ in _PHRASES)})(?![a-zæøå])"
+)
 _ABBREVIATIONS = {
     "hk": "hakket", "fuldk": "fuldkorn", "eks": "ekstra", "dress": "dressing", "bredbl": "bredbladet", "kart": "kartofler",
     "sennpsmarin": "marineret", "choko": "chokolade", "peanu": "peanut", "honningrist": "honning ristet", "formodn": "moden",
@@ -1196,8 +1201,7 @@ _ABBREVIATIONS = {
 
 def words_of(text: str) -> list[str]:
     """The lower-case words of a text, accents and the shops' shortenings read."""
-    low = text.lower().translate(_ACCENTS)
-    low = re.sub(r"\bu/", "uden ", low)
+    low = re.sub(r"\bu/", "uden ", fold(text))
     out: list[str] = []
     for word in re.findall(r"[a-zæøå]+", low):
         out.extend(_ABBREVIATIONS.get(word, word).split())
@@ -1236,6 +1240,12 @@ def split(word: str) -> tuple[str, ...]:
         if THING_OF.get(word[start:]) and len(word[start:]) > _SHORT:
             return (_stem(word[:start]), THING_OF[word[start:]])
     return (_stem(word),)
+
+
+def food_word(word: str) -> bool:
+    """Is a (small-letter) word something to eat that the lists know, whole or in parts?"""
+    found = split(word)
+    return word in _KNOWN or len(found) > 1 or found[0] in THINGS
 
 
 def _stem(word: str) -> str:
