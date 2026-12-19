@@ -68,14 +68,16 @@ def _sites() -> tuple[list[tuple[str, str, list[ast.AST]]], dict[str, ast.AST]]:
             if isinstance(node, ast.ImportFrom):
                 ALIASES.update({a.asname: a.name for a in node.names if a.asname})
 
-        def visit(node: ast.AST, names: list[str], around: list[ast.AST]) -> None:
+        def visit(
+            node: ast.AST, names: list[str], around: list[ast.AST], module: str = module
+        ) -> None:
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     inner = [*names, child.name]
                     funcs = [*around, child] if not isinstance(child, ast.ClassDef) else around
                     if not isinstance(child, ast.ClassDef):
                         functions[f"{module}:{'.'.join(inner)}"] = child
-                    visit(child, inner, funcs)
+                    visit(child, inner, funcs, module)
                     continue
                 if isinstance(child, ast.Call) and around:
                     what = _name(child)
@@ -87,7 +89,7 @@ def _sites() -> tuple[list[tuple[str, str, list[ast.AST]]], dict[str, ast.AST]]:
                     elif what in SINKS and not plain and not text.startswith(NOT_LISTS):
                         where = f"{module}:{'.'.join(_owner(names, around))}"
                         sites.append((where, text, list(around)))
-                visit(child, names, around)
+                visit(child, names, around, module)
 
         visit(tree, [], [])
     return sites, functions
@@ -135,9 +137,8 @@ from unittest.mock import MagicMock  # noqa: E402
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
 
-from homeassistant.core import HomeAssistant  # noqa: E402
-
 from custom_components.middagsro.chains import async_add_rema_offer  # noqa: E402
+from homeassistant.core import HomeAssistant  # noqa: E402
 
 from .conftest import make_product  # noqa: E402
 
@@ -151,7 +152,10 @@ async def _nuts(planner: Any, mock_client: MagicMock) -> None:
 
 
 async def test_a_tap_on_a_product_is_told_what_is_in_it(
-    hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, hass_ws_client: Any
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_client: MagicMock,
+    hass_ws_client: Any,
 ) -> None:
     """List search: the product they tapped is theirs (not stopped), but the shop's own text is
     read and they are told: the name said nothing of cashew."""
@@ -165,12 +169,17 @@ async def test_a_tap_on_a_product_is_told_what_is_in_it(
 
 
 async def test_a_name_on_the_list_keeps_glutenfri(
-    hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, hass_ws_client: Any
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_client: MagicMock,
+    hass_ws_client: Any,
 ) -> None:
     planner = init_integration.runtime_data.planner
     await planner.store.async_set_settings({**planner.store.settings, "allergies": ["gluten"]})
     client = await hass_ws_client(hass)
-    await client.send_json({"id": 1, "type": "middagsro/list/add", "name": "Spaghetti", "amount": 1})
+    await client.send_json(
+        {"id": 1, "type": "middagsro/list/add", "name": "Spaghetti", "amount": 1}
+    )
     assert (await client.receive_json())["success"]
     assert mock_client.async_add_to_list.call_args.kwargs["name"] == "Spaghetti (glutenfri)"
 

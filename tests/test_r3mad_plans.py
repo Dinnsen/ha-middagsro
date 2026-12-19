@@ -160,9 +160,8 @@ async def test_r3mad_allergy_plans(
                                     x.get("packages"), x.get("amount"), x.get("confidence"), x.get("unsafe"), x.get("offer_name"), x.get("free"))
                                    for x in plan["shopping"]]})  # fmt: skip
     if out := os.environ.get("R3_OUT"):
-        pathlib.Path(out).write_text(
-            json.dumps({"wrong": wrong, "plans": seen}, ensure_ascii=False, indent=1)
-        )  # noqa: ASYNC240
+        text = json.dumps({"wrong": wrong, "plans": seen}, ensure_ascii=False, indent=1)
+        pathlib.Path(out).write_text(text)  # noqa: ASYNC240
     assert not wrong, wrong[:30]
 
 

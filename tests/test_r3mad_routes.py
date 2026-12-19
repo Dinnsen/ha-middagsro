@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.middagsro.allergens import declaration_text
 
 from .conftest import make_product
-
-import pytest
 
 CASES = [
     ("thai grøn karry", "THAI GRØN KARRY", "shellfish",
@@ -70,15 +70,15 @@ async def test_etilbudsavis_keeps_glutenfri_on_an_offer_line(
     assert pasta.get("free") == ["glutenfri"]
     assert not pasta.get("unsafe")
     found = {LIDL: [offer(LIDL, "Combino Spaghetti", 6.95)], "coop": []}
-    with patch.object(
-        planner.chains,
-        "async_offers",
-        AsyncMock(side_effect=lambda d, force=False: found.get(d, [])),
+    with (
+        patch.object(
+            planner.chains,
+            "async_offers",
+            AsyncMock(side_effect=lambda d, force=False: found.get(d, [])),
+        ),
+        contextlib.suppress(Exception),
     ):
-        try:
-            await shared.async_send(planner, "p")
-        except Exception:  # noqa: BLE001
-            pass
+        await shared.async_send(planner, "p")
     sent = [r["name"] for r in site.rows[7]]
     spaghetti = [n for n in sent if "spaghetti" in n.lower()]
     assert not spaghetti or all("glutenfri" in n.lower() for n in spaghetti), sent
