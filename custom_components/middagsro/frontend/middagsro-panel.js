@@ -10664,8 +10664,8 @@ const SL_METHODS = {
       const t = esc(part.text).replace(/\n/g, "<br>"), b = part.bold ? `<b>${t}</b>` : t;
       return part.mine ? `<mark class="ingr-mine">${b}</mark>` : b;
     }).join("");
-    const said = [c.has?.length ? `har ${slAnd(c.has)} i` : "", c.may?.length ? `kan have spor af ${slAnd(c.may)}` : "", c.no?.length ? `nævner ikke ${slAnd(c.no)}` : ""].filter(Boolean).join(", ");
-    return `${head}<p class="ingr">${text}</p><p class="sl-sm">${said ? `${esc(said.charAt(0).toUpperCase() + said.slice(1))} ifølge REMA's ingrediensliste. ` : "Fra REMA's ingrediensliste. "}Læs altid på pakken.</p>`;
+    const said = [c.has?.length ? `har ${slAnd(c.has)} i` : "", c.may?.length ? `kan have spor af ${slAnd(c.may)}` : "", c.no?.length ? `nævner ikke ${slAnd(c.no)}` : ""].filter(Boolean).join("; ");
+    return `${head}<p class="ingr">${text}</p><p class="sl-sm">REMA's ingrediensliste${said ? `: ${esc(said)}` : ""}. Læs altid på pakken.</p>`;
   },
 
 

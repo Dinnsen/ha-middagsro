@@ -8,7 +8,7 @@ import random
 import re
 from unittest.mock import patch
 
-from .allergen_labels import CORPUS, SURE as IDS
+from .allergen_labels import LABELLED, SURE as IDS
 from .shelf import SHELF, search as shelf_search
 from .sim.ais import SimAI
 from .sim.recipes import ALL as SIMS, site_recipe
@@ -112,13 +112,6 @@ _OK = {
     "beef": r"bøftomat",
     "meat": r"vegetar|plante",
     "pork": r"okse|kylling|kalkun|vegetar|lam|pølsebrød",
-}
-# The attacker's labels, by product number (allergens_shelf.tsv); the shelf has grown since.
-LABELLED = {
-    int(number)
-    for line in (CORPUS / "allergens_shelf_ids.txt").read_text(encoding="utf-8").splitlines()
-    if not line.startswith("#")
-    for number in line.split()
 }
 
 

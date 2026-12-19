@@ -12,7 +12,7 @@ import pytest
 
 from custom_components.middagsro.allergens import HAS, judge
 
-from .allergen_labels import MAYBE, NO_FOOD, SURE
+from .allergen_labels import LABELLED, MAYBE, NO_FOOD, SURE
 from .shelf import SHELF
 
 CORPUS = pathlib.Path(__file__).parent / "corpus"
@@ -69,14 +69,8 @@ def test_names_tables(table: str, most_missed: int, most_needless: int) -> None:
 def test_recorded_shelf() -> None:
     """The recorded REMA shelf, labelled by the attacker of 17 December by product number:
     305 sure ones missed and 48 needless stops before the word tables were written."""
-    labelled = {
-        int(number)
-        for line in (CORPUS / "allergens_shelf_ids.txt").read_text(encoding="utf-8").splitlines()
-        if not line.startswith("#")
-        for number in line.split()
-    }
     missed, needless = [], []
-    for number in sorted(labelled - NO_FOOD):
+    for number in sorted(LABELLED - NO_FOOD):
         product = SHELF[number]
         text = ", ".join(t for t in (product.name, product.underline, *(product.labels or [])) if t)
         for rule, sure in SURE.items():

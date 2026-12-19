@@ -22,6 +22,13 @@ for _line in (CORPUS / "allergens_shelf.tsv").read_text(encoding="utf-8").splitl
         MAYBE[_rule] = {int(i) for i in _maybe.split()}
 NO_FOOD = SURE.pop("-")
 del MAYBE["-"]
+# The products the labels are about; the shelf has grown since, and the rest go by name.
+LABELLED = {
+    int(number)
+    for line in (CORPUS / "allergens_shelf_ids.txt").read_text(encoding="utf-8").splitlines()
+    if not line.startswith("#")
+    for number in line.split()
+}
 
 # What (nearly) always has it, by name. Written by hand for the ingredients the tests have.
 _WHEAT = (
@@ -79,7 +86,7 @@ def product_has(product: dict[str, Any], rule: str) -> bool:
     """Is it labelled so on the shelf (in whichever shop the sim sells it)? By its name
     when it isn't on the recorded shelf."""
     number = _BY_LABEL.get((product.get("name"), product.get("underline")))
-    if number is not None:
+    if number is not None and number in LABELLED:
         return number in SURE[rule]
     labels = " ".join(product.get("labels") or [])
     return name_has(f"{product.get('name')} {labels}", rule)

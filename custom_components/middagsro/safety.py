@@ -477,6 +477,8 @@ def look(
             itself = judge(name, rule, own=True)[0] == HAS
             level = HAS if itself else level or MAY
         if product_only and asked == HAS:
+            if level == HAS:  # what they named themselves: told, never stopped
+                has.append(WHAT[rule])
             continue
         if level == HAS:
             why.append(FOOD_LABELS[rule])
