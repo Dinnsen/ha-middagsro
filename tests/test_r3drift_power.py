@@ -4,6 +4,7 @@ should be. After another cut taken back (``Tap.back``) too: the webshop's receip
 with it, or a reused operation id is found "done" (the harness defect behind the red
 DRIFT_FULL sweep on Bilka and Nemlig). Small by default; ``DRIFT_FULL=1`` every shop."""
 
+# ruff: noqa: F811  (pytest fixtures named as the helpers' arguments)
 from __future__ import annotations
 
 import os
@@ -27,7 +28,7 @@ pytestmark = pytest.mark.parametrize(
 
 async def _cut(
     world: fs.World, hass_storage: Any, tap: Any, name: str, moment: int
-) -> tuple[dict[str, int], dict[str, int], str]:  # noqa: F811
+) -> tuple[dict[str, int], dict[str, int], str]:
     """Run ``name``, cut the power at its nth save/write, start again, tap it again."""
     shared = et.etilbud_list(world.hass)
     await world.store.async_save()
@@ -54,7 +55,7 @@ async def _cut(
 
 
 @pytest.mark.parametrize("first", ["send all", "packs", "delete"] if FULL else ["send all"])
-async def test_p2_after_another_cut(world: fs.World, hass_storage: Any, first: str) -> None:  # noqa: F811
+async def test_p2_after_another_cut(world: fs.World, hass_storage: Any, first: str) -> None:
     tap = await _at(world, hass_storage, "draft")
     kept = tap.keep()
     with z.saves(tap):
@@ -69,7 +70,7 @@ async def test_p2_after_another_cut(world: fs.World, hass_storage: Any, first: s
 async def test_p1_power_after_the_first_save_of_a_send(
     world: fs.World,
     hass_storage: Any,
-    name: str,  # noqa: F811
+    name: str,
 ) -> None:
     tap = await _at(world, hass_storage, "draft")
     kept = tap.keep()
