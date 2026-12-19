@@ -332,3 +332,14 @@ def test_the_kin_of_an_own_word(word: str, name: str) -> None:
     line = {"name": "noget", "product": {"id": 1, "name": name}}
     safety.mark_line(line, {"allergies": [], "avoid": [], "allergies_other": word})
     assert line.get("unsafe"), line
+
+
+def test_peanuts_in_the_steps_count_with_the_nuts() -> None:
+    """S3 (found in the browser): nuts ticked look for peanuts too, also in a dish's steps."""
+    day = {"date": "2026-12-20", "dish": "Kyllingespyd", "ingredients": [],
+           "steps": [{"text": "Rør 4 spsk peanutbutter i kokosmælken."}]}  # fmt: skip
+    plan: dict[str, Any] = {"days": [day], "shopping": []}
+    safety.mark_plan(plan, {"allergies": ["nuts"], "avoid": []}, today="2026-12-19")
+    assert [u["why"] for u in day["unsafe"]] == ["jordnøddeallergi"], day
+    safety.mark_plan(plan, {"allergies": ["nuts"], "avoid": [], "peanuts_ok": True})
+    assert not day.get("unsafe")

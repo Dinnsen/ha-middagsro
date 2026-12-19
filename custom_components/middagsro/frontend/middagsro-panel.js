@@ -4792,6 +4792,8 @@ class Rema1000Panel extends HTMLElement {
     const dis = busy ? "disabled" : "";
     const plan = this._planOf(m.planId);
     const day = plan?.days.find((d) => d.date === m.date);
+    // Another screen changed the day meanwhile: the sheet shows the dish it has now.
+    if (!busy && !m.written && !m.skipped && m.dish && day?.dish && day.type !== "tom" && day.dish !== m.dish) m.dish = day.dish;
     const when = dateLabel(m.date).toLowerCase();
     const feast = feastName(m.date);
     const empty = m.skipped || !m.dish || day?.type === "tom";
@@ -7492,7 +7494,7 @@ const STYLE_BASE = `
   ul.purchases li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.15)); }
   ul.purchases .what { flex: 1; display: flex; flex-direction: column; }
   button.what.plain { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
-  .toast.warn { background: var(--error-color, #b3261e); color: #fff; font-weight: 500; }
+  .toast.warn { background: #b3261e; color: #fff; font-weight: 500; }
   .toast-btn { flex: none; margin: -8px -8px -8px 0; min-height: 44px; min-width: 44px; background: none; border: 0; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 4px 8px; }
   .timer-chip { font-variant-numeric: tabular-nums; font-size: 14px; padding: 2px 8px; border-radius: 12px; cursor: pointer; }
   .timer-chip:not(:empty) { background: var(--rema-sale, #d33); color: #fff; margin-right: 6px; }

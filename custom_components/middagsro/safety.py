@@ -587,6 +587,7 @@ def recipe_conflicts(
         for note in str(item.get("note") or "").split(";"):
             read(note.strip(), False)
     allergic = set(settings.get("allergies") or []) | set(own_of(settings)[0].rules)
+    allergic |= {"peanuts"} if peanuts_too(settings) else set()
     if not allergic and not own_of(settings)[0].foods:
         return list(found)
     said = {why for _what, why in found}
