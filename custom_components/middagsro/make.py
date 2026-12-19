@@ -322,7 +322,7 @@ class _Maker:
         filled = sum(dish is not None for dish in chosen.values())
         if not filled or (self.made.by == "rules" and filled * 2 < len(chosen)):
             # Hardly any recipes and no AI: no plan is better than an empty one.
-            raise _failed("no_dinners", reason=self.made.why or "der er ingen opskrifter at vælge")
+            raise _failed("no_dinners", reason=self.made.why or "AI'en foreslog ingen retter")
         plan = await self._async_settle(chosen)
         if self.frame.base is not None and sum(
             d["dish"] == NO_DISH for d in plan["days"]
@@ -996,13 +996,14 @@ class _Maker:
             d for d in self.dishes if d.source != "ai" and d.again is None and id(d) not in self.out
         ]
         few = len(fit) < FEW_PER_DAY * max(1, len(chosen))
+        again: list[str] = []
         if few:
-            # Said once: so few recipes that some come again, not one red line for each.
+            # Said once, in the plan's own box (made.few): so few recipes that some come
+            # again. Not a wish that doesn't hold, nor one red line for each repeat.
             again = [
                 p for p in problems if "har fået for nylig" in p or "inden for de seneste uger" in p
             ]
             problems = [p for p in problems if p not in again]
-            problems.append(few_recipes(len(fit), len(again)))
         if frame.catalog is not None and not frame.offers:
             problems.append(NO_OFFERS)
         problems += self.notes
@@ -1020,6 +1021,7 @@ class _Maker:
             "changed": made.changed,
             # For "Find flere": how many recipes fit, when too few did.
             "few": len(fit) if few else None,
+            "again": len(again),  # of them, dinners they had lately
         }
         plan["summary"] = needs.summary(plan)
         plan["check_home"] = needs.needs_at_home(plan, s)
@@ -1097,15 +1099,6 @@ def needs_a_side(dish: Dish) -> bool:
         and dish.form not in ("suppe", "salat", "wok", "pasta", "pizza", "brød", "æg", "ris")
         and (dish.form in ("gryde", "steg", "fars") or dish.protein is not None)
         and not cold(dish.name, dish.form)
-    )
-
-
-def few_recipes(count: int, again: int = 0) -> str:
-    """Said plainly, once, when the family has too little to choose from."""
-    return (
-        f"Kun {count_of(count, 'ny opskrift', 'nye opskrifter')} passer til planen"
-        + (f", så {count_of(again, 'ret', 'retter')} har I fået for nylig" if again else "")
-        + ". Vælg madsider under Indstillinger, eller gem flere opskrifter, så bliver den næste bedre"
     )
 
 

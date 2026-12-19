@@ -173,20 +173,6 @@ def test_two_weeks_in_a_row() -> None:
     assert _solve([SUNDAY], [potatoes, rice], before=before) == ["Kylling med ris"]
 
 
-def test_too_few_recipes_is_said_once() -> None:
-    """planer1: one red line per repeated dish plus one; now one line that counts them."""
-    from custom_components.middagsro.dish_words import search_words  # noqa: PLC0415
-    from custom_components.middagsro.make import few_recipes  # noqa: PLC0415
-
-    assert few_recipes(9, 3) == (
-        "Kun 9 nye opskrifter passer til planen, så 3 retter har I fået for nylig. "
-        "Vælg madsider under Indstillinger, eller gem flere opskrifter, så bliver den næste bedre"
-    )
-    # The sites are searched with the family's diet too, not only the avis.
-    words = search_words(["Laks", "Hakket oksekød"], {"allergies": ["gluten"], "avoid": []}, SUNDAY)
-    assert words[0] == "glutenfri"
-
-
 def test_naan_and_rice_are_both_counted() -> None:
     """Night run: tandoori with naan and rice monday, its rest tuesday, then rice again."""
     tandoori = dish("Tandoori kylling med naan", "500 g kyllingelår, 4 naanbrød, 300 g ris")
@@ -197,3 +183,11 @@ def test_naan_and_rice_are_both_counted() -> None:
         [MONDAY, TUESDAY, WEDNESDAY], [tandoori, stroganoff, pasta], rests={TUESDAY: MONDAY}
     )
     assert "Skinkestroganoff med ris" not in chosen[1:] or chosen[0] != "Tandoori kylling med naan"
+
+
+def test_sites_are_searched_with_the_diet() -> None:
+    """The sites are searched with the family's diet too, not only the avis."""
+    from custom_components.middagsro.dish_words import search_words  # noqa: PLC0415
+
+    words = search_words(["Laks", "Hakket oksekød"], {"allergies": ["gluten"], "avoid": []}, SUNDAY)
+    assert words[0] == "glutenfri"

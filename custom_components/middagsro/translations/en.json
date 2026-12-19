@@ -384,7 +384,7 @@
       "message": "The AI did not answer within {minutes} minutes"
     },
     "no_dinners": {
-      "message": "No meal plan could be made: {reason}. Choose recipe sites in the settings, or save some recipes"
+      "message": "{reason}, and there are too few recipes to choose from. Choose recipe sites in the settings, or save some recipes"
     },
     "store_lost": {
       "message": "Middagsro's stored settings, allergies among them, can't be read, so it has stopped. Restore a Home Assistant backup. To start over instead, remove Middagsro under Devices & services and add it again."

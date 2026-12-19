@@ -9136,7 +9136,8 @@ Object.assign(V3_METHODS, {
     const s = this._v3s();
     const cat = this._state.catalogs || {};
     if (!plan) {
-      if (this._state.set_up === false) return `<div class="v3">${this._v3FirstCard()}</div>`;
+      // The first card stays until there is a plan: a first try that failed keeps what they chose.
+      if (this._state.set_up === false || this._first?.tried) return `<div class="v3">${this._v3FirstCard()}</div>`;
       return `<div class="v3">${this._v3GenCard("Lav madplan", true)}${this._freezerCard()}</div>`;
     }
     const { weeks, timeline } = this._v3AllWeeks();
@@ -9205,9 +9206,7 @@ Object.assign(V3_METHODS, {
           <div class="row wrap"><button class="btn small primary" data-action="rematch-missing" ${busy}>Prøv igen</button></div></div></div>` : ""}
         ${waiting.length ? `<div class="banner warn">${waiting.length === 1 ? "1 ny ret venter" : `${waiting.length} nye retter venter`} på godkendelse: ${waiting.map((d) => esc(d.dish)).join(", ")}. Tryk på retten.</div>` : ""}
         ${over && this._hasPrices() ? '<div class="banner warn">Planen er over budget.</div>' : ""}
-        ${latest && plan.made?.few ? `<div class="banner info"><div>Kun ${plan.made.few} af jeres opskrifter passede, så nogle retter går igen.
-          <div class="row wrap"><button class="btn small" data-action="recipes-find" ${busy}>Find flere opskrifter</button></div></div></div>` : ""}
-        ${latest && plan.made?.by === "rules" ? `<div class="banner info">Lavet uden AI${plan.made.why ? `: ${esc(plan.made.why)}` : ""}. Retterne er valgt blandt jeres opskrifter.</div>` : ""}
+        ${latest ? this._madeHtml(plan, busy) : ""}
         ${pillRow}${pillBody}
         <div class="prows${dragging ? " dnd" : ""}">${rows || '<p class="sub">Ingen dage i ugen.</p>'}</div>
         ${past}
@@ -9219,6 +9218,23 @@ Object.assign(V3_METHODS, {
       ${this._freezerCard()}
       <p class="sub cat-line">${esc([cat.current ? `Aktuel avis: ${cat.current.label || ""} (til ${shortDate(localDay(cat.current.valid_to))})` : "", cat.upcoming ? `Næste avis: ${cat.upcoming.label || ""} fra ${shortDate(localDay(cat.upcoming.valid_from))}` : "Næste uges avis er ikke udkommet endnu"].filter(Boolean).join(" · "))}</p>
     </div>`;
+  },
+
+  // How the plan was made, when it is worth saying: one box (no AI, too few recipes), with
+  // the sites it looked on, and the one thing to do about it.
+  _madeHtml(plan, busy) {
+    const made = plan.made || {};
+    if (!made.few && made.by !== "rules") return "";
+    const chosen = this._state.settings?.recipe_sites || [];
+    const sites = (this._state.recipe_sites || []).filter((x) => chosen.includes(x.id)).map((x) => x.name);
+    const noAi = !this._state.ai_ready || /ikke valgt en AI/i.test(made.why || "");
+    const how = made.by !== "rules" ? ""
+      : noAi ? "Lavet uden AI: retterne er valgt blandt jeres opskrifter."
+        : `AI'en kunne ikke bruges${made.why ? ` (${esc(made.why)})` : ""}, så retterne er valgt blandt jeres opskrifter.`;
+    const few = !made.few ? ""
+      : `Kun ${made.few === 1 ? "1 opskrift" : `${made.few} opskrifter`}${sites.length ? ` fra ${esc(slAnd(sites))}` : ""} passede, så nogle retter går igen.`;
+    return `<div class="banner info"><div>${how}${how && few ? " " : ""}${few}
+      ${made.few ? `<div class="row wrap"><button class="btn small" data-action="recipes-find" ${busy}>Find flere opskrifter</button></div>` : ""}</div></div>`;
   },
 
   // Where a plan's items are: in its basket (not sent), on Middagsro's lists but not in the
@@ -9242,8 +9258,17 @@ Object.assign(V3_METHODS, {
         allergies: new Set(set.allergies || []), other: set.allergies_other || "",
         sites: new Set(set.recipe_sites || []), inPlan: !!set.recipe_sites_in_plan,
       };
+      // No AI and no shop recipes: the dishes can only come from the sites, so they start ticked.
+      if (!this._firstOwnRecipes() && !this._state.ai_ready && !this._first.sites.size) {
+        this._first.sites = new Set((this._state.recipe_sites || []).map((x) => x.id));
+      }
     }
     return this._first;
+  },
+
+  // Does the shop bring its own recipes (REMA's)? Others have only the sites and the AI.
+  _firstOwnRecipes() {
+    return !!this._state.shop?.rema;
   },
 
   _v3FirstCard() {
@@ -9256,6 +9281,12 @@ Object.assign(V3_METHODS, {
     const chip = (kind, key, label, on) => `<button class="chip${on ? " active" : ""}" data-action="first-${kind}" data-arg="${esc(key)}" aria-pressed="${on}">${esc(label)}</button>`;
     const allergies = (this._state.options?.allergies || Object.keys(ALLERGY_LABELS)).map((k) => chip("allergy", k, ALLERGY_LABELS[k] || k, f.allergies.has(k))).join("");
     const sites = (this._state.recipe_sites || []).map((x) => chip("site", x.id, x.name, f.sites.has(x.id))).join("");
+    const own = this._firstOwnRecipes(), ai = !!this._state.ai_ready;
+    // Where the dishes come from, as it is: the shop's own recipes, the AI, or only the sites.
+    const from = own ? `${genitive(this._shopName())} egne opskrifter er altid med.`
+      : ai ? "Retterne kommer fra madsiderne, I vælger, og AI'en finder resten."
+        : "Retterne kommer fra de madsider, I vælger. Vælg mindst én.";
+    const stuck = !own && !ai && !f.sites.size;
     return `<div class="card first">
       <h2>Lav jeres første madplan</h2>
       <p class="sub">To ting først, så passer mængderne og maden til jer.</p>
@@ -9265,8 +9296,8 @@ Object.assign(V3_METHODS, {
       <h3>Er der noget, I ikke kan tåle?</h3>
       <div class="chips wrap">${allergies}</div>
       <label class="field">Andet <input type="text" data-bind="first-other" value="${esc(f.other)}" placeholder="Fx kiwi"></label>
-      ${sites ? `<h3>Opskrifter fra</h3><p class="sub">${esc(genitive(this._shopName()))} egne opskrifter er altid med.</p><div class="chips wrap">${sites}</div>` : ""}
-      <div class="row wrap gen-go"><button class="btn primary big" data-action="first-go" ${busy}>${AI_ICON} Lav madplanen</button></div>
+      ${sites ? `<h3>Opskrifter fra</h3><p class="sub">${stuck ? `<b>${esc(from)}</b>` : esc(from)}</p><div class="chips wrap">${sites}</div>` : ""}
+      <div class="row wrap gen-go"><button class="btn primary big" data-action="first-go" ${busy || (stuck && sites) ? "disabled" : ""}>${AI_ICON} Lav madplanen</button></div>
       <p class="sub">Butik: ${esc(this._shopName())}. Alt kan ændres under Indstillinger.</p>
     </div>`;
   },
@@ -9286,7 +9317,7 @@ Object.assign(V3_METHODS, {
     await this._run(async () => {
       const saved = await this._ws("middagsro/settings", { settings, base });
       this._setForm(saved || settings);
-      this._first = null;
+      f.tried = true;
       await this._generate();
     }, GENERATING_MESSAGE);
   },
@@ -9317,7 +9348,7 @@ Object.assign(V3_METHODS, {
     const open = tailored || this._folds?.has("days");
     return `<div class="card gen">
       <div class="gen-art">${AI_ICON.replace('class="ai"', 'class="ai" width="34" height="34"')}</div>
-      <div class="gen-body"><div class="kicker">Ny madplan</div><h2>${first ? "Lav jeres første madplan" : "Lad AI'en lægge næste uge"}</h2>
+      <div class="gen-body"><div class="kicker">Ny madplan</div><h2>${first ? "Lav jeres første madplan" : this._state?.ai_ready === false ? "Læg næste uge" : "Lad AI'en lægge næste uge"}</h2>
         <p class="sub">Ud fra tilbuddene i ${esc(shop)}${cat.upcoming ? ` (${esc(cat.upcoming.label || "")} fra ${esc(shortDate(localDay(cat.upcoming.valid_from)))})` : ""}, jeres favoritter og indstillinger.</p>
         <div class="gen-row"><label class="fld inline">Første dag<input type="date" data-bind="start" value="${esc(this._startDate || "")}" ${last ? `max="${esc(last)}"` : ""}></label></div>
         ${cat.current && !cat.upcoming && last ? '<p class="sub">Næste uges avis er ikke ude endnu. Hele den valgte periode planlægges med kendte priser og tilbud på indkøbsdagen.</p>' : ""}

@@ -384,7 +384,7 @@
       "message": "AI'en svarede ikke inden for {minutes} minutter"
     },
     "no_dinners": {
-      "message": "Der kunne ikke laves en madplan: {reason}. Vælg madsider under Indstillinger, eller gem nogle opskrifter"
+      "message": "{reason}, og der er for få opskrifter at vælge imellem. Vælg madsider under Indstillinger, eller gem nogle opskrifter"
     },
     "store_lost": {
       "message": "Middagsros gemte indstillinger, også allergier, kan ikke læses, så den er stoppet. Gendan en sikkerhedskopi af Home Assistant. Vil I hellere starte forfra, så slet Middagsro under Enheder og tjenester, og tilføj den igen."

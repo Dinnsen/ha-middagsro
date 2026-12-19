@@ -482,7 +482,9 @@ async def test_generate_plan(
     # How it was made is kept with it; the raw answer only in the store.
     assert plan["made"]["by"] == "ai" and plan["made"]["model"] == "Assistant"
     assert "Tacos" in store.answers[0]["answer"] and store.answers[0]["plan_id"] == plan["id"]
-    assert any("Kun 0 nye opskrifter" in c["requirement"] for c in plan["checklist"])
+    # No recipe of their own fitted: said in the plan's box, not as a wish that doesn't hold.
+    assert plan["made"]["few"] == 0
+    assert not any("passer til planen" in c["requirement"] for c in plan["checklist"])
 
     issues = ir.async_get(hass)
     assert issues.async_get_issue(DOMAIN, mp.ISSUE_NO_AI_TASK) is None

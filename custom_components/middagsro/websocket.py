@@ -313,6 +313,8 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry, receipts: bool = True) -
         if (change := data.planner.last_change)
         else None,
         "status": data.planner.status,
+        # Without an AI the dishes come from recipes alone: the panel says so, and asks for sites.
+        "ai_ready": data.planner.ai_available(),
         "default_start": data.planner.free_start().isoformat(),
         "ai_entities": ai_choices(hass),
         "catalogs": {
