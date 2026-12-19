@@ -260,7 +260,7 @@ async def _async_frame(
     # With a monthly food budget, the plan may cost what is left of its week.
     if (left := plan_budget(store, dates[0])) is not None:
         settings["budget"] = left
-    planner._set_status("generating", "Henter ugens tilbud …")
+    planner._progress("Henter ugens tilbud …")
     catalog, offers = await planner._async_offers(start)
     stock = use_freezer or bool((base or {}).get("use_freezer"))
     household = len(settings["household"])
@@ -335,7 +335,7 @@ class _Maker:
     async def _async_dishes(self, picks: dict[str, dict[str, Any]]) -> None:
         """The recipes that may be used, and the dishes that are chosen already."""
         frame, store, planner = self.frame, self.store, self.planner
-        planner._set_status("generating", "Finder ugens retter ud fra avisen …")
+        planner._progress("Finder ugens retter ud fra avisen …")
         iso = {d.isoformat(): d for d in frame.dates}
         due, _optional = store.favorites_due(frame.start, frame.recent)
         if frame.surprise:
@@ -623,7 +623,7 @@ class _Maker:
             missing=few,
         )
         self.made.prompt = len(prompt)
-        planner._set_status("generating", "AI'en vælger ugens retter …")
+        planner._progress("AI'en vælger ugens retter …")
         try:
             raw = await cd.async_ask_week(planner, prompt, shown, bool(unmet or few))
         except Exception as err:
@@ -697,7 +697,7 @@ class _Maker:
         """Have the AI write the recipe of a dish nobody has one for; is it fit for use?"""
         if dish.recipe.get("failed") or not self.planner.ai_available():
             return False
-        self.planner._set_status("generating", f"Skriver opskriften på {dish.name} …")
+        self.planner._progress(f"Skriver opskriften på {dish.name} …")
         probe = self._day(day, dish)
         recipe = await self.planner._async_write_recipe(
             probe,
@@ -814,8 +814,7 @@ class _Maker:
     async def _async_build(self, chosen: dict[date, Dish | None]) -> dict[str, Any]:
         """A whole plan from the dishes: its days and what they need from the shop."""
         planner, frame, s = self.planner, self.frame, self.settings
-        planner._set_status(
-            "generating",
+        planner._progress(
             f"Finder varer og priser i {planner.shop} …"
             if planner.prices
             else "Laver indkøbslisten med ugens tilbud …",

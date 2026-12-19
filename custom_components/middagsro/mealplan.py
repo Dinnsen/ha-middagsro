@@ -884,6 +884,17 @@ class MealPlanner(ProductMatcher):
         self.status = {"state": state, "message": message, "started": started}
         self._notify()
 
+    @callback
+    def _progress(self, message: str) -> None:
+        """Say what the running plan is doing now. Only from the plan's own task: the same
+        steps also serve *Skift ret* and the freezer, and a swap must never set the plan to
+        "being made" (nothing would set it back)."""
+        task = self._task
+        if task is None or task.done() or asyncio.current_task() is not task:
+            return
+        self.status = {**self.status, "state": "generating", "message": message}
+        self._notify()
+
     @property
     def generating(self) -> bool:
         """True while a plan is being made."""
@@ -1050,6 +1061,10 @@ class MealPlanner(ProductMatcher):
             )
             if send:
                 await self._async_send_when_ready(plan)
+        except asyncio.CancelledError:
+            # Unloaded mid-plan: the marker stays, so the next start says it too.
+            self._set_status("error", INTERRUPTED)
+            raise
         except Exception as err:
             if getattr(err, "translation_key", "") in ("ai_no_credit", "ai_busy", "ai_key_failed"):
                 # Nothing wrong here: the AI service said no (credit, too busy, its key).
@@ -1112,7 +1127,7 @@ class MealPlanner(ProductMatcher):
         chosen = other_shops(self)
         if not chosen:
             return []
-        self._set_status("generating", "Henter de andre butikkers tilbud …")
+        self._progress("Henter de andre butikkers tilbud …")
         per_chain = max(20, CHAIN_OFFERS_IN_PROMPT // len(chosen))
         result: list[tuple[str, str, dict[str, Any]]] = []
         for dealer_id in chosen:
@@ -1336,7 +1351,7 @@ class MealPlanner(ProductMatcher):
             raw = await self._async_ask_ai(prompt, task, structure=shape)
         except HomeAssistantError as err:
             _LOGGER.warning("Could not write the recipe for %s: %s", day["date"], err)
-            day["recipe_error"] = str(err)
+            day["recipe_error"] = await async_danish(self.hass, err) or "AI'en svarede ikke"
             return None
         if problems := recipe_problems(raw, self.store.settings):
             # Once more with what was wrong; the better of the two is kept.
@@ -1405,7 +1420,7 @@ class MealPlanner(ProductMatcher):
                 settings["recipe_sites"], start, offers, new_pages=new_pages, wished=wished
             )
         if settings["mealie_recipes"] and self.mealie.available:
-            self._set_status("generating", "Henter jeres opskrifter fra Mealie …")
+            self._progress("Henter jeres opskrifter fra Mealie …")
             try:
                 for raw in await self.mealie.async_prompt_recipes([]):
                     if dish := mealie_dish(raw, str(raw.get("slug") or "")):
@@ -1427,7 +1442,7 @@ class MealPlanner(ProductMatcher):
         More of them where REMA's recipes are not at hand: then they are nearly all there is."""
         if not site_ids:
             return []
-        self._set_status("generating", "Finder opskrifter på jeres madsider …")
+        self._progress("Finder opskrifter på jeres madsider …")
         alone = not self.rema_catalog.recipes or self.shop != "REMA 1000"
         return await async_site_recipes(
             self,

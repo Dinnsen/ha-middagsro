@@ -1035,6 +1035,9 @@ async def ws_freezer_generate(
             await async_generate_freezer(
                 planner, msg["count"], msg.get("note"), use_freezer=msg["use_freezer"]
             )
+        except asyncio.CancelledError:
+            planner._set_status("idle")  # unloaded: never "being made" for good
+            raise
         except Exception as err:  # match the weekly background task's error reporting
             if isinstance(err, ValueError) or getattr(err, "translation_key", "") in (
                 "ai_no_credit",
