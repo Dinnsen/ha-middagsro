@@ -806,6 +806,17 @@ def apply_offer_swap(
 
 # A line the shop's list isn't in step with yet (tried again by async_retry_lists).
 _RETRIED = ("stuck", "put_again", "sending", "taking")
+# How many 20-minute rounds a plan waits for its shop before it is let go: a day.
+LIST_TRIES = 72
+
+
+def waits_for_shop(plan: dict[str, Any]) -> bool:
+    """Is something of a plan waiting for its shop's list to answer?"""
+    return bool(plan.get("unlisting")) or any(
+        line.get(key) is not None and line.get(key) is not False
+        for line in plan["shopping"]
+        for key in _RETRIED
+    )
 
 
 class AddItems(Protocol):
@@ -1498,24 +1509,37 @@ class MealPlanner(ProductMatcher):
         return count
 
     async def async_regenerate_recipe(self, plan_id: str, day_date: str) -> dict[str, Any]:
-        """Write one day's recipe again."""
+        """Write one day's recipe again. The AI writes it without the plan's lock (lock.py,
+        rule 2); it is kept only if the day is as it was when the AI was asked."""
+        day = self._day(plan_id, day_date)
+        before = copy.deepcopy(day)
+        written = copy.deepcopy(day)
+        await self._async_recipe(written, self.store.get_plan(plan_id) or {})
+        async with self._send_lock:
+            plan = self.store.get_plan(plan_id)
+            day = self._day(plan_id, day_date)
+            if plan is None or day != before:
+                raise _invalid("day_changed")  # from another phone meanwhile
+            if error := written.get("recipe_error"):
+                day["recipe_error"] = error  # the recipe it had is better than none
+            else:
+                needs.know_lines(plan, self.store.settings)
+                day.clear()
+                day.update(written)
+                await needs.async_sync(self, plan)
+            await self.store.async_save()
+            self._notify()
+        if error:
+            raise _failed("recipe_failed", error=str(error))
+        return day
+
+    def _day(self, plan_id: str, day_date: str) -> dict[str, Any]:
         plan = self.store.get_plan(plan_id)
         day: dict[str, Any] | None = (
             next((d for d in plan["days"] if d["date"] == day_date), None) if plan else None
         )
-        if plan is None or day is None:
+        if day is None:
             raise _invalid("day_not_found")
-        needs.know_lines(plan, self.store.settings)
-        before = copy.deepcopy(day)
-        await self._async_recipe(day, plan)
-        if error := day.get("recipe_error"):
-            day.update(before, recipe_error=error)  # the recipe it had is better than none
-        else:
-            await needs.async_sync(self, plan)
-        await self.store.async_save()
-        self._notify()
-        if day.get("recipe_error"):
-            raise _failed("recipe_failed", error=str(day["recipe_error"]))
         return day
 
     async def _async_ai_choices(self, plan: dict[str, Any]) -> None:
@@ -2110,24 +2134,43 @@ class MealPlanner(ProductMatcher):
 
     async def async_retry_lists(self) -> None:
         """What a shop didn't take, or didn't answer about, is tried again now and then,
-        also when nobody changes the plan (needs.py: unlisting, stuck, put_again, sending)."""
-        waiting = (*_RETRIED, "unlisting")
-        plans = [
-            plan
-            for plan in self.store.plans
-            if plan.get("unlisting")
-            or any(any(line.get(key) for key in waiting) for line in plan["shopping"])
-        ]
+        also when nobody changes the plan (needs.py: unlisting, stuck, put_again, sending,
+        taking). The shop is asked first, without the lock (lock.py, rule 2): while it
+        doesn't answer, nobody waits for it. After a day the family is told, and it is
+        let go (``LIST_TRIES``)."""
+        plans = [plan for plan in self.store.plans if waits_for_shop(plan)]
+        if not plans:
+            return
+        answers = True
+        if self._take_items is not None:
+            try:
+                await self.client.async_get_primary_list()
+            except (RemaError, HomeAssistantError) as err:
+                _LOGGER.debug("The list is tried again later: %s", err)
+                answers = False
         for plan in plans:
+            given_up: list[str] = []
             async with self._send_lock:
                 if self.store.get_plan(plan["id"]) is not plan:
                     continue
-                try:
-                    await needs.async_sync(self, plan)
-                except (RemaError, HomeAssistantError) as err:
-                    _LOGGER.debug("The list is tried again later: %s", err)
+                if answers:
+                    try:
+                        await needs.async_sync(self, plan)
+                    except (RemaError, HomeAssistantError) as err:
+                        _LOGGER.debug("The list is tried again later: %s", err)
+                tries = int(plan.pop("list_tries", 0) or 0) + 1
+                if waits_for_shop(plan) and tries < LIST_TRIES:
+                    plan["list_tries"] = tries
+                elif waits_for_shop(plan):
+                    given_up = needs.give_up_waiting(plan)
                 await self.store.async_save()
                 self._notify()
+            if given_up:
+                await self._async_tell(
+                    f"Tjek listen i {self.shop}",
+                    f"{self.shop} har ikke svaret i et døgn, så Middagsro har opgivet at rette "
+                    f"listen der. Se efter: {', '.join(given_up[:8])}.",
+                )
 
     async def async_put_again(self, plan: dict[str, Any], lines: list[dict[str, Any]]) -> None:
         """Put lines on the shop's list again (a name with a new amount). What doesn't get

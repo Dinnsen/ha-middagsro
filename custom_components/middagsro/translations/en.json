@@ -242,6 +242,9 @@
     "recipe_failed": {
       "message": "The recipe could not be written: {error}"
     },
+    "day_changed": {
+      "message": "The day was changed from another screen meanwhile. Try again."
+    },
     "undo_gone": {
       "message": "The plan has been changed since, so this can't be undone here."
     },

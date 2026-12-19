@@ -370,6 +370,9 @@ _READS = frozenset(
         "sites/search", "sites/recipe", "mealie/recipes", "watch", "store/ask", "notice_seen",
         # Takes both shops' locks itself, in one order.
         "store/switch",
+        # The AI: read without the lock (lock.py, rule 2). Scanning and importing change no
+        # plan; a day's recipe written again takes the lock itself, to keep it.
+        "recipes/scan", "recipes/import", "recipe",
     }
 )  # fmt: skip
 # Logins and accounts: an administrator's (the rest of the family plans and shops).

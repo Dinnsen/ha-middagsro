@@ -242,6 +242,9 @@
     "recipe_failed": {
       "message": "Opskriften kunne ikke skrives: {error}"
     },
+    "day_changed": {
+      "message": "Dagen blev ændret fra en anden skærm imens. Prøv igen."
+    },
     "undo_gone": {
       "message": "Planen er ændret siden, så det kan ikke fortrydes her."
     },

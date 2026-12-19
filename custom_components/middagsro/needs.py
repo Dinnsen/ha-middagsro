@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any
 import uuid
 
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from .amounts import (
     SPOON,
@@ -1562,6 +1563,26 @@ async def _async_settle_taking(planner: MealPlanner, plan: dict[str, Any]) -> No
         else:
             _write_packages(line, int(to))
             line["note"] = LESS
+
+
+def give_up_waiting(plan: dict[str, Any]) -> list[str]:
+    """The shop hasn't answered for a day: what waits for it is let go, and named for the
+    family (``list_gave_up``, shown in the panel). What was on its way there counts as
+    sent, so it is never bought twice; what was to be put on again is left unsent."""
+    names = [str(line["name"]) for line in plan.pop("unlisting", None) or []]
+    stamp = dt_util.now().isoformat()
+    for line in plan["shopping"]:
+        waited = False
+        for key in ("stuck", "put_again", "taking", "taking_to"):
+            waited |= line.pop(key, None) not in (None, False)
+        if note := line.pop("sending", None):
+            line["sent"] = line.get("sent") or note.get("at") or stamp
+            waited = True
+        if waited:
+            names.append(str(line["name"]))
+    names = list(dict.fromkeys(names))
+    plan["list_gave_up"] = {"at": stamp, "names": names}
+    return names
 
 
 def _off_plan(plan: dict[str, Any], line: dict[str, Any]) -> bool:
