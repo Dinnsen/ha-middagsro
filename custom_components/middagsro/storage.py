@@ -1032,6 +1032,17 @@ class RemaPlanStore:
         counts from then, so a month begun halfway isn't all left over. What is said about
         the family goes to every shop set up (``share``: store_selection.async_share_family).
         """
+        if not share:  # by the family's own change or a join, which hold the lock
+            return await self._async_set_settings(raw, share=False, family_at=family_at)
+        from .store_selection import selection  # noqa: PLC0415
+
+        async with selection(self._store.hass).family_lock:
+            return await self._async_set_settings(raw, share=True, family_at=family_at)
+
+    async def _async_set_settings(
+        self, raw: dict[str, Any], *, share: bool, family_at: str | None
+    ) -> dict[str, Any]:
+        """async_set_settings, under the family's lock when it is shared."""
         before = self.settings.get("monthly_budget")
         since = self.settings.get("budget_since")
         book_since = self.settings.get("book_receipts_since")

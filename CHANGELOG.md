@@ -79,6 +79,8 @@ All notable changes to Middagsro. Versions follow `custom_components/middagsro/m
 
 ### Notes
 - Beta.
+- **Familien er den samme i alle butikker.** Hvem der spiser med, allergier, ønsker og regler gælder i alle jeres butikker, og den nyeste ændring vinder – også efter et strømsvigt, eller når en butik starter sent.
+- **Fra 3.2.1 og tilbage igen:** en fil fra en ældre version kan ikke sige, hvor ny den er. Så gælder den valgte butiks familie, og alle allergier fra alle butikkerne bliver taget med. Har I fjernet en allergi i den ældre version, kan den komme igen én gang – fjern den igen i betaen.
 - **Det tjekkes ikke:** andre butikker end REMA bliver kun læst på varens navn, og en vare, der måske har noget i, bliver købt. Læs altid på pakken.
 - En madplan, der er lavet før opdateringen, beholder sine varer; de bliver ikke valgt om. Ændrer I i den, følger listen retterne derfra, og det, I har slettet, kommer ikke igen.
 - AI'ens svar bag de sidste 12 madplaner gemmes i jeres Home Assistant, så fejl kan findes. De sendes ingen steder.

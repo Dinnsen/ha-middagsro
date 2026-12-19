@@ -44,6 +44,9 @@ class StoreSelection:
         self.store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.store_selection")
         self.data: dict[str, Any] = {}
         self.lock = asyncio.Lock()
+        # One family change at a time: a join reading the shops' files and a family saved
+        # meanwhile can't undo each other (async_join_family, RemaPlanStore.async_set_settings).
+        self.family_lock = asyncio.Lock()
 
     async def async_load(self) -> None:
         self.data = await self.store.async_load() or {}
@@ -191,6 +194,12 @@ async def _async_on_disk(hass: HomeAssistant, entry_id: str) -> tuple[str, dict[
 
 
 async def async_join_family(hass: HomeAssistant, entry_id: str, store: Any) -> None:
+    """See _async_join: one at a time, and never while a family is being saved."""
+    async with selection(hass).family_lock:
+        await _async_join(hass, entry_id, store)
+
+
+async def _async_join(hass: HomeAssistant, entry_id: str, store: Any) -> None:
     """A shop set up (at a start, before anything is sent, and once more when it is ready):
     every shop gets the newest family any of them, set up or only on disk, or the copy
     beside them was saved with. A file an older Middagsro wrote has no time: it is newer
