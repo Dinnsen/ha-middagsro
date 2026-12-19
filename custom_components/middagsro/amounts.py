@@ -354,9 +354,7 @@ def share(
         found = _other_unit(part, quantity, size, underline, name, piece_g)
         if found is None:
             sure = sure and part == SPOON
-            # Nobody knows how many: one package, and the family is asked (law 7), never
-            # twenty bags of bay leaves by a guess of what a leaf weighs.
-            count += min(1.0, _guess(part, quantity, size)) if name else 0
+            count += _guess(part, quantity, size) if name else 0
         else:
             count, slack = count + found[0], max(slack, found[1])
     return count, slack, sure
@@ -420,9 +418,16 @@ def _other_unit(
 
 def _guess(part: str, quantity: float, size: dict[str, float]) -> float:
     """An amount nothing is known to count by: about as many as it looks like."""
-    if part == "stk":
-        return quantity * 150 / size["g"] if size.get("g") else quantity
-    return 0.0
+    if part == "stk" and size.get("g", 0) >= _A_PIECE:
+        return quantity * _A_PIECE / size["g"]
+    if part == "stk" and size.get("g"):
+        # A bag lighter than a guessed piece holds many: one, and the family is asked
+        # (law 7), never twenty bags of bay leaves.
+        return 1.0
+    return quantity if part == "stk" else 0.0
+
+
+_A_PIECE = 150  # grams: what a piece nothing is known of is taken to weigh
 
 
 MAX_PACKAGES = 20
