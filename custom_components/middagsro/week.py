@@ -226,6 +226,7 @@ _WAITS = re.compile(
     re.IGNORECASE,
 )
 PREPARE = 15  # minutes to chop and get going, when a recipe only says how long the pot takes
+LONG_MINUTES = 70  # longer than this is for the weekend, or a day the family asks for it
 
 
 def minutes_of(recipe: dict[str, Any]) -> tuple[int, int]:
@@ -450,7 +451,8 @@ class Solver:
     def long_cost(self, day: date, dish: Dish) -> float:
         """Over 75 minutes on a weekday: only when the family asked for that dish or for
         time on that day; some when they asked for time without a day."""
-        if day.weekday() > 4 or dish.minutes <= 75:
+        # 70, not 75: what a page says is the least it takes, and a weekday has no hour more.
+        if day.weekday() > 4 or dish.minutes <= LONG_MINUTES:
             return 0
         cost: float = self.LONG
         for want in self.week.wants:
