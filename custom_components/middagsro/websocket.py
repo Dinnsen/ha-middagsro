@@ -359,15 +359,49 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry, receipts: bool = True) -
     }
 
 
+# Commands that only read: they don't wait for a change on its way (all others do).
+_READS = frozenset(
+    {
+        "state", "subscribe", "plan", "plan/report", "receipt", "allergies/read", "health",
+        "search", "search/everywhere", "swap/options", "list/compare", "baskets/compare",
+        "chains", "chains/compare", "chains/offers", "chains/products", "candidates",
+        "favorites", "favorites/own", "budget", "nutrition", "items/images", "product/contents",
+        "etilbud/lists", "recipes/get", "recipes/links", "rema_recipes/get", "rema_recipes/list",
+        "sites/search", "sites/recipe", "mealie/recipes", "watch", "store/ask", "notice_seen",
+        # Takes both shops' locks itself, in one order.
+        "store/switch",
+    }
+)  # fmt: skip
+# Logins and accounts: an administrator's (the rest of the family plans and shops).
+_ADMIN = frozenset(
+    {
+        "receipt_login/add", "receipt_login/remove", "etilbud/code", "etilbud/login",
+        "etilbud/logout", "etilbud/choose", "etilbud/remove", "store/switch",
+    }
+)  # fmt: skip
+
+
 def _wrap(handler: _Handler) -> _Handler:
-    """Turn errors into websocket error messages."""
+    """Turn errors into websocket error messages. A command that changes something waits
+    for the one before it (lock.py); logins are for administrators."""
 
     @functools.wraps(handler)
     async def wrapper(
         hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
     ) -> None:
+        kind = str(msg.get("type") or "").removeprefix(f"{DOMAIN}/")
+        user = getattr(connection, "user", None)
+        if kind in _ADMIN and user is not None and not user.is_admin:
+            connection.send_error(
+                msg["id"], websocket_api.ERR_UNAUTHORIZED, "Kun en administrator kan ændre det"
+            )
+            return
         try:
-            await handler(hass, connection, msg)
+            if kind in _READS:
+                await handler(hass, connection, msg)
+                return
+            async with _entry(hass, msg).runtime_data.planner._send_lock:
+                await handler(hass, connection, msg)
         except (HomeAssistantError, RemaError, ValueError) as err:
             connection.send_error(msg["id"], "middagsro_error", await _async_danish(hass, err))
 

@@ -49,6 +49,7 @@ from .errors import _failed, _invalid
 from .gate import container, said, settle
 from .ingredients import catalogue_entry, spec_for
 from .linking import is_bought
+from .lock import PlanLock
 from .matcher import ProductMatcher, is_lost
 from .matching import (
     SEARCH_CONCURRENCY,
@@ -836,7 +837,8 @@ class MealPlanner(ProductMatcher):
         self._get_catalogs = get_catalogs
         self._add_items = add_items
         self._take_items = take_items
-        self._send_lock = asyncio.Lock()
+        # One command at a time changes the plans and lists (lock.py).
+        self._send_lock = PlanLock()
         self.status: dict[str, Any] = {"state": "idle", "message": None, "started": None}
         self._task: asyncio.Task[None] | None = None
         self._auto_attempted: set[str] = set()
@@ -2280,6 +2282,10 @@ class MealPlanner(ProductMatcher):
             unsub()
 
     async def _async_refresh_due(self, plan_id: str, part: str) -> None:
+        async with self._send_lock:
+            await self._async_refresh_due_now(plan_id, part)
+
+    async def _async_refresh_due_now(self, plan_id: str, part: str) -> None:
         plan = self.store.get_plan(plan_id)
         if plan is None:
             return
@@ -2297,6 +2303,10 @@ class MealPlanner(ProductMatcher):
         """An automatic send whose time has come. One the shop doesn't take is tried again
         every hour of the shopping day, and the family is told; the day after it is dropped,
         so nothing is put on the list when the shopping is done."""
+        async with self._send_lock:
+            await self._async_send_due_now(plan_id, part)
+
+    async def _async_send_due_now(self, plan_id: str, part: str) -> None:
         plan = self.store.get_plan(plan_id)
         if plan is None:
             return
