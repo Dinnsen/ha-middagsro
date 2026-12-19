@@ -263,9 +263,9 @@ async def test_search_says_which_shop(hass, init_integration, second_entry, hass
     assert found[0]["store"] == "Bilka" and found[0]["wanted"] == "REMA 1000"
     assert found[0]["entry_id"] == second_entry.entry_id
     selection(hass).data.pop("entry_id")  # nothing chosen: the first shop is the wanted one
-    found = (await ws(client, 4, type="middagsro/search", query="broccoli"))["result"]
+    found = (await ws(client, 3, type="middagsro/search", query="broccoli"))["result"]
     assert found[0]["wanted"] == "REMA 1000"
     asked = await ws(
-        client, 3, type="middagsro/search", query="broccoli", entry_id=second_entry.entry_id
+        client, 4, type="middagsro/search", query="broccoli", entry_id=second_entry.entry_id
     )
     assert "wanted" not in asked["result"][0]
