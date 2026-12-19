@@ -804,6 +804,10 @@ def apply_offer_swap(
     line["swapped_from"] = str(product.get("name") or ingredient.get("name") or "")[:120]
 
 
+# A line the shop's list isn't in step with yet (tried again by async_retry_lists).
+_RETRIED = ("stuck", "put_again", "sending", "taking")
+
+
 class AddItems(Protocol):
     """Puts items ({product_id|name, amount}) on the REMA list, telling about each."""
 
@@ -2075,6 +2079,27 @@ class MealPlanner(ProductMatcher):
             line["sent"] = line.get("sent") or stamp
             line.pop("sending", None)
             line.pop("put_again", None)
+
+    async def async_retry_lists(self) -> None:
+        """What a shop didn't take, or didn't answer about, is tried again now and then,
+        also when nobody changes the plan (needs.py: unlisting, stuck, put_again, sending)."""
+        waiting = (*_RETRIED, "unlisting")
+        plans = [
+            plan
+            for plan in self.store.plans
+            if plan.get("unlisting")
+            or any(any(line.get(key) for key in waiting) for line in plan["shopping"])
+        ]
+        for plan in plans:
+            async with self._send_lock:
+                if self.store.get_plan(plan["id"]) is not plan:
+                    continue
+                try:
+                    await needs.async_sync(self, plan)
+                except (RemaError, HomeAssistantError) as err:
+                    _LOGGER.debug("The list is tried again later: %s", err)
+                await self.store.async_save()
+                self._notify()
 
     async def async_put_again(self, plan: dict[str, Any], lines: list[dict[str, Any]]) -> None:
         """Put lines on the shop's list again (a name with a new amount). What doesn't get

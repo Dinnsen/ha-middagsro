@@ -53,6 +53,7 @@ from .websocket import async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
 _SEND_WAIT = 30
+LIST_RETRY_EVERY = timedelta(minutes=20)
 
 PLATFORMS: list[Platform] = [
     Platform.BUTTON,
@@ -273,6 +274,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
         await async_flush_phone(planner, now)
 
     entry.async_on_unload(async_track_time_interval(hass, _flush_held, timedelta(minutes=1)))
+
+    # What a shop didn't take off or put on (it didn't answer) is tried again.
+    async def _retry_lists(_now: datetime) -> None:
+        await planner.async_retry_lists()
+
+    entry.async_on_unload(async_track_time_interval(hass, _retry_lists, LIST_RETRY_EVERY))
     entry.async_on_unload(async_call_later(hass, 120, _check_watch))
     planner.async_restore_sends()
     await planner.async_tell_interrupted()

@@ -639,7 +639,7 @@ async def test_the_shop_does_not_answer(sent_plan: tuple[Any, dict[str, Any]]) -
     assert plan["shopping"] == [] and plan["unlisting"] == [beef]
     assert beef["sent"] and beef["packages"] == 2
     with patch.object(planner, "_take_items", _shop("off")):
-        await needs.async_sync(planner, plan)
+        await planner.async_retry_lists()  # by itself, now and then (__init__.py)
     assert plan["shopping"] == [] and "unlisting" not in plan and "sent" not in beef
 
 

@@ -234,3 +234,27 @@ async def test_12_english_and_html_for_the_family(case: Case) -> None:
     html = "POST /v2/shoppinglists/777/items returned HTTP 503: <!DOCTYPE html><html><head>"
     answer = await case.do(table["send all"], fail_at=1, error=lambda _t: RemaApiError(html, 503))
     assert "HTTP" not in answer["error"]["message"] and "<" not in answer["error"]["message"]
+
+
+async def test_reload_while_sending(case: Case) -> None:
+    """Home Assistant reloads Middagsro (new settings, an update) halfway through a send: the
+    reload waits for it, and nothing is sent twice or lost."""
+    table = await case.at("draft")
+    w = case.w
+    await case.do(table["send all"])
+    third = [n for n, c in enumerate(case.last) if c == "POST"][2]
+    table = await case.at("draft")
+    case.tap.start(pause_at=third)
+    send = z.start_any(w, "x", *table["send all"])
+    assert await z.spin(case.tap.paused.is_set)
+    reload = asyncio.ensure_future(w.hass.config_entries.async_reload(w.entry.entry_id))
+    await z.spin(reload.done, 500)
+    assert not reload.done()  # waits for the send
+    case.tap.go.set()
+    assert await z.spin(lambda: send.answer is not None)
+    assert await reload
+    await w.hass.async_block_till_done()
+    case.tap.start()
+    await z.settle(w)
+    says, there = case.there()
+    assert says == there and send.answer["success"]
