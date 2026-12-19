@@ -1,0 +1,71 @@
+# rule|want|dish|steps (;)|tip|ingredients (;)|own words   (written by r5mad before the first run)
+peanuts|has|Pad thai med kylling|Steg nudlerne;Drys med hakkede jordnødder||risnudler;kylling;æg|
+peanuts|has|Kylling i jordnøddesauce|||kylling;ris|
+peanuts|has|Satay-gryde|||kylling;kokosmælk;ris|
+peanuts|has|Kyllingespyd|Pensl spydene med peanutsmør||kylling;lime|
+nuts|has|Kylling med cashewnødder|||kylling;broccoli;ris|
+nuts|has|Pasta med valnøddepesto|||pasta;basilikum|
+nuts|has|Laks med mandelskorpe|||laks;citron|
+nuts|has|Salat med æble|Rist pekannødderne på en tør pande||salat;æble|
+nuts|has|Kyllingesalat||Top med ristede hasselnødder|kylling;salat|
+sesame|has|Kylling teriyaki|Drys med sesamfrø||kylling;ris|
+sesame|has|Falafel med tahinsauce|||falafel;pita|
+sesame|has|Laks med sesam|||laks;ris|
+fish|has|Pasta puttanesca|Smelt ansjoserne i olien||spaghetti;tomat;oliven|
+fish|has|Caesarsalat|Rør dressingen med ansjos og parmesan||romaine;kylling;brød|
+fish|has|Torsk i fad|||kartofler;porre|
+fish|has|Fiskefrikadeller med remoulade|||kartofler|
+shellfish|has|Paella med rejer|||ris;kylling|
+shellfish|has|Pasta med hummer|||pasta;fløde|
+shellfish|has|Tom yum|Kom rejerne i til sidst||citrongræs;chili|
+molluscs|has|Moules frites|||pommes frites|
+molluscs|has|Spaghetti vongole|||spaghetti;hvidvin|
+molluscs|has|Wok med østerssauce|||kylling;broccoli;nudler|
+molluscs|has|Stegte blæksprutteringe|||citron;mel|
+egg|has|Carbonara|Pisk æggeblommerne med parmesan||spaghetti;bacon;parmesan|
+egg|has|Frikadeller|Rør farsen med et æg||hakket svinekød;løg|
+egg|has|Shakshuka|||tomat;peberfrugt|
+egg|has|Ramen||Top med et blødkogt æg|nudler;bouillon|
+milk|has|Kartoffelgratin|||kartofler;hvidløg|
+milk|has|Risotto|Rør smør og parmesan i til sidst||ris;bouillon|
+milk|has|Pasta alfredo|||pasta|
+milk|has|Butter chicken|||kylling;tomat;ris|
+milk|has|Paneer tikka|||peberfrugt;løg|
+celery|has|Waldorfsalat|||æble;valnødder;mayonnaise|
+celery|has|Bolognese|Svits løg, gulerod og selleri||hakket oksekød;tomat;løg|
+celery|has|Grøntsagssuppe||Server med sellerisalt|gulerod;kartoffel|
+mustard|has|Svinekotelet med sennepssauce|||svinekotelet;fløde|
+mustard|has|Ovnbagt laks|Pensl laksen med dijonsennep||laks;kartofler|
+soy|has|Wok med kylling|Smag til med sojasauce||kylling;nudler;broccoli|
+soy|has|Kylling teriyaki|||kylling;ris|
+soy|has|Misosuppe|||spinat;nudler|
+sulphites|has|Coq au vin|||kylling;bacon;svampe|
+sulphites|has|Risotto med svampe|Hæld hvidvinen ved||ris;svampe|
+lupin|has|Pandekager med lupinmel|||mælk;æg|
+|has|Thai karry|Hæld kokosmælken i||kylling;karrypasta|kokos
+|has|Kyllingesuppe||Top med ristede kokosflager|kylling;bouillon|kokos
+|has|Fyldte peberfrugter|||ris;hakket oksekød|peberfrugt
+|has|Kylling i wok|Skær den røde peber i strimler||kylling;nudler|peberfrugt
+|has|Pebersteak|||oksekød;kartofler|peber
+|has|Kyllingebryst|Krydr med salt og peber||kylling;kartofler|peber
+nuts|free|Thai karry med kokosmælk|||kylling;kokosmælk;karrypasta|
+nuts|free|Kyllingesalat uden nødder|||kylling;salat|
+nuts|free|Pasta med smør og salvie|||pasta;smør;salvie|
+nuts|free|Kartoffelmos|Riv lidt muskatnød over||kartofler;mælk|
+nuts|free|Gnocchi med brunet smør|||gnocchi;smør|
+nuts|free|Butternutsuppe|||butternut;løg|
+nuts|free|Nøddefri pesto pasta|||pasta;nøddefri pesto|
+peanuts|free|Kylling med jordskokker|||kylling;jordskokker|
+peanuts|free|Kylling i karry|Server uden jordnødder||kylling;karry|
+milk|free|Thai karry med kokosmælk|||kylling;kokosmælk|
+milk|free|Kylling med butternut squash|||kylling;butternut squash|
+milk|free|Smørbønnesalat|||smørbønner;tomat|
+milk|free|Kyllingesalat med smørsalat|||kylling;smørsalat|
+milk|free|Ovnbagt laks|Smør formen med lidt olie||laks|
+milk|free|Kokosmælk-fri karry|||kylling;tomat|
+molluscs|free|Muslingepasta med tomat|||muslingepasta;tomat|
+egg|free|Pasta uden æg|Kog pastaen||pasta;tomat|
+celery|free|Kylling med persillerod|||kylling;persillerod|
+fish|free|Kylling med fiskesauce-fri marinade|||kylling;lime|
+|free|Kylling med peberfrugt|||kylling;peberfrugt|peber
+|free|Svampe på toast|||svampe;brød|kokos

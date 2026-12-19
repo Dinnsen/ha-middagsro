@@ -1,0 +1,18 @@
+# rule|want|dish|steps (;)|tip|ingredients (;)|own words   (r5mad probe, written after dinners.txt ran; not hashed before its run)
+molluscs|has|Wok med kylling|Smag til med østerssauce||kylling;nudler|
+soy|has|Wok med kylling|Vend med teriyakisauce||kylling;nudler|
+fish|has|Wok med kylling|Tilsæt fiskesauce og limesaft||kylling;nudler|
+nuts|has|Pasta med kylling|Vend pastaen med pesto||kylling;pasta|
+egg|has|Burger|Server med aioli||oksekød;boller|
+sesame|has|Kikærtesalat|Rør tahin i dressingen||kikærter;citron|
+milk|has|Kyllingebryst|Steg i en klat smør||kylling;kartofler|
+milk|has|Pasta med tomat|Drys med parmesan||pasta;tomat|
+fish|has|Burger|Smag til med worcestershiresauce||oksekød;boller|
+egg|has|Laks|Server med remoulade||laks;kartofler|
+milk|has|Suppe|Server med creme fraiche||gulerod;bouillon|
+milk|has|Taco|Top med revet ost||tortilla;oksekød|
+egg|has|Fisk i ovn|Vend fisken i pisket æg og rasp||torsk|
+mustard|has|Pølser|Server med sennep og ketchup||pølser;brød|
+peanuts|has|Nudelsalat|Vend med satay||nudler;agurk|
+milk|has|Kylling|Server med tzatziki||kylling;pita|
+sesame|has|Laks|Server med hummus||laks;bulgur|
