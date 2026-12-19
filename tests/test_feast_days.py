@@ -122,3 +122,27 @@ def test_the_solver_keeps_at_most() -> None:
     week = Week([Slot(d) for d in XMAS[:4]], wants=read_note("Pasta højst én gang", XMAS))
     chosen = Solver(week, [*pastas, *soups]).solve()
     assert sum(d is not None and d.name.startswith("Pasta") for d in chosen) <= 1
+
+
+@pytest.mark.parametrize(
+    ("note", "extra"),
+    [
+        ("Lav ekstra mandag så vi har til frokost tirsdag", True),
+        ("Lav dobbelt portion onsdag", True),
+        ("Lav ekstra kartofler mandag", False),  # more potatoes, not the whole dinner twice
+    ],
+)
+def test_one_meal_more(note: str, extra: bool) -> None:
+    wants = read_note(note, XMAS)
+    assert any(w.kind == "extra" and w.day is not None for w in wants) == extra
+    assert not any(w.words == ("dobbelt", "portion") for w in wants)
+
+
+def test_one_meal_more_is_cooked() -> None:
+    from custom_components.middagsro.needs import follow_leftovers  # noqa: PLC0415
+
+    day = {"date": "2026-12-21", "dish": "Chili", "type": "normal", "extra_meal": True,
+           "ingredients": [{"name": "hakket oksekød", "amount": "500 g"}]}  # fmt: skip
+    follow_leftovers({"days": [day], "shopping": []})
+    assert day["makes_leftovers"]
+    assert day["ingredients"][0]["amount"] == "1000 g"

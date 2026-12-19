@@ -44,7 +44,7 @@ class Want:
     """One thing the family wrote.
 
     kind: "dish" (a dish, a food or a kind of dinner), "not" (leave it out), "use" (use it
-    up), "most" (no more often than ``number``), "quick", "slow", "cheap", "new", "away"
+    up), "most" (no more often than ``number``), "extra" (cook for one meal more), "quick", "slow", "cheap", "new", "away"
     (no dinner), "rest", "norest" (leftovers or
     not), "people" (so many eat), "guests" (so many more), "off" (about a day that isn't on
     the plan) or "remark" (for the AI, and said on the plan).
@@ -395,6 +395,11 @@ _TIME_WORDS = (
     (re.compile(r"\btre kvarter\b"), "45 min"),
     (re.compile(r"\b(?:et )?kvarter\b"), "15 min"),
     (re.compile(r"\b(?:en|1) time\b"), "60 min"),
+)
+# "Lav ekstra mandag": that dinner is cooked for one more meal (a lunch, a box for work).
+_EXTRA = re.compile(
+    r"\b(?:lav|lave|laver|kog|koge|koger|gerne|der skal være)\s+(?:ekstra|dobbelt|mere|nok til (?:to|2) dage)"
+    r"(?:\s+(?:mad|portion(?:er)?|op))?\b(?=\s*(?:§|$|til\b|så\b|af\s+(?:aftensmaden|maden|retten)))"
 )
 _SLOW = re.compile(r"\b(?:god tid|masser af tid|bedre tid|rigelig tid|tid til at)\b")
 _CHEAP = re.compile(
@@ -966,6 +971,9 @@ def _special(part: _Part) -> None:
         part.low = _blank(part.low, found)
         if part.made and part.made[-1].kind == "norest":
             part.low = _NOT.sub(" ", part.low)
+    if (found := _EXTRA.search(part.low)) and part.days:
+        add("extra")
+        part.low = _blank(part.low, found)
     if found := _MINUTES.search(part.low):
         add("quick", float(next(g for g in found.groups() if g)))
         part.low = _blank(part.low, found)
@@ -1147,7 +1155,19 @@ def _says(low: str) -> bool:
     """Does a text say something besides its day, though its words are ordinary ones?"""
     return any(
         rule.search(low)
-        for rule in (_AWAY, _REST, _QUICK, _SLOW, _CHEAP, _NEW, _PEOPLE, _GUESTS, _MINUTES, _ALONE)
+        for rule in (
+            _AWAY,
+            _REST,
+            _QUICK,
+            _SLOW,
+            _CHEAP,
+            _NEW,
+            _PEOPLE,
+            _GUESTS,
+            _MINUTES,
+            _ALONE,
+            _EXTRA,
+        )
     )
 
 

@@ -758,9 +758,12 @@ class _Maker:
         before = (self.frame.base or {}).get("days") or []
         written = {str(d.get("dish")) for d in before if d.get("ai_recipe")}
         days: dict[date, dict[str, Any]] = {}
+        extra = {w.day for w in self.frame.wants if w.kind == "extra"}
         for day, dish in chosen.items():
             out = self._day(day, dish)
-            out["makes_leftovers"] = day in sources and dish is not None
+            out["makes_leftovers"] = (day in sources or day in extra) and dish is not None
+            if day in extra and dish is not None:
+                out["extra_meal"] = True  # "lav ekstra mandag": one meal more, kept by needs
             if dish is not None and dish.recipe.get("ingredients"):
                 recipe = cd.for_family(dish.recipe, self.settings, self.store.declarations.texts)
                 recipe["ingredients"] = [
@@ -1212,6 +1215,13 @@ def told(
                     ],
                     True,
                 )
+        elif want.kind == "extra" and want.day in days:
+            more = bool(days[want.day].get("makes_leftovers"))
+            say(
+                f"Ønsket {quoted} "
+                + ("er holdt" if more else "kunne ikke holdes: der er ingen ret den dag"),
+                more,
+            )
         elif want.kind == "away" and want.day is not None:
             say(f"{_weekday(want.day).capitalize()}: ingen aftensmad ({want.text})", True)
         elif want.kind == "rest" and want.day is not None:

@@ -197,6 +197,8 @@ def follow_leftovers(
         if not is_cooked(day):
             continue
         also = eaters.get(day["date"], [])
+        if day.get("extra_meal"):
+            also = [*also, 0.0]  # the family asked for one meal more (a lunch)
         own = _guests(day, home)
         want, meals = 1 + len(also), 1 + own + sum(1 + more for more in also)
         have = 2 if day.get("makes_leftovers") else 1
