@@ -1541,6 +1541,7 @@ class Rema1000Panel extends HTMLElement {
         this._recipesSub = "week";
         this._render();
         this._syncPath();
+        this._toTop();
       },
       day: () => {
         this._day = Number(arg);
@@ -2217,6 +2218,8 @@ class Rema1000Panel extends HTMLElement {
         this._tab = "recipes";
         this._recipesSub = "week";
         this._render();
+        this._syncPath();
+        this._toTop();
       },
       "swap-options": () => this._swapOptions(),
       "day-clear": () => {
@@ -3822,7 +3825,7 @@ class Rema1000Panel extends HTMLElement {
             <span class="muted small">${[
               r.total_minutes ? `${r.total_minutes} min` : "",
               r.type === "vegetar" ? "Vegetar" : "",
-              r.times_planned ? `brugt ${r.times_planned} ${r.times_planned === 1 ? "gang" : "gange"}` : "",
+              r.times_planned ? `planlagt ${r.times_planned} ${r.times_planned === 1 ? "gang" : "gange"}` : "",
               r.source === "link" ? "fra link" : r.source === "web" ? `fra ${r.site || "madside"}` : r.source === "scan" ? "fra kogebog" : r.source === "manual" ? "egen opskrift" : "",
             ]
               .filter(Boolean)
@@ -5598,33 +5601,9 @@ class Rema1000Panel extends HTMLElement {
           `<button class="chip ${i === idx ? "active" : ""}" data-action="day" data-arg="${i}">${plan.kind === "freezer" ? esc(d.dish) : d.date === today ? "I aften" : esc(dateLabel(d.date))}</button>`
       )
       .join("");
-    const ingredients = day.ingredients
-      .map((ing, i) => {
-        const id = `${key}|i${i}`;
-        return `<li class="${this._checked[id] ? "done" : ""}" data-action="tick" data-arg="${esc(id)}">
-          <span class="box">${this._checked[id] ? "✓" : ""}</span>
-          <span class="amount">${esc(ing.amount)}</span> <span class="ing-name">${esc(ing.name)}${ing.note ? `<span class="muted">, ${esc(ing.note)}</span>` : ""}</span></li>`;
-      })
-      .join("");
-    const steps = day.steps
-      .map((step, i) => {
-        const id = `${key}|s${i}`;
-        const timer = step.minutes
-          ? this._timers[id]
-            ? `<button class="timer running" data-action="timer" data-arg="${esc(id)}|${step.minutes}"><span data-timer="${esc(id)}">${step.minutes}:00</span> ✕</button>`
-            : `<button class="timer" data-action="timer" data-arg="${esc(id)}|${step.minutes}">⏱ ${step.minutes} min</button>`
-          : "";
-        return `<li class="step ${this._checked[id] ? "done" : ""}">
-          <div class="step-text" data-action="tick" data-arg="${esc(id)}"><span class="num">${i + 1}</span>${esc(step.text)}</div>
-          ${timer}</li>`;
-      })
-      .join("");
+    const { ingredients, steps } = this._recipeLists(plan, day);
     const type = TYPE_LABELS[day.type] ?? day.type;
-    const leftovers = day.uses_leftovers_from
-      ? `<div class="banner info">Rester fra ${esc(dateLabel(day.uses_leftovers_from))} – varm op og server.</div>`
-      : day.makes_leftovers
-        ? `<div class="banner info">Lav dobbelt portion – resten bruges i morgen.</div>`
-        : "";
+    const leftovers = plan.kind === "freezer" ? "" : this._restBanner(plan, day);
     return `
       <div class="chips">${chips}</div>
       <div class="card recipe">
@@ -5633,7 +5612,7 @@ class Rema1000Panel extends HTMLElement {
           ${this._rateButtons(plan, day)}
         </div>
         <button class="v3-wake${this._wake ? " on" : ""}" data-action="wake" aria-pressed="${this._wake ? "true" : "false"}"><span class="wk-sun">☀</span><span><b>${this._wake ? "Skærmen holdes tændt" : "Hold skærmen tændt"}</b><small>${this._wake ? "Tryk for at slippe den igen" : "Så telefonen ikke går i dvale, mens I laver mad"}</small></span><span class="wk-sw"><i></i></span></button>
-        <p class="muted">${plan.kind === "freezer" ? "Fryserret" : esc(dateLabel(day.date))}${day.servings ? ` · ${day.servings} ${plan.kind === "freezer" ? "portioner" : "personer"}` : ""}${day.active_minutes ? ` · ${day.active_minutes} min aktiv` : ""}${day.total_minutes ? ` · ${day.time_about ? "cirka " : ""}${day.total_minutes} min i alt` : ""}${type ? ` · ${esc(type)}` : ""}</p>
+        <p class="muted">${plan.kind === "freezer" ? "Fryserret" : esc(dateLabel(day.date))}${plan.kind === "freezer" ? (day.servings ? ` · ${day.servings} portioner` : "") : ` · ${this._peopleOn(day)} personer`}${day.active_minutes ? ` · ${day.active_minutes} min aktiv` : ""}${day.total_minutes ? ` · ${day.time_about ? "cirka " : ""}${day.total_minutes} min i alt` : ""}${type ? ` · ${esc(type)}` : ""}</p>
         ${this._credit((this._state?.recipes || []).find((x) => x.id === day.recipe_id))}
         ${day.ahead ? '<div class="banner info">Begynd i god tid: noget skal trække, hæve eller ligge i blød i flere timer.</div>' : ""}
         ${leftovers}
@@ -9312,6 +9291,21 @@ Object.assign(V3_METHODS, {
         this._run(() => this._ws("middagsro/day/move", { plan_id: planId, date, direction }), direction === "up" ? "Retten er flyttet en dag tidligere." : "Retten er flyttet en dag senere.");
       },
       "v3-pw": () => { s.pw = Number(arg) || 0; s.pwPlan = this._plan?.id; this._render(); },
+      "first-count": () => {
+        const f = this._v3First(), [key, step] = String(arg).split("|");
+        if (key === "adults") f.adults = Math.max(1, Math.min(12, f.adults + Number(step)));
+        else if (Number(step) > 0 && f.kids.length < 12) f.kids.push(8);
+        else f.kids.pop();
+        this._render();
+      },
+      "first-allergy": () => {
+        const f = this._v3First(), on = !f.allergies.delete(arg);
+        if (on) f.allergies.add(arg);
+        if (arg === "nuts" && on) f.allergies.add("peanuts"); // most who can't have nuts can't have peanuts either
+        this._render();
+      },
+      "first-site": () => { const f = this._v3First(); if (!f.sites.delete(arg)) f.sites.add(arg); this._render(); },
+      "first-go": () => this._v3FirstGo(),
       "v3-plan-pill": () => { s.planPill = s.planPill === arg ? null : arg; this._render(); },
       "plan-home": () => {
         const cut = String(arg).lastIndexOf("|"), name = String(arg).slice(0, cut), have = String(arg).slice(cut + 1) === "1";
@@ -9367,6 +9361,8 @@ Object.assign(V3_METHODS, {
     if (ds.bind?.startsWith("sl-") && this._slInput(el, ev)) return true;
     if (ds.bind === "v3qk") { if (ev.type === "input") this._v3QkInput(el); return true; }
     if (ds.bind === "v3amt") { s.amt = el.value; return true; }
+    if (ds.bind === "first-other") { this._v3First().other = el.value; return true; }
+    if (ds.bind === "first-age") { this._v3First().kids[Number(ds.field)] = Number(el.value); return true; }
     if (ds.bind === "v3q") {
       if (ev.type !== "input") return true;
       s.q = el.value;
@@ -9478,6 +9474,7 @@ Object.assign(V3_METHODS, {
     const s = this._v3s();
     const cat = this._state.catalogs || {};
     if (!plan) {
+      if (this._state.set_up === false) return `<div class="v3">${this._v3FirstCard()}</div>`;
       return `<div class="v3">${this._v3GenCard("Lav madplan", true)}${this._freezerCard()}</div>`;
     }
     const { weeks, timeline } = this._v3AllWeeks();
@@ -9568,6 +9565,66 @@ Object.assign(V3_METHODS, {
     return { basket, waiting: waiting.length, places };
   },
 
+  /* A new family: who eats, what they can't eat, and where the recipes come from. Then the
+     first plan. The fields are the settings' own; nothing is planned for people made up. */
+  _v3First() {
+    if (!this._first) {
+      const set = this._state.settings || {}, home = set.household || [];
+      this._first = {
+        adults: Math.max(1, home.filter((x) => x.role !== "child").length || 2),
+        kids: home.filter((x) => x.role === "child").map((x) => Number(x.age) || 8),
+        allergies: new Set(set.allergies || []), other: set.allergies_other || "",
+        sites: new Set(set.recipe_sites || []), inPlan: !!set.recipe_sites_in_plan,
+      };
+    }
+    return this._first;
+  },
+
+  _v3FirstCard() {
+    const f = this._v3First(), busy = this._busy || this._state?.status?.state === "generating" ? "disabled" : "";
+    const stepper = (key, n, label, min) => `<div class="fs-row"><span id="fs-${key}">${label}</span>
+      <button class="pp-btn" data-action="first-count" data-arg="${key}|-1" aria-label="${label}: én færre" ${n <= min ? "disabled" : ""}>−</button>
+      <b class="ppl-n" aria-labelledby="fs-${key}" aria-live="polite">${n}</b>
+      <button class="pp-btn" data-action="first-count" data-arg="${key}|1" aria-label="${label}: én mere" ${n >= 12 ? "disabled" : ""}>+</button></div>`;
+    const ages = f.kids.map((age, i) => `<label class="fs-age">Barn ${i + 1}<select data-bind="first-age" data-field="${i}" aria-label="Alder, barn ${i + 1}">${Array.from({ length: 18 }, (_, a) => `<option value="${a}" ${a === age ? "selected" : ""}>${a} år</option>`).join("")}</select></label>`).join("");
+    const chip = (kind, key, label, on) => `<button class="chip${on ? " active" : ""}" data-action="first-${kind}" data-arg="${esc(key)}" aria-pressed="${on}">${esc(label)}</button>`;
+    const allergies = (this._state.options?.allergies || Object.keys(ALLERGY_LABELS)).map((k) => chip("allergy", k, ALLERGY_LABELS[k] || k, f.allergies.has(k))).join("");
+    const sites = (this._state.recipe_sites || []).map((x) => chip("site", x.id, x.name, f.sites.has(x.id))).join("");
+    return `<div class="card first">
+      <h2>Lav jeres første madplan</h2>
+      <p class="sub">To ting først, så passer mængderne og maden til jer.</p>
+      <h3>Hvem spiser med?</h3>
+      ${stepper("adults", f.adults, "Voksne", 1)}${stepper("kids", f.kids.length, "Børn", 0)}
+      ${ages ? `<div class="fs-ages">${ages}</div>` : ""}
+      <h3>Er der noget, I ikke kan tåle?</h3>
+      <div class="chips wrap">${allergies}</div>
+      <label class="field">Andet <input type="text" data-bind="first-other" value="${esc(f.other)}" placeholder="Fx kiwi"></label>
+      ${sites ? `<h3>Opskrifter fra</h3><p class="sub">${esc(genitive(this._shopName()))} egne opskrifter er altid med.</p><div class="chips wrap">${sites}</div>` : ""}
+      <div class="row wrap gen-go"><button class="btn primary big" data-action="first-go" ${busy}>${AI_ICON} Lav madplanen</button></div>
+      <p class="sub">Butik: ${esc(this._shopName())}. Alt kan ændres under Indstillinger.</p>
+    </div>`;
+  },
+
+  async _v3FirstGo() {
+    const f = this._v3First(), base = clone(this._formBase || this._state.settings);
+    const adult = (i) => ({ role: "adult", age: 40, sex: i % 2 ? "male" : "female" });
+    const settings = {
+      ...base,
+      household: [...Array.from({ length: f.adults }, (_, i) => adult(i)), ...f.kids.map((age, i) => ({ role: "child", age, sex: i % 2 ? "male" : "female" }))],
+      allergies: [...f.allergies],
+      peanuts_ok: f.allergies.has("nuts") && !f.allergies.has("peanuts"),
+      allergies_other: f.other.trim(),
+      recipe_sites: [...f.sites],
+      recipe_sites_in_plan: f.sites.size > 0,
+    };
+    await this._run(async () => {
+      const saved = await this._ws("middagsro/settings", { settings, base });
+      this._setForm(saved || settings);
+      this._first = null;
+      await this._generate();
+    }, GENERATING_MESSAGE);
+  },
+
   /* Ny madplan: first day, wishes, the days, and the two buttons. */
   _v3GenCard(label = "Lav ny madplan", first = false) {
     const generating = this._state?.status?.state === "generating";
@@ -9627,7 +9684,7 @@ Object.assign(V3_METHODS, {
     return `<div class="rgrid">${list.map((r, i) => `<div class="rcard" style="animation-delay:${Math.min(i, 20) * 0.025}s">
         <button class="rc-open" data-action="rc-open" data-arg="${esc(r.id)}">${V3.dishArt(r.name, "rc-art")}${r.favorite ? '<span class="rc-heart">♥</span>' : r.rating === "dislike" ? '<span class="rc-heart no">👎</span>' : ""}
         <b>${esc(r.name)}</b>
-        <span class="vrc-meta">${src(r) ? `<span class="tag">${esc(src(r))}</span>` : ""}${r.type === "vegetar" ? '<span class="tag t-veg">Vegetar</span>' : ""}<span>${r.times_planned ? `lavet ${r.times_planned}×` : "ikke lavet endnu"}${r.total_minutes ? ` · ${r.total_minutes} min` : ""}</span>${this._hasPrices() && !r.ready && r.missing ? `<span class="tag t-new">Mangler ${r.missing} ${r.missing === 1 ? "vare" : "varer"}</span>` : ""}</span></button>
+        <span class="vrc-meta">${src(r) ? `<span class="tag">${esc(src(r))}</span>` : ""}${r.type === "vegetar" ? '<span class="tag t-veg">Vegetar</span>' : ""}<span>${[r.times_planned ? `planlagt ${r.times_planned}×` : "", r.total_minutes ? `${r.total_minutes} min` : ""].filter(Boolean).join(" · ")}</span>${this._hasPrices() && !r.ready && r.missing ? `<span class="tag t-new">Mangler ${r.missing} ${r.missing === 1 ? "vare" : "varer"}</span>` : ""}</span></button>
         ${this._recipeRateButtons(r)}</div>`).join("")}</div>`;
   },
 
@@ -12497,9 +12554,9 @@ const V3_STYLE = `
   .own-dish { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
   .own-dish .field { margin: 0; }
   .people-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
-  .people-row .pp-btn { display: grid; place-items: center; padding: 0; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--divider-color); background: var(--rema-card); font: inherit; font-size: 22px; line-height: 1; color: var(--primary-text-color); }
-  .people-row .pp-btn:disabled { opacity: .4; }
-  .people-row .ppl-n { min-width: 2ch; text-align: center; font-size: 18px; }
+  .pp-btn { display: grid; place-items: center; padding: 0; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--divider-color); background: var(--rema-card); font: inherit; font-size: 22px; line-height: 1; color: var(--primary-text-color); }
+  .pp-btn:disabled { opacity: .4; }
+  .ppl-n { min-width: 2ch; text-align: center; font-size: 18px; }
   .option-dish { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
   .day-h { font-size: 15px; margin: 12px 0 6px; }
   .ingredients.plain li { cursor: default; }
@@ -12549,6 +12606,16 @@ const V3_STYLE = `
   .review-banner .alts { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; padding-bottom: 2px; }
   .review-banner .alts .alt { flex: none; max-width: 220px; }
   .review-banner.bare .review { margin: 0; }
+
+  /* The first visit. */
+  .v3 .card.first h3 { font-size: 15px; margin: 16px 0 6px; }
+  .v3 .fs-row { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
+  .v3 .fs-row > span { min-width: 64px; }
+  .v3 .fs-ages { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+  .v3 .fs-age { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+  .v3 .fs-age select { min-height: 40px; }
+  .v3 .card.first .chips.wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+  .v3 .card.first .chip { min-height: 40px; }
 
 `;
 const STYLE = STYLE_BASE + V3_STYLE;
