@@ -1,0 +1,61 @@
+# Sixty fresh ones, labelled on 19/12 before the reader saw them (first run: see below). Notation in wishes_1.tsv.
+torsk onsdag | dish:torsk@ons
+Kan vi få lasagne på søndag? | dish:lasagne@søn
+ingen fisk i denne uge | not:fisk
+vi spiser ude lørdag | away@lør
+tirsdag er vi kun tre | people@tir=3
+farmor spiser med torsdag | guests@tor=1
+brug de sidste kartofler | use:kartofler
+peberfrugterne skal bruges inden fredag | use:peberfrugter<tor
+ingen svampe | not:svampe
+noget vegetarisk mandag og onsdag | dish:vegetarisk@man dish:vegetarisk@ons
+vi har en hel kylling i fryseren | use:hel kylling=1
+pasta carbonara torsdag | dish:pasta+carbonara@tor
+ikke noget med svinekød fredag | not:svinekød@fre
+onsdag laver vi ikke mad | away@ons
+Rester mandag | rest@man
+gerne en gryderet en af dagene | dish:gryderet
+ingen rester søndag og mandag | norest@søn norest@man
+noget billigt, det er sidst på måneden | cheap
+Vi skal have 4 gæster søndag | guests@søn=4
+max 30 minutter tirsdag og torsdag | quick@tir=30 quick@tor=30
+kylling i karry med ris fredag | dish:kylling+karry+ris@fre
+noget med kikærter | dish:kikærter
+brug creme fraiche inden onsdag | use:creme fraiche<tir
+vi er bortrejst fra fredag til søndag | away@fre away@lør
+tacos fredag, det er fredagshygge | dish:tacos@fre
+ingen gluten | not:gluten
+vi vil gerne prøve noget thailandsk | dish:thailandsk
+fiskefrikadeller tirsdag | dish:fiskefrikadeller@tir
+brug resten af hakket oksekød | use:hakket oksekød
+vi er syv til middag lørdag | people@lør=7
+noget hurtigt i hverdagene | quick@man quick@tir quick@ons quick@tor quick@fre
+torsdag har vi god tid | slow@tor
+ikke for stærkt, børnene spiser med | not:stærkt remark
+søndag: flæskesteg | dish:flæskesteg@søn
+skipper mandag, vi er hos naboen | away@man
+rødspætte med persillesovs torsdag | dish:rødspætte+persillesovs@tor
+lav gerne dobbelt portion onsdag, så vi har rester torsdag | rest@tor
+ikke kylling to dage i træk | remark
+Min søn ønsker sig burger | dish:burger
+noget nyt og spændende fredag | new@fre
+squashen skal bruges | use:squash
+ingen mælkeprodukter | not:mælkeprodukter
+pandekager til aften søndag | dish:pandekager@søn
+vi er 2 voksne og 3 børn lørdag | people@lør=5
+husk at der skal være fisk mindst én gang | dish:fisk
+vi har 2 dåser kokosmælk | use:kokosmælk=2
+fredag bestiller vi takeaway | away@fre
+ingen bønner tak | not:bønner
+gerne noget med ris i løbet af ugen | dish:ris
+lørdag holder vi fødselsdag for 10 personer | people@lør=10 remark@lør
+Elsker lasagne, gerne torsdag | dish:lasagne@tor
+ikke rejer onsdag | not:rejer@ons
+brug porrerne og gulerødderne inden torsdag | use:porrer<ons use:gulerødder<ons
+tirsdag er der fodbold, så max 20 minutter | quick@tir=20
+vi er kun mig og børnene fredag | remark@fre
+boeuf bourguignon søndag, vi har god tid | dish:boeuf+bourguignon@søn slow@søn
+ingen pasta eller ris fredag | not:pasta@fre not:ris@fre
+torsdag spiser børnene hos deres far | remark@tor
+noget godt til fredag, vi har gæster | remark@fre
+kartoffelsuppe mandag | dish:kartoffelsuppe@man
