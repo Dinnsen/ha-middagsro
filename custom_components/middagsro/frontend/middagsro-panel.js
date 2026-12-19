@@ -969,8 +969,9 @@ class Rema1000Panel extends HTMLElement {
     this._render();
   }
 
-  _planAdded(name) {
-    return this._hasPrices() ? `${name} er lagt på madplanens liste.` : `${name} er lagt på madplanens liste. Den kommer på butikkens liste, når I sender.`;
+  _planAdded(name, plan = null) {
+    const which = plan?.week ? `madplanens liste for uge ${plan.week}` : "madplanens liste";
+    return this._hasPrices() ? `${name} er lagt på ${which}.` : `${name} er lagt på ${which}. Den kommer på butikkens liste, når I sender.`;
   }
 
   _addToTodo(todo, name) {
@@ -2272,9 +2273,11 @@ class Rema1000Panel extends HTMLElement {
         const skip = arg === "skip";
         this._modal = null;
         this._renderModal();
+        const was = this._sentLines(this._planById(m.planId));
+        let after = null;
         this._editPlan(
-          () => this._ws("middagsro/day/clear", { plan_id: m.planId, date: m.date, skip }),
-          skip ? "Dagen springes over." : "Retten er slettet."
+          async () => { after = await this._ws("middagsro/day/clear", { plan_id: m.planId, date: m.date, skip }); },
+          () => `${skip ? "Dagen springes over." : "Retten er slettet."}${this._takenOff(was, after)}`
         );
       },
       "line-menu": () => this._openLine(arg),
@@ -3023,6 +3026,31 @@ class Rema1000Panel extends HTMLElement {
     this._renderModal();
   }
 
+  // A plan by its id: the one looked at, or the newest.
+  _planById(id) {
+    return [this._plan, this._state?.latest_plan].find((p) => p?.id === id) || null;
+  }
+
+  // What of a plan is in the shop's app now (sent, not bought): line id -> packages.
+  _sentLines(plan) {
+    return new Map((plan?.shopping || []).filter((l) => (l.sent || l.listed) && !l.bought).map((l) => [l.id, Number(l.packages) || 1]));
+  }
+
+  // After a change, said with its count: what Middagsro took out of the shop's app (law 5).
+  _takenOff(was, plan) {
+    if (!plan || !was?.size) return "";
+    const now = this._sentLines(plan);
+    let gone = 0, fewer = 0;
+    for (const [id, n] of was) {
+      if (!now.has(id)) gone += 1;
+      else if (now.get(id) < n) fewer += 1;
+    }
+    if (!gone && !fewer) return "";
+    const where = this._isRema() ? "REMA-appen" : "butikkens liste";
+    const parts = [gone && `${slVarer(gone)} er taget af ${where}`, fewer && `${fewer === 1 ? "1 vare" : `${fewer} varer`} er sat ned`].filter(Boolean);
+    return ` ${slAnd(parts)}.`;
+  }
+
   async _swapPick(idx, own = null) {
     const m = this._modal;
     const option = own || m?.options?.[idx];
@@ -3033,12 +3061,13 @@ class Rema1000Panel extends HTMLElement {
     m.error = null;
     this._renderModal();
     try {
+      const was = this._sentLines(this._planById(m.planId));
       const plan = await this._ws("middagsro/swap", { plan_id: m.planId, date: m.date, option, leftovers: m.mode || "day" });
       if (!this._viewingLatest && this._plan?.id === plan.id) this._plan = plan;
       this._modal = null;
       this._renderModal();
       await this._load();
-      this._say(`${option.dish} er sat på ${dateLabel(m.date).toLowerCase()}.`, before);
+      this._say(`${option.dish} er sat på ${dateLabel(m.date).toLowerCase()}.${this._takenOff(was, plan)}`, before);
     } catch (err) {
       m.busy = null;
       m.error = dansk(err);
@@ -8043,6 +8072,7 @@ const V3_METHODS = {
     const dinners = (w?.entries || []).filter((e) => e.day && e.day.dish && !["rester", "egen", "tom"].includes(e.day.type)).length;
     const rest = (w?.entries || []).filter((e) => e.day && (e.day.type === "rester" || e.day.uses_leftovers_from)).length;
     const owner = (shown[0] || w?.entries?.[0] || { plan }).plan;
+    this._homePlan = owner; // quick add puts typed items on the plan shown here
     const sent = this._sentState(owner);
     return `<div class="card plan-home">
       <div class="row between wrap"><div><div class="kicker">${esc(w ? `Madplan uge ${w.week}` : plan.title || "Madplan")}</div><h2>${idx === 0 ? "Denne uges aftensmad" : "Næste uges aftensmad"}</h2>
@@ -8084,7 +8114,8 @@ const V3_METHODS = {
     if (!q) return "";
     const hits = s.hitsQ === q ? s.hits : [];
     const rows = hits.slice(0, 6).map((p, i) => `<button class="qhit" data-action="v3-qpick" data-arg="${i}" style="animation-delay:${i * 0.03}s"><span class="qimg">${V3.pic(p.image, V3.groupOf(p.name))}</span><span class="qname">${esc(V3.clean(p.name))}${p.underline ? `<small>${esc(p.underline)}</small>` : ""}</span>${p.price ? `<span class="qprice">${V3.fmt(p.price, 2)} kr.</span>` : ""}<span class="qplus">${V3.ic("plus", 16)}</span></button>`).join("");
-    const free = this._plan ? `<button class="qhit free" data-action="v3-qtext"><span class="qimg">${V3.art(V3.groupOf(q), "")}</span><span class="qname">Tilføj “${esc(q)}” til madplanens liste</span><span class="qplus">${V3.ic("plus", 16)}</span></button>` : "";
+    const target = this._quickPlan();
+    const free = target ? `<button class="qhit free" data-action="v3-qtext"><span class="qimg">${V3.art(V3.groupOf(q), "")}</span><span class="qname">Tilføj “${esc(q)}” til madplanens liste${target.week ? ` for uge ${esc(target.week)}` : ""}</span><span class="qplus">${V3.ic("plus", 16)}</span></button>` : "";
     return `${s.searching && s.hitsQ !== q ? '<p class="sub"><span class="spinner small"></span> Søger …</p>' : ""}${rows}${free}`;
   },
 
@@ -8978,7 +9009,15 @@ Object.assign(V3_METHODS, {
     this._v3Fly(from, name.split(" ")[0]);
     s.q = ""; s.hits = []; s.hitsQ = "";
     if (this._textDirect()) return this._addTextToList(name);
-    this._editPlan(() => this._ws("middagsro/plan/add", { plan_id: this._plan.id, name, part: "main" }), this._planAdded(name));
+    const target = this._quickPlan();
+    this._editPlan(() => this._ws("middagsro/plan/add", { plan_id: target.id, name, part: "main" }), this._planAdded(name, target));
+  },
+
+  // The plan the family is looking at (Forside's week, or the week on Madplan), not just the newest.
+  _quickPlan() {
+    const shown = this._tab === "home" ? this._homePlan : this._tab === "plan" ? this._viewPlan : null;
+    const known = shown && [this._plan, this._state?.latest_plan, this._state?.current_plan, ...(this._state?.timeline_plans || [])].find((p) => p?.id === shown.id);
+    return known || this._plan;
   },
 
   /* ------------------------------------------------------------------ events */
@@ -9008,6 +9047,7 @@ Object.assign(V3_METHODS, {
       },
       "first-site": () => { const f = this._v3First(); if (!f.sites.delete(arg)) f.sites.add(arg); this._render(); },
       "first-go": () => this._v3FirstGo(),
+      "gen-start": () => { this._startDate = arg; this._startDateTouched = true; this._render(); },
       "recipes-find": () => { this._recipesSub = "sites"; this._goTab("recipes"); },
       "v3-plan-pill": () => { s.planPill = s.planPill === arg ? null : arg; this._render(); },
       "plan-home": () => {
@@ -9189,6 +9229,7 @@ Object.assign(V3_METHODS, {
     const upcoming = w.entries.filter((e) => e.date >= today);
     const earlier = w.entries.filter((e) => e.date < today);
     const owner = (upcoming[0] || w.entries.at(-1) || { plan }).plan;
+    this._viewPlan = owner;
     const latest = owner.id === plan.id;
     const canDrag = (e) => !!e.day?.dish && e.date >= today && !e.skipped;
     const dragging = upcoming.filter(canDrag).length >= 2;
@@ -9392,6 +9433,7 @@ Object.assign(V3_METHODS, {
       <div class="gen-body"><div class="kicker">Ny madplan</div><h2>${first ? "Lav jeres første madplan" : this._state?.ai_ready === false ? "Læg næste uge" : "Lad AI'en lægge næste uge"}</h2>
         <p class="sub">Ud fra tilbuddene i ${esc(shop)}${cat.upcoming ? ` (${esc(cat.upcoming.label || "")} fra ${esc(shortDate(localDay(cat.upcoming.valid_from)))})` : ""}, jeres favoritter og indstillinger.</p>
         <div class="gen-row"><label class="fld inline">Første dag<input type="date" data-bind="start" value="${esc(this._startDate || "")}" ${last ? `max="${esc(last)}"` : ""}></label></div>
+        ${first ? "" : this._replacesHtml(dates, last)}
         ${cat.current && !cat.upcoming && last ? '<p class="sub">Næste uges avis er ikke ude endnu. Hele den valgte periode planlægges med kendte priser og tilbud på indkøbsdagen.</p>' : ""}
         <div class="wish${note ? " has" : ""}">
           <div class="wish-h"><span class="wish-ic">💬</span><div><b>Ønsker til madplanen</b><small>${note ? "Bruges i næste madplan" : "Fx “mere fisk”, “noget nyt med kylling”, “gæster lørdag”"}</small></div><button class="btn" data-action="note-open">${note ? "Ret ønsker" : "Skriv ønsker"}</button></div>
@@ -9403,6 +9445,23 @@ Object.assign(V3_METHODS, {
         <div class="row wrap gen-go"><button class="btn primary big" data-action="generate" ${generating || this._busy ? "disabled" : ""}>${generating ? '<span class="spinner small"></span> Laves …' : `${AI_ICON} ${esc(label)}`}</button>
           <button class="btn big surprise" data-action="surprise" ${generating || this._busy ? "disabled" : ""} title="Retter I aldrig har fået – fra andre køkkener og med overraskende smage">✨ Overrask os</button></div></div>
     </div>`;
+  },
+
+  // Said before the tap: a plan not sent yet for the same days is replaced (it stays in the
+  // history). With the day after it as the other choice, when that can still be planned.
+  _replacesHtml(dates, last) {
+    if (!dates.length) return "";
+    const from = dates[0], to = dates.at(-1);
+    const hit = (this._state?.plans || []).filter((p) => p.status !== "sent" && p.start_date && p.start_date <= to && (p.end_date || p.start_date) >= from);
+    if (!hit.length) return "";
+    const end = hit.map((p) => p.end_date || p.start_date).sort().at(-1);
+    const next = new Date(`${end}T12:00:00`);
+    next.setDate(next.getDate() + 1);
+    const pad = (n) => String(n).padStart(2, "0");
+    const after = `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`;
+    const weeks = slAnd([...new Set(hit.map((p) => p.week).filter(Boolean))].map(String));
+    return `<div class="banner warn"><div>Erstatter madplanen${weeks ? ` for uge ${esc(weeks)}` : ""}, som ikke er sendt. Den gemmes under Historik.
+      ${!last || after <= last ? `<div class="row wrap"><button class="btn small" data-action="gen-start" data-arg="${after}">Start ${esc(dateLabel(after).toLowerCase())} i stedet</button></div>` : ""}</div></div>`;
   },
 
   _freezerCard() {
