@@ -875,3 +875,52 @@ async def test_account_without_shopping_lists() -> None:
     session.on("GET", lists, FakeResponse(data={"data": [{"id": 3}]}))
     session.on("GET", f"{API}/v2/shoppinglists/3", FakeResponse(data={"id": 3, "items": []}))
     assert (await client.async_get_primary_list()).id == 3
+
+
+async def test_login_new_answers(caplog: pytest.LogCaptureFixture) -> None:
+    """REMA's login answer changing shape: another field, a redirect, or nothing to go on."""
+    done = FakeResponse(url=f"{SHOP}/konto", cookies={"access_token": token()})
+    # the address under another name, relative and nested
+    session = FakeSession()
+    login_routes(session)
+    session.on(
+        "POST", api.LOGIN_API_URL, FakeResponse(data={"data": {"redirectUrl": "/authorize?y=2"}})
+    )
+    session.on("GET", "https://login.rema1000.dk/authorize?y=2", done)
+    assert await RemaClient(session, "a", "b").async_login() == 4242  # type: ignore[arg-type]
+    # the login service redirects by itself
+    session = FakeSession()
+    login_routes(session)
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(302, headers={"Location": "https://login.rema1000.dk/authorize?z=3"}),
+    )
+    session.on("GET", "https://login.rema1000.dk/authorize?z=3", done)
+    assert await RemaClient(session, "a", "b").async_login() == 4242  # type: ignore[arg-type]
+    # nothing to go on: the site's login again goes straight through, and the log has names only
+    session = FakeSession()
+    login_routes(session)
+    session.on(
+        "GET",
+        f"{SHOP}/konto/auth",
+        FakeResponse(url="https://login.rema1000.dk/?c=1"),
+        done,
+    )
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(
+            data={"status": "ok", "session": {"id": "secret-value"}}, cookies={"sid": "x"}
+        ),
+    )
+    assert await RemaClient(session, "a", "b").async_login() == 4242  # type: ignore[arg-type]
+    assert "fields: status, session, session.id" in caplog.text
+    assert "secret-value" not in caplog.text
+    # a code by e-mail or SMS: said plainly
+    session = FakeSession()
+    for site in (SHOP, SITE):
+        login_routes(session, site)
+    session.on("POST", api.LOGIN_API_URL, FakeResponse(data={"mfa_required": True}))
+    with pytest.raises(RemaApiError, match="extra login step"):
+        await RemaClient(session, "a", "b").async_login()  # type: ignore[arg-type]
