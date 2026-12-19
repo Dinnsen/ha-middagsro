@@ -4705,7 +4705,7 @@ class Rema1000Panel extends HTMLElement {
           ${m.busy === "swap" && m.picked === i ? `<span class="muted small">${spin("Finder varer …")}</span>` : ""}
         </button>`;
       }).join("");
-      const title = food ? `Ny ret ${dayWord(food.date, localToday())}` : empty ? `Tilføj middag ${when}` : `Skift ${m.dish}`;
+      const title = food ? `Ny ret ${dayWord(food.date, localToday())}` : empty ? "Tilføj middag" : `Skift ${m.dish}`;
       return `
       <div class="scrim" data-action="modal-close"></div>
       <div class="dialog day-sheet" role="dialog" aria-modal="true" aria-labelledby="day-title">
@@ -9306,6 +9306,7 @@ Object.assign(V3_METHODS, {
       },
       "first-site": () => { const f = this._v3First(); if (!f.sites.delete(arg)) f.sites.add(arg); this._render(); },
       "first-go": () => this._v3FirstGo(),
+      "recipes-find": () => { this._recipesSub = "sites"; this._goTab("recipes"); },
       "v3-plan-pill": () => { s.planPill = s.planPill === arg ? null : arg; this._render(); },
       "plan-home": () => {
         const cut = String(arg).lastIndexOf("|"), name = String(arg).slice(0, cut), have = String(arg).slice(cut + 1) === "1";
@@ -9500,13 +9501,15 @@ Object.assign(V3_METHODS, {
     const fa = first ? new Date(`${first}T12:00:00`) : null, la = last ? new Date(`${last}T12:00:00`) : null;
     const period = fa && la ? (fa.getMonth() === la.getMonth() ? `${fa.getDate()}.–${la.getDate()}. ${V3.MONTHS_LONG[la.getMonth()]}` : `${fa.getDate()}. ${V3.MONTHS[fa.getMonth()]}–${la.getDate()}. ${V3.MONTHS[la.getMonth()]}`) : "";
     const over = latest && plan.budget && plan.total > plan.budget;
-    const broken = latest ? (plan.checklist || []).filter((c) => !c.ok) : [];
+    const broken = latest ? (plan.checklist || []).filter((c) => !c.ok && (this._hasPrices() || !/budget/i.test(c.requirement))) : [];
     const waiting = latest ? (plan.days || []).filter((d) => d.new_dish) : [];
     const failed = latest ? plan.shopping.filter((l) => l.failed && !l.product && !l.skipped && !l.sent) : [];
     const unsafe = latest ? plan.days.filter((d) => d.unsafe?.length && d.date >= today) : [];
     const home = latest ? plan.check_home || [] : [];
     const safety = this._state?.safety, checks = safety?.checks || [];
-    const checklist = (plan.checklist || []).map((c) => `<li class="${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✗"} ${esc(c.requirement)}</li>`).join("");
+    // A shop without prices knows only its offers: nothing is said about the budget.
+    const said = (plan.checklist || []).filter((c) => this._hasPrices() || !/budget/i.test(c.requirement));
+    const checklist = said.map((c) => `<li class="${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✗"} ${esc(c.requirement)}</li>`).join("");
     const mealie = this._state.mealie?.available ? `<button class="btn" data-action="mealie-sync" ${this._busy ? "disabled" : ""}>Sæt ugen i Mealie</button>` : "";
     const busy = this._busy ? "disabled" : "";
     const send = !latest ? "" : sent.basket
@@ -9534,13 +9537,15 @@ Object.assign(V3_METHODS, {
         <div class="row between ph-top">${weeks.length > 1 ? `<div class="seg">${weeks.map((x, i) => `<button class="${i === idx ? "on" : ""}" data-action="v3-pw" data-arg="${i}">Uge ${x.week}</button>`).join("")}</div>` : `<h2 class="ph-title">${esc(title)}</h2>`}
           <span class="row"><span class="pill ${pill[0]}">${esc(pill[1])}</span><button class="help-q" data-action="plan-help" aria-expanded="${this._planHelp ? "true" : "false"}" aria-label="Hjælp" title="Hjælp">?</button></span></div>
         <div class="ph-line"><span class="sub">${esc(period)}${owner.summary ? ` · ${esc(owner.summary)}` : ""}</span>
-          <span class="ph-price${over ? " over" : ""}"><b class="num">${V3.krd(owner.total, 2)}</b> <span>${slVarer(lines)}</span></span></div>
+          <span class="ph-price${over && this._hasPrices() ? " over" : ""}">${this._hasPrices() ? `<b class="num">${V3.krd(owner.total, 2)}</b> ` : ""}<span>${slVarer(lines)}</span></span></div>
         ${this._planHelp ? '<p class="sub help-text">Tryk på en dag for opskriften. Der kan I også skifte retten, flytte den, ændre hvor mange der spiser, eller spise rester. Træk i ⋮⋮ for at flytte en ret. 👍, 👎 og ♥ gemmer retten i opskrifterne.</p>' : ""}
         ${unsafe.length ? `<div class="banner error">${unsafe.length === 1 ? "1 ret passer" : `${unsafe.length} retter passer`} ikke til jer: ${unsafe.map((d) => `${esc(d.dish)} (${esc(slAnd(d.unsafe.map((u) => u.what)))})`).join(", ")}. Tryk på retten for at skifte den.</div>` : ""}
         ${failed.length ? `<div class="banner warn"><div>${slVarer(failed.length)} blev ikke fundet, fordi ${esc(this._shopName())} ikke svarede: ${esc(slAnd(failed.slice(0, 3).map((l) => l.name)))}${failed.length > 3 ? " m.fl." : ""}.
           <div class="row wrap"><button class="btn small primary" data-action="rematch-missing" ${busy}>Prøv igen</button></div></div></div>` : ""}
         ${waiting.length ? `<div class="banner warn">${waiting.length === 1 ? "1 ny ret venter" : `${waiting.length} nye retter venter`} på godkendelse: ${waiting.map((d) => esc(d.dish)).join(", ")}. Tryk på retten.</div>` : ""}
-        ${over ? '<div class="banner warn">Planen er over budget.</div>' : ""}
+        ${over && this._hasPrices() ? '<div class="banner warn">Planen er over budget.</div>' : ""}
+        ${latest && plan.made?.few ? `<div class="banner info"><div>Kun ${plan.made.few} af jeres opskrifter passede, så nogle retter går igen.
+          <div class="row wrap"><button class="btn small" data-action="recipes-find" ${busy}>Find flere opskrifter</button></div></div></div>` : ""}
         ${latest && plan.made?.by === "rules" ? `<div class="banner info">Lavet uden AI${plan.made.why ? `: ${esc(plan.made.why)}` : ""}. Retterne er valgt blandt jeres opskrifter.</div>` : ""}
         ${pillRow}${pillBody}
         <div class="prows${dragging ? " dnd" : ""}">${rows || '<p class="sub">Ingen dage i ugen.</p>'}</div>
@@ -10271,7 +10276,7 @@ const SL_METHODS = {
         const called = line.must_have || line.added || !line.name;
         const name = called && p ? V3.clean(p.name) : this._freeName(line);
         push({ key: `l${line.id}`, kind: "line", line, plan, came, shop: main, late: line.buy_from || "", name,
-          sub: p ? about(p, name) : need, qty: line.packages || 1, price: line.cost || null,
+          sub: p ? about(p, name) : [need, line.not_sold ? line.note : ""].filter(Boolean).join(" · "), qty: line.packages || 1, price: line.cost || null,
           done: !!line.bought, skipped: !!line.skipped, at: "", g: group(line, name), img: p?.image });
       }
     }
@@ -10418,7 +10423,7 @@ const SL_METHODS = {
               <span class="limg">${V3.pic(p?.image, V3.groupOf(line.name))}</span>
               <div class="what">
                 <span class="title"><b>${esc(line.must_have || line.added || !line.name ? (p ? V3.clean(p.name) : this._freeName(line)) : this._freeName(line))}</b> ${badges}</span>
-                <span class="muted">${need ? `${esc(need)} · ` : ""}${esc(p ? `${V3.clean(p.name)}${p.underline ? ` · ${p.underline.toLowerCase()}` : ""}` : this._state?.shop?.bilka_cart ? "Vælg en vare" : "Tilføjes som fritekst")}</span>
+                <span class="muted">${need ? `${esc(need)} · ` : ""}${esc(p ? `${V3.clean(p.name)}${p.underline ? ` · ${p.underline.toLowerCase()}` : ""}` : line.not_sold ? "Skrives på listen, som den står" : this._state?.shop?.bilka_cart ? "Vælg en vare" : "Tilføjes som fritekst")}</span>
                 ${line.offer_name && !line.offer_missed ? `<span class="muted">Avisvare: ${esc(line.offer_name)}${line.swapped_from ? ` – i stedet for ${esc(line.swapped_from)}` : ""}</span>` : ""}
                 ${this._unsafe(line).length ? "" : this._foodNote(line)}
                 ${line.note ? `<span class="note">${esc(line.note)}</span>` : ""}
@@ -10774,7 +10779,7 @@ const SL_METHODS = {
       : `<button class="sl-bx" data-action="sl-tick" data-arg="${esc(i.key)}" aria-pressed="${i.done}" aria-label="${esc(i.name)} er købt"><i>${V3.ic("check", 18)}</i></button>`;
     return `<div class="sl-li${i.done ? " on" : ""}${i.skipped ? " out" : ""}">${tick}<span class="sl-im">${V3.pic(i.img, i.g)}</span>
       <button class="sl-mid" data-action="sl-item" data-arg="${esc(i.key)}"><span><b>${i.qty > 1 ? `${i.qty} × ` : ""}${esc(i.name)} ${tags}</b>
-        <small>${i.sub ? `<span class="sl-one">${esc(i.sub)}</span>` : ""}${from ? `<span class="sl-tag g">${esc(from)}</span>` : ""}${cheap ? `<span class="s">Spar ${kr(cheap.saving)} i ${esc(this._chainName(cheap.dealer_id))}</span>` : ""}</small>${this._foodNote(i.line || i.came)}</span>
+        <small>${i.sub ? `<span class="sl-one">${esc(i.sub)}</span>` : ""}${from ? `<span class="sl-tag g">${esc(from)}</span>` : ""}${i.line?.stuck || i.line?.put_again || i.line?.sending ? `<span class="sl-tag g">Venter på ${esc(this._slAppName())}</span>` : ""}${cheap ? `<span class="s">Spar ${kr(cheap.saving)} i ${esc(this._chainName(cheap.dealer_id))}</span>` : ""}</small>${this._foodNote(i.line || i.came)}</span>
         <span class="sl-pr sl-num">${i.price ? `${i.about ? "ca. " : ""}${kr(i.price)}` : ""}</span></button></div>`;
   },
 
