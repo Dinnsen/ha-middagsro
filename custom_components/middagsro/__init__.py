@@ -281,6 +281,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
         await planner.async_retry_lists()
 
     entry.async_on_unload(async_track_time_interval(hass, _retry_lists, LIST_RETRY_EVERY))
+    # Also soon after a start: a household saved just before the power went (storage.py).
+    entry.async_on_unload(async_call_later(hass, 90, _retry_lists))
     entry.async_on_unload(async_call_later(hass, 120, _check_watch))
     planner.async_restore_sends()
     await planner.async_tell_interrupted()

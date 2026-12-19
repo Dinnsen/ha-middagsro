@@ -16,7 +16,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_call_later, async_track_time_change
 from homeassistant.util import dt as dt_util
 
-from . import needs, safety
+from . import safety
 from .api import Catalog, RemaError
 from .baskets import (
     async_compare as async_baskets_compare,
@@ -804,25 +804,6 @@ async def ws_etilbud_add(
     connection.send_result(msg["id"], etilbud_list(hass).public())
 
 
-def _eaters(settings: dict[str, Any]) -> Any:
-    """What decides how much is cooked: who eats, and how much each eats."""
-    return [settings.get(key) for key in sorted(settings) if "household" in key or "portion" in key]
-
-
-async def _async_follow_household(planner: Any) -> None:
-    """Make the plans that are not over yet follow a new household."""
-    today = dt_util.now().date().isoformat()
-    changed = False
-    for plan in planner.store.plans:
-        if str(plan.get("end_date") or "") < today:
-            continue
-        gone = await needs.async_sync(planner, plan)
-        await planner.async_unlist(gone, plan)
-        changed = True
-    if changed:
-        await planner.store.async_save()
-
-
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "middagsro/settings",
@@ -846,10 +827,10 @@ async def ws_settings(
         if "base" in msg
         else msg["settings"]
     )
-    if _eaters(settings) != _eaters(before):
-        # Who eats changed: the plans not yet over follow at once, so what is sent
-        # next is for the family as it is now (lock.py: this command holds the lock).
-        await _async_follow_household(entry.runtime_data.planner)
+    # Who eats changed: the plans not yet over follow at once, so what is sent next is for
+    # the family as it is now (lock.py: this command holds the lock). Their mark was saved
+    # with the settings, so a power cut before this is made up for (MealPlanner.async_follow).
+    await entry.runtime_data.planner.async_follow()
     entry.runtime_data.planner._notify()  # the budget's sensors follow
     # Just turned receipt booking on: book what is already known without waiting
     # for the next poll (the coordinator's listener books on refresh).

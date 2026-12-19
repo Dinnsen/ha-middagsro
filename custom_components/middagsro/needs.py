@@ -1279,11 +1279,13 @@ async def async_sync(
     list too. Returns the lines that left. Saving the plan is the caller's.
     """
     if not plan.get("days"):
+        plan.pop("follow", None)
         return []
     settings = planner.store.settings
     fresh = set(new_days or ())
     know_lines(plan, settings, fresh)
     await planner.async_settle_sending(plan)
+    await _async_name_sent(planner, plan)
     await _async_settle_taking(planner, plan)
     retry = []
     for line in plan["shopping"]:
@@ -1313,6 +1315,7 @@ async def async_sync(
     _drop_at_home(plan)
     _update_total(plan)
     tell_week(plan, settings)
+    plan.pop("follow", None)  # it is for the household as it is now (storage.py)
     return list(left.values())
 
 
@@ -1564,6 +1567,42 @@ async def take_back(
 ) -> None:
     """Take sent lines that left the plan, or are left out, off the shop's list now."""
     await _async_take_back(planner, plan, lines, [])
+
+
+async def _async_name_sent(planner: MealPlanner, plan: dict[str, Any]) -> None:
+    """Lines put on the shop's list by name before Middagsro kept the name they were
+    written with (``sent_as``): the name is the one there now, or, when only that is on
+    the list, the one without the word of an allergy told after it was sent. Nothing is
+    written; a name that can't be looked up now is looked up next time."""
+    from .mealplan import name_label  # noqa: PLC0415
+
+    lines = [
+        line
+        for line in [*plan["shopping"], *(plan.get("unlisting") or [])]
+        if line.get("sent")
+        and not line.get("sent_as")
+        and not any(
+            line.get(key) for key in ("etilbud", "etilbud_left", "buy_at", "product", "avis_item")
+        )
+    ]
+    unsure = []
+    for line in lines:
+        if name_label(line) == name_label(line, free=False):
+            line["sent_as"] = name_label(line)
+        else:
+            unsure.append(line)
+    if not unsure or planner._take_items is None:
+        return
+    try:
+        shopping_list = await planner.client.async_get_primary_list()
+    except (RemaError, HomeAssistantError) as err:
+        _LOGGER.debug("Could not read the list to see the names on it: %s", err)
+        return
+    for line in unsure:
+        now, before = name_label(line), name_label(line, free=False)
+        gone = shopping_list.find(product_id=None, name=now) is None
+        old = gone and shopping_list.find(product_id=None, name=before) is not None
+        line["sent_as"] = before if old else now
 
 
 async def _async_settle_taking(planner: MealPlanner, plan: dict[str, Any]) -> None:

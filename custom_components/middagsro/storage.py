@@ -482,6 +482,11 @@ def _left_mark(line: dict[str, Any]) -> bool:
     return bool(line.get("etilbud_left")) and not line.get("etilbud")
 
 
+def eaters(settings: dict[str, Any]) -> Any:
+    """What decides how much is cooked: who eats, and how much each eats."""
+    return [settings.get(key) for key in sorted(settings) if "household" in key or "portion" in key]
+
+
 def written(plan: dict[str, Any]) -> dict[str, Any]:
     """A plan as it is written to disk. A line whose item is the family's own now carries
     an empty eTilbudsavis mark there: 3.1.x doesn't know ``etilbud_left``, and so never
@@ -720,12 +725,13 @@ class RemaPlanStore:
             for key, each in (data.get("holds") or {}).items()
             if isinstance(each, dict)
         }
-        # A yes kept by the product's number alone (before 3.2) was given in this shop.
-        self.approved = {
-            self._shop_key(str(key)): [str(why) for why in reasons]
-            for key, reasons in (data.get("approved") or {}).items()
-            if isinstance(reasons, list)
-        }
+        # A yes kept by the product's number alone (before 3.2) was given in this shop; one
+        # kept both ways (3.2, then 3.1.4, then 3.2 again) keeps the reasons of both.
+        self.approved = {}
+        for key, reasons in (data.get("approved") or {}).items():
+            if isinstance(reasons, list):
+                said = self.approved.setdefault(self._shop_key(str(key)), [])
+                said += [str(why) for why in reasons if str(why) not in said]
         await self.declarations.async_load()
         self.seen = [str(n) for n in data.get("seen") or [] if isinstance(n, str)][:50]
         # From before it was kept: a family with a plan, or settings of its own, has.
@@ -985,7 +991,15 @@ class RemaPlanStore:
         since = self.settings.get("budget_since")
         book_since = self.settings.get("book_receipts_since")
         old = {key: self.settings.get(key) for key in PLAN_SETTINGS}
-        self.settings = clean_settings(raw)
+        was = self.settings
+        self.settings = clean_settings(raw)  # the setter keeps holds (note_new_rules)
+        if eaters(self.settings) != eaters(was):
+            # Saved with the household: the plans not over yet follow it (needs.async_sync),
+            # also after a power cut before they did (MealPlanner.async_follow).
+            today = dt_util.now().date().isoformat()
+            for plan in self.plans:
+                if str(plan.get("end_date") or "") >= today:
+                    plan["follow"] = True
         if not self.set_up:  # a new family has nothing to read about what was before
             self.set_up, self.seen = True, [*self.seen, *NOTICES]
         self._adopt_dislikes()

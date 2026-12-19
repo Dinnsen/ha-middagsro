@@ -1182,13 +1182,15 @@ class EtilbudList:
 
         if not self.ready:
             raise EtilbudError("Forbind først eTilbudsavis under Indstillinger.")
-        async with planner._send_lock, self._lock:
+        async with planner._send_lock:
             plan = planner.store.get_plan(plan_id)
             if plan is None:
                 raise _invalid("plan_not_found")
             if waiting := waiting_dishes(plan):
                 raise _invalid("new_dishes_waiting", dishes=", ".join(waiting))
-            await self._async_guard(self._async_send(planner, plan, line_ids))
+            await planner.async_follow([plan])  # a household saved before a power cut
+            async with self._lock:
+                await self._async_guard(self._async_send(planner, plan, line_ids))
             planner._notify()
             return plan
 

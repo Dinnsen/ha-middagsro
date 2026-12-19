@@ -832,11 +832,33 @@ def list_entry(line: dict[str, Any]) -> dict[str, Any]:
     if line.get("avis_item"):
         # Only in the shops: the avis's name, as the webshop puts it on.
         return {"name": line["avis_item"]["name"], "amount": line["packages"]}
+    if line.get("sent_as") and is_there(line):
+        # As it was written there: what the family tells later never renames it.
+        return {"name": str(line["sent_as"]), "amount": int(line.get("packages") or 1)}
+    return {"name": name_label(line), "amount": int(line.get("packages") or 1)}
+
+
+def name_label(line: dict[str, Any], free: bool = True) -> str:
+    """What a line without a product is written as now: its name with the word the family
+    can't do without, and how much ("Spaghetti (glutenfri) (580 g)"). ``free``: False
+    gives the name without that word (how it was written before an allergy was told)."""
     amount = line.get("amount")
-    label = sent_name(line)
+    label = sent_name(line if free else {**line, "free": None})
     if amount and line.get("unit") and line["unit"] != "pk":
         label += f" ({amount:g} {line['unit']})"
-    return {"name": label, "amount": int(line.get("packages") or 1)}
+    return label
+
+
+def in_etilbud(line: dict[str, Any]) -> bool:
+    """Is a line's item on eTilbudsavis, on its way there, or waiting to go back on there
+    with a new amount (etilbud.py)? Then it is never put on the shop's own list: the next
+    try puts it on eTilbudsavis."""
+    return line.get("put_again") == "etilbud" or bool(line.get("etilbud"))
+
+
+def is_there(line: dict[str, Any]) -> bool:
+    """Is a line's item on the shop's own list, or on its way there or off it?"""
+    return bool(line.get("sent") or line.get("sending")) or line.get("taking") is not None
 
 
 def apply_offer_swap(
@@ -868,7 +890,7 @@ LIST_TRIES = 72
 
 def waits_for_shop(plan: dict[str, Any]) -> bool:
     """Is something of a plan waiting for its shop's list to answer?"""
-    return bool(plan.get("unlisting")) or any(
+    return bool(plan.get("unlisting") or plan.get("follow")) or any(
         line.get(key) is not None and line.get(key) is not False
         for line in plan["shopping"]
         for key in _RETRIED
@@ -2001,6 +2023,7 @@ class MealPlanner(ProductMatcher):
         if plan.get("kind") == "freezer":
             plan["portions_locked"] = True
             await self.store.async_save()
+        await self.async_follow([plan])  # a household saved before a power cut
         if not await self.async_settle_sending(plan):
             raise _failed("list_unread", shop=self.shop)  # what got there last time is unknown
         lines = [
@@ -2016,6 +2039,7 @@ class MealPlanner(ProductMatcher):
             and not line.get("buy_at")  # bought in another shop
             and not line.get("sent")  # already in the REMA app
             and not line.get("bought")  # ticked off in Middagsro itself
+            and not in_etilbud(line)  # the family's list this week is eTilbudsavis
         ]
         if line_id and not lines:
             raise _invalid("line_not_found")
@@ -2124,6 +2148,16 @@ class MealPlanner(ProductMatcher):
         self._notify()
         return plan
 
+    async def async_follow(self, plans: list[dict[str, Any]] | None = None) -> None:
+        """Plans marked to follow a new household (``follow``, saved with the settings,
+        storage.py) follow it now: when it is saved, at the start, and before a send."""
+        marked = [plan for plan in plans or self.store.plans if plan.get("follow")]
+        for plan in marked:
+            gone = await needs.async_sync(self, plan)
+            await self.async_unlist(gone, plan)
+        if marked:
+            await self.store.async_save()
+
     async def async_unlist(
         self, lines: list[dict[str, Any]], plan: dict[str, Any] | None = None
     ) -> None:
@@ -2191,7 +2225,10 @@ class MealPlanner(ProductMatcher):
 
         async def noted(items: list[dict[str, Any]]) -> None:
             for item in items:
-                by_item[id(item)]["sending"] = {"at": stamp, "want": item["want"]}
+                line = by_item[id(item)]
+                line["sending"] = {"at": stamp, "want": item["want"]}
+                if not item.get("product_id"):
+                    line["sent_as"] = item["name"]  # found by it until it is off the list
             await self.store.async_save()
 
         def on_added(item: dict[str, Any]) -> None:
@@ -2203,6 +2240,7 @@ class MealPlanner(ProductMatcher):
             if line.get("product") and not item.get("product_id"):
                 # The shop no longer takes the product: it was put on by its name.
                 line.update(product=None, product_id=None, cost=None, note=NOT_SOLD)
+                line["sent_as"] = item["name"]
 
         await self._add_items([item for _, item in pairs], on_added, noted)
         for line, _item in pairs:  # all there
@@ -2233,7 +2271,10 @@ class MealPlanner(ProductMatcher):
                     continue
                 if answers:
                     try:
-                        await needs.async_sync(self, plan)
+                        if plan.get("follow"):
+                            await self.async_follow([plan])  # a power cut came between
+                        else:
+                            await needs.async_sync(self, plan)
                     except (RemaError, HomeAssistantError) as err:
                         _LOGGER.debug("The list is tried again later: %s", err)
                 tries = int(plan.pop("list_tries", 0) or 0) + 1
