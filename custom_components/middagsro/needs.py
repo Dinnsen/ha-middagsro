@@ -1200,7 +1200,10 @@ def know_lines(plan: dict[str, Any], settings: dict[str, Any], fresh: Collection
         return
     parts = _parts(plan, settings, ())
     things = _things([p for p in parts if not p.home])
-    _tie(plan, things)
+    loose = _tie(plan, things)
+    if first:
+        for line in loose:
+            line["loose"] = True  # on their list, by a name no dinner uses now: it stays
     for thing in things:
         for line in thing.lines:
             line.setdefault("for", [p.ref for p in thing.parts])
