@@ -575,6 +575,23 @@ def merge_settings(
                 *(x for x in value if x in here or x not in old),
                 *(x for x in here if x not in value and x not in old),
             ]
+        elif (
+            key in ("allergies_other", "avoid_other")
+            and isinstance(value, str)
+            and isinstance(here, str)
+            and here != (old or "")
+        ):
+            # Both phones wrote in the same text box: what each said is kept (an allergy
+            # written on one phone must not be lost to the other's save).
+            def parts(text: Any) -> list[str]:
+                return [p.strip() for p in re.split(r"[,;\n]", str(text or "")) if p.strip()]
+
+            was, mine, theirs = parts(old), parts(value), parts(here)
+            kept = [
+                *(x for x in mine if x in theirs or x not in was),
+                *(x for x in theirs if x not in mine and x not in was),
+            ]
+            merged[key] = ", ".join(dict.fromkeys(kept))
         else:
             merged[key] = value
     return merged
