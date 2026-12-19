@@ -38,6 +38,8 @@ const foodReads = (safety, line) => line
     : "Middagsro læser kun varernes navne og kan ikke se, hvad der er i dem. Læs altid på pakken.";
 // What the family can't have is saved as it is written, the rest with "Gem ændringer".
 const FOOD_KEYS = ["allergies", "allergies_other", "avoid", "avoid_other", "peanuts_ok"];
+// Where the recipes come from is saved at once too: "Lav madplan" right after must use it.
+const SITE_KEYS = ["recipe_sites", "recipe_sites_in_plan"];
 const FREQ_LABELS = {
   weekly: "Hver uge",
   biweekly: "Hver 2. uge",
@@ -203,7 +205,7 @@ const SETTINGS_SECTIONS = (panel) => {
     { key: "plan", title: "Ugens madplan", form: true,
       summary: `${f.days} dage fra ${WEEKDAYS[f.start_weekday].toLowerCase()} · ${f.monthly_budget ? "budget efter madbudgettet" : `budget ${f.budget} kr.`}${f.auto_generate ? " · laves automatisk" : ""}` },
     { key: "ai", title: "AI til madplanen", form: true,
-      summary: state.ai_entities?.find(x => x.entity_id === f.ai_task_entity)?.name || "Home Assistants standard" },
+      summary: state.ai_entities?.find(x => x.entity_id === f.ai_task_entity)?.name || (state.ai_ready === false ? "Ingen AI – retterne vælges blandt jeres opskrifter" : "Home Assistants standard") },
     { key: "budget", title: "Madbudget", form: true,
       summary: f.monthly_budget ? `${f.budget_period === "week" ? `${kr0(f.weekly_budget)} om ugen` : `${kr0(f.monthly_budget)} om måneden`}${f.budget_notify ? " · besked ved 80 %" : ""}` : "Ikke sat op" },
     { key: "family", title: "Familie og portioner", form: true,
@@ -1115,6 +1117,26 @@ class Rema1000Panel extends HTMLElement {
     });
   }
 
+  // The recipe sites, saved as they are ticked (nothing else that waits for "Gem").
+  _saveSites() {
+    const form = this._form, base = this._formBase;
+    if (SITE_KEYS.every((key) => JSON.stringify(form[key]) === JSON.stringify(base[key]))) {
+      this._dirty = this._formChanged();
+      this._updateSettingsSavebar();
+      return;
+    }
+    const settings = { ...base, ...Object.fromEntries(SITE_KEYS.map((key) => [key, form[key]])) };
+    this._run(async () => {
+      try {
+        const saved = await this._ws("middagsro/settings", { settings: clone(settings), base: clone(base) });
+        for (const key of SITE_KEYS) this._saved(key, saved);
+      } finally {
+        this._dirty = this._formChanged();
+        this._updateSettingsSavebar();
+      }
+    }, () => ((this._form.recipe_sites || []).length ? "Gemt. Madsiderne bruges i næste madplan." : "Gemt. Ingen madsider er valgt."));
+  }
+
   // Is anything in the form not saved?
   _formChanged() {
     const form = this._form || {}, base = this._formBase || {};
@@ -1175,6 +1197,8 @@ class Rema1000Panel extends HTMLElement {
 
   _goTab(key, direction = 0) {
     if (!key || key === this._tab) return;
+    // Leaving the settings with changes not saved: said, with "Gem" one tap away.
+    const unsaved = this._tab === "settings" && this._dirty && this._formChanged();
     this._moreOpen = false;
     this._everywhere = { query: "", loading: false, data: null, error: null };
     this._tab = key;
@@ -1189,6 +1213,13 @@ class Rema1000Panel extends HTMLElement {
     this._render();
     this._syncPath();
     this._toTop(); // a page always opens from the top
+    if (unsaved) {
+      this._say("Ændringerne i Indstillinger er ikke gemt endnu.");
+      this._toastAction = { label: "Gem", action: "save-settings", arg: "" };
+      this._renderToast();
+      clearTimeout(this._toastTimer);
+      this._toastTimer = setTimeout(() => { this._toast = null; this._toastAction = null; this._renderToast(); }, 10000);
+    }
     const content = this.shadowRoot.querySelector("#content");
     if (content && direction) {
       content.classList.remove("from-left", "from-right");
@@ -2736,6 +2767,7 @@ class Rema1000Panel extends HTMLElement {
       if (el.checked && idx < 0) list.push(el.value);
       if (!el.checked && idx >= 0) list.splice(idx, 1);
       if (FOOD_KEYS.includes(ds.list)) return this._saveFood();
+      if (SITE_KEYS.includes(ds.list)) return this._saveSites();
       this._dirty = true;
       this._updateSettingsSavebar();
       return;
@@ -2763,6 +2795,10 @@ class Rema1000Panel extends HTMLElement {
       if (FOOD_KEYS.includes(ds.path)) {
         if (ev.type === "change") this._saveFood();
         else this._readFoodSoon();
+        return;
+      }
+      if (SITE_KEYS.includes(ds.path)) {
+        if (ev.type === "change") this._saveSites();
         return;
       }
       this._dirty = true;
