@@ -120,50 +120,90 @@ async def _async_remember(hass: HomeAssistant, family: dict[str, Any], at: str) 
         _LOGGER.exception("The family could not be saved beside the shops")
 
 
+def _safe_union(base: dict[str, Any], more: list[dict[str, Any]]) -> dict[str, Any]:
+    """``base``, with everything any of ``more`` says the family can't have or avoids: when
+    it can't be known which is newer, no allergy is lost (an extra one only asks)."""
+    out = copy.deepcopy(base)
+    for family in more:
+        for key in ("allergies", "avoid"):
+            if key in family or key in out:
+                have = list(out.get(key) or [])
+                out[key] = have + [x for x in family.get(key) or [] if x not in have]
+        for key in ("allergies_other", "avoid_other"):
+            texts = [str(out.get(key) or "").strip(), str(family.get(key) or "").strip()]
+            if any(texts):
+                out[key] = "; ".join(dict.fromkeys(text for text in texts if text))
+        if "peanuts_ok" in family or "peanuts_ok" in out:
+            out["peanuts_ok"] = bool(out.get("peanuts_ok", True)) and bool(
+                family.get("peanuts_ok", True)
+            )
+    return out
+
+
+async def _async_on_disk(hass: HomeAssistant, entry_id: str) -> tuple[str, dict[str, Any], bool]:
+    """A shop not set up (yet): its family, time and whether an older Middagsro wrote it,
+    read from its file. Nothing if it can't be read."""
+    from .storage import STORE_MINOR, STORE_VERSION, PlanFile  # noqa: PLC0415
+
+    try:
+        file = PlanFile(
+            hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans", minor_version=STORE_MINOR
+        )
+        data = await file.async_load()
+    except Exception:
+        return "", {}, False
+    if not isinstance(data, dict) or not isinstance(data.get("settings"), dict):
+        return "", {}, False
+    return str(data.get("family_at") or ""), family_of(data["settings"]), file.older
+
+
 async def async_join_family(hass: HomeAssistant, entry_id: str, store: Any) -> None:
-    """A shop set up (at a start, and once more when it is ready): every shop gets the
-    newest family any of them, or the copy beside them, was saved with. With no time
-    anywhere (stores from before 3.2): the chosen shop's family, the one the panel shows
-    (with none chosen: the first installed)."""
+    """A shop set up (at a start, before anything is sent, and once more when it is ready):
+    every shop gets the newest family any of them, set up or only on disk, or the copy
+    beside them was saved with. A file an older Middagsro wrote has no time: it is newer
+    than every time kept, but not how new, so the chosen shop's family (the one the panel
+    shows) counts, with every allergy any of them has. With no time anywhere: the chosen
+    shop's family (with none chosen: the first installed)."""
     others = dict(_stores(hass, entry_id))
     saved = selection(hass).data
     shops = {entry_id: store, **others}
-    old = [key for key, each in shops.items() if getattr(each, "family_old", False)]
-    if old:
-        # Written by an older Middagsro since (a step back from the beta): what it says is
-        # newer than any time kept, but not how new. The chosen shop's, if it is one of them.
-        chosen = saved.get("entry_id")
-        source = shops[chosen if chosen in old else entry_id if entry_id in old else old[0]]
-        family, at = family_of(source.settings), newer_than(hass, "")
-        for each in shops.values():
-            each.family_old = False
-            await each.async_set_settings({**each.settings, **family}, share=False, family_at=at)
-        await _async_remember(hass, family, at)
-        return
-    found: list[tuple[str, dict[str, Any]]] = [
-        (str(getattr(store, "family_at", "") or ""), family_of(store.settings)),
-        *(
-            (str(getattr(other, "family_at", "") or ""), family_of(other.settings))
-            for other in others.values()
-        ),
-    ]
+    entries = [entry.entry_id for entry in hass.config_entries.async_entries(DOMAIN)]
+    # (time, family, written by an older Middagsro) for every shop, set up or not.
+    seen: dict[str, tuple[str, dict[str, Any], bool]] = {
+        key: (
+            str(getattr(each, "family_at", "") or ""),
+            family_of(each.settings),
+            bool(getattr(each, "family_old", False)),
+        )
+        for key, each in shops.items()
+    }
+    for key in entries:
+        if key not in seen:
+            at_disk, family_disk, old_disk = await _async_on_disk(hass, key)
+            if family_disk:
+                seen[key] = (at_disk, family_disk, old_disk)
+    timed = [(at, fam) for at, fam, old in seen.values() if at and not old]
     if isinstance(saved.get("family"), dict) and saved.get("family_at"):
-        found.append((str(saved["family_at"]), copy.deepcopy(saved["family"])))
-    at, family = max(found, key=lambda pair: pair[0])
-    if not at:
-        if not others:
-            return
-        entries = [entry.entry_id for entry in hass.config_entries.async_entries(DOMAIN)]
-        chosen = saved.get("entry_id")
-        chosen = chosen if chosen in entries else next(iter(entries), None)
-        if chosen == entry_id:
-            family = family_of(store.settings)
-        elif chosen in others:
-            family = family_of(others[chosen].settings)
-        else:
-            return
-    for each in [store, *others.values()]:
-        if {key: each.settings.get(key) for key in family} != family:
+        timed.append((str(saved["family_at"]), copy.deepcopy(saved["family"])))
+    newest = max(timed, key=lambda pair: pair[0]) if timed else None
+    chosen = saved.get("entry_id")
+    chosen = chosen if chosen in seen else next((key for key in entries if key in seen), None)
+    old = [fam for _at, fam, was_old in seen.values() if was_old]
+    if old:
+        base = seen[chosen][1] if chosen else newest[1] if newest else old[0]
+        family = _safe_union(base, [*old, *([newest[1]] if newest else [])])
+        at = newer_than(hass, "")
+    elif newest:
+        at, family = newest
+    elif chosen and len(seen) > 1:
+        at, family = "", seen[chosen][1]
+    else:
+        return
+    for each in shops.values():
+        each.family_old = False
+        if {key: each.settings.get(key) for key in family} != family or (
+            at and getattr(each, "family_at", "") != at
+        ):
             await each.async_set_settings({**each.settings, **family}, share=False, family_at=at)
     if at:
         await _async_remember(hass, family, at)
