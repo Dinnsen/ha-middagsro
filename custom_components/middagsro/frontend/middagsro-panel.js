@@ -777,7 +777,7 @@ class Rema1000Panel extends HTMLElement {
         setTimeout(() => this._renderModal(), 0);
       }
     } catch (err) {
-      this._error = err?.message || String(err);
+      this._error = dansk(err);
     }
     clearTimeout(this._poll);
     if (this._state?.status?.state === "generating") {
@@ -891,7 +891,7 @@ class Rema1000Panel extends HTMLElement {
       search.results = this._hasPrices() ? await this._ws("middagsro/search", { query }) : [];
     } catch (err) {
       search.results = [];
-      this._say(`Søgningen fejlede: ${err?.message || err}`);
+      this._say(`Søgningen fejlede: ${dansk(err)}`);
     }
     search.offers = await avis;
     if (this._hasPrices() && !search.results.length && !search.offers.length) this._say(`Ingen varer fundet for "${query}".`);
@@ -908,15 +908,18 @@ class Rema1000Panel extends HTMLElement {
   }
 
   // A toast is its own little render: it never redraws the page under the user's fingers.
-  _say(message) {
+  // before: the way back from before the change (_undoNow), to offer "Fortryd" for it.
+  _say(message, before = null) {
     this._toast = message;
     this._toastAction = null;
+    if (before !== null) this._offerUndo(before);
     this._renderToast();
     clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => {
       this._toast = null;
+      this._toastAction = null;
       this._renderToast();
-    }, 3500);
+    }, this._toastAction ? 8000 : 3500);
   }
 
   // Changing a purchase booked wrong: amount, day, shop and note, or deleting it.
@@ -946,7 +949,7 @@ class Rema1000Panel extends HTMLElement {
   _renderToast() {
     const node = this.shadowRoot.querySelector("#toast");
     const a = this._toast ? this._toastAction : null;
-    if (node) node.innerHTML = this._toast ? `<div class="toast">${esc(this._toast)}${a ? ` <button class="toast-btn" data-action="${esc(a.action)}" data-arg="${esc(a.arg)}">${esc(a.label)}</button>` : ""}</div>` : "";
+    if (node) node.innerHTML = this._toast ? `<div class="toast"><span>${esc(this._toast)}</span>${a ? `<button class="toast-btn" data-action="${esc(a.action)}" data-arg="${esc(a.arg)}">${esc(a.label)}</button>` : ""}</div>` : "";
   }
 
   _renderBusy() {
@@ -962,26 +965,39 @@ class Rema1000Panel extends HTMLElement {
     return this._queue;
   }
 
+  // The newest change of a plan that can be taken back (undo.py), as "plan|token".
+  _undoNow() {
+    const u = this._state?.undo;
+    return u ? `${u.plan_id}|${u.token}` : "";
+  }
+
+  // After a change: "Fortryd" in the toast when the change made a new way back.
+  _offerUndo(before) {
+    const now = this._undoNow();
+    if (now && now !== before && !this._toastAction) this._toastAction = { label: "Fortryd", action: "plan-undo", arg: now };
+    return !!this._toastAction;
+  }
+
   async _runNow(fn, okMessage) {
     this._toastAction = null;
     this._busy = true;
     this._renderBusy();
+    const before = this._undoNow();
     let ok = false;
     try {
       await fn();
       ok = true;
       if (okMessage && typeof okMessage !== "function") this._toast = okMessage;
     } catch (err) {
-      this._toast = `Fejl: ${err?.message || err}`;
+      this._toast = dansk(err);
     } finally {
       this._busy = false;
       await this._load();
       // A message that depends on the state after the change.
-      if (ok && typeof okMessage === "function") {
-        this._toast = okMessage();
-        this._renderToast();
-      }
+      if (ok && typeof okMessage === "function") this._toast = okMessage();
       if (!ok) this._toastAction = null;
+      else this._offerUndo(before);
+      this._renderToast();
       clearTimeout(this._toastTimer);
       this._toastTimer = setTimeout(() => {
         this._toast = null;
@@ -1554,7 +1570,7 @@ class Rema1000Panel extends HTMLElement {
             this._modal = { kind: "recipe", recipe: { ...recipe, id: recipe.id || null }, imported: !recipe.id };
             this._renderModal();
           })
-          .catch((err) => this._say(`Fejl: ${err?.message || err}`))
+          .catch((err) => this._say(dansk(err)))
           .finally(() => {
             this._sites.opening = null;
             this._render();
@@ -2075,7 +2091,7 @@ class Rema1000Panel extends HTMLElement {
           m.error = "Vælg den dag, resterne er fra.";
           return this._renderModal();
         }
-        if (m.dish && !m.leftovers && !m.written && !confirm(`Gør ${dateLabel(m.date).toLowerCase()} til rester af ${food.dish}? ${m.dish} og dens egne varer fjernes.`)) return;
+        const before = this._undoNow();
         m.busy = "rest";
         this._renderModal();
         this._ws("middagsro/day/leftovers", { plan_id: m.planId, date: m.date, source: m.source })
@@ -2084,11 +2100,11 @@ class Rema1000Panel extends HTMLElement {
             this._modal = null;
             this._renderModal();
             await this._load();
-            this._say(`${dateLabel(m.date)} er rester af ${food.dish} – den laves i dobbelt portion, og indkøbslisten er rettet.`);
+            this._say(`${dateLabel(m.date)}: rester af ${food.dish}.`, before);
           })
           .catch((err) => {
             m.busy = null;
-            m.error = err?.message || String(err);
+            m.error = dansk(err);
             this._renderModal();
           });
       },
@@ -2097,7 +2113,6 @@ class Rema1000Panel extends HTMLElement {
         if (!m || m.busy) return;
         const text = String(m.text || "").trim();
         if (!text) return this._say("Skriv fx Spiser ude eller Skolefest.");
-        if (m.dish && !m.written && !confirm(`Skriv "${text}" i stedet for ${m.dish}? Rettens egne varer fjernes fra indkøbslisten.`)) return;
         this._modal = null;
         this._renderModal();
         this._editPlan(() => this._ws("middagsro/day/text", { plan_id: m.planId, date: m.date, text }), "Dagen er skrevet ind.");
@@ -2149,8 +2164,6 @@ class Rema1000Panel extends HTMLElement {
         const m = this._modal;
         if (!m || m.busy) return;
         const skip = arg === "skip";
-        const what = skip ? "Spring dagen over? Der laves ingen aftensmad den dag." : "Slet retten? Du kan vælge en ny bagefter.";
-        if (!confirm(`${what} Rettens egne varer fjernes fra indkøbslisten.`)) return;
         this._modal = null;
         this._renderModal();
         this._editPlan(
@@ -2159,6 +2172,13 @@ class Rema1000Panel extends HTMLElement {
         );
       },
       "line-menu": () => this._openLine(arg),
+      "plan-undo": () => {
+        const [planId, token] = String(arg).split("|");
+        this._toastAction = null;
+        this._run(() => this._ws("middagsro/plan/undo", { plan_id: planId, token }).then((plan) => {
+          if (!this._viewingLatest && this._plan?.id === plan.id) this._plan = plan;
+        }), "Ændringen er taget tilbage.");
+      },
       "kept-undo": () => {
         const [planId, lineId] = String(arg).split("|");
         this._run(() => this._ws("middagsro/recipes/unkeep", { plan_id: planId, line_id: lineId }), "Opskriften er som før. Varen på listen er ikke ændret.");
@@ -2666,7 +2686,7 @@ class Rema1000Panel extends HTMLElement {
       this._favCache[week] = await this._ws("middagsro/favorites", { force, week });
       this._loadFavCompare(week);
     } catch (err) {
-      this._favsError = err?.message || String(err);
+      this._favsError = dansk(err);
     }
     this._favsLoading = false;
     this._render();
@@ -2772,7 +2792,7 @@ class Rema1000Panel extends HTMLElement {
     try {
       this._search.results = await this._ws("middagsro/search", { query });
     } catch (err) {
-      this._say(`Søgningen fejlede: ${err?.message || err}`);
+      this._say(`Søgningen fejlede: ${dansk(err)}`);
     }
     this._search.loading = false;
     this._render();
@@ -2828,7 +2848,7 @@ class Rema1000Panel extends HTMLElement {
       });
     } catch (err) {
       m.busy = null;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
     }
     this._renderModal();
   }
@@ -2850,6 +2870,7 @@ class Rema1000Panel extends HTMLElement {
 
   async _pickForDay(m, pick) {
     const { planId, date } = m.target;
+    const before = this._undoNow();
     m.busy = true;
     m.error = null;
     this._renderModal();
@@ -2864,10 +2885,10 @@ class Rema1000Panel extends HTMLElement {
       this._modal = null;
       this._renderModal();
       await this._load();
-      this._say(`${pick.dish} er sat på ${dateLabel(date).toLowerCase()} – indkøbslisten og opskriften er lavet om.`);
+      this._say(`${pick.dish} er sat på ${dateLabel(date).toLowerCase()}.`, before);
     } catch (err) {
       m.busy = false;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
       this._renderModal();
     }
   }
@@ -2884,7 +2905,7 @@ class Rema1000Panel extends HTMLElement {
       });
       Object.assign(m, { options: result.options, optionsFor: result.dish, optionsDate: result.date });
     } catch (err) {
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
     }
     m.busy = null;
     this._renderModal();
@@ -2894,6 +2915,7 @@ class Rema1000Panel extends HTMLElement {
     const m = this._modal;
     const option = own || m?.options?.[idx];
     if (!option || m.busy) return;
+    const before = this._undoNow();
     m.busy = own ? "own" : "swap";
     m.picked = idx;
     m.error = null;
@@ -2904,10 +2926,10 @@ class Rema1000Panel extends HTMLElement {
       this._modal = null;
       this._renderModal();
       await this._load();
-      this._say(`${option.dish} er sat på madplanen – indkøbslisten og opskriften er lavet om.`);
+      this._say(`${option.dish} er sat på ${dateLabel(m.date).toLowerCase()}.`, before);
     } catch (err) {
       m.busy = null;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
       this._renderModal();
     }
   }
@@ -2926,7 +2948,7 @@ class Rema1000Panel extends HTMLElement {
       m.items = await this._ws("middagsro/pantry", { plan_id: this._plan.id });
       m.error = null;
     } catch (err) {
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
     }
     m.busy = null;
     this._renderModal();
@@ -2943,7 +2965,7 @@ class Rema1000Panel extends HTMLElement {
       await this._load();
       this._say(line.product ? `${line.product.name} er tilføjet til indkøbslisten.` : `${line.name} er tilføjet som fritekst.`);
     } catch (err) {
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
     }
     await this._pantryLoad();
   }
@@ -3126,7 +3148,7 @@ class Rema1000Panel extends HTMLElement {
       );
     } catch (err) {
       finish();
-      this._say(`Diktat virker ikke: ${err?.message || err}. Sæt tale-til-tekst op under Indstillinger › Stemmeassistenter.`);
+      this._say(`Diktat virker ikke: ${dansk(err)}. Sæt tale-til-tekst op under Indstillinger › Stemmeassistenter.`);
       this._dictationDone();
     }
   }
@@ -3154,6 +3176,7 @@ class Rema1000Panel extends HTMLElement {
   async _lineAction(data, okMessage, command = "middagsro/plan/line") {
     const m = this._modal;
     if (!m || m.busy) return;
+    const before = this._undoNow();
     m.busy = true;
     m.error = null;
     this._renderModal();
@@ -3163,11 +3186,11 @@ class Rema1000Panel extends HTMLElement {
       this._modal = null;
       this._renderModal();
       await this._load();
-      this._say(okMessage);
+      this._say(okMessage, before);
       this._sayKept(plan, m.lineId);
     } catch (err) {
       m.busy = false;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
       this._renderModal();
     }
   }
@@ -3197,7 +3220,7 @@ class Rema1000Panel extends HTMLElement {
       m.results = await this._ws("middagsro/search", { query });
       if (!m.results.length) m.error = `Ingen varer fundet for "${query}".`;
     } catch (err) {
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
     }
     m.loading = false;
     this._renderModal();
@@ -3300,7 +3323,7 @@ class Rema1000Panel extends HTMLElement {
     try {
       this._health.data = await this._ws("middagsro/health", { plan_id: planId });
     } catch (err) {
-      this._health.error = err?.message || String(err);
+      this._health.error = dansk(err);
     }
     this._health.loading = false;
     if (this._tab === "health") this._render();
@@ -3412,7 +3435,7 @@ class Rema1000Panel extends HTMLElement {
       });
     } catch (err) {
       this._wakeWanted = false;
-      this._say(`Skærmen kan ikke holdes tændt: ${err?.message || err}`);
+      this._say(`Skærmen kan ikke holdes tændt: ${dansk(err)}`);
     }
     this._render();
   }
@@ -3518,7 +3541,7 @@ class Rema1000Panel extends HTMLElement {
       const data = await this._ws("middagsro/chains/offers", { dealer_id: id, force });
       this._chainOffers[id] = { offers: data.offers, loading: false };
     } catch (err) {
-      this._chainOffers[id] = { offers: null, loading: false, error: err?.message || String(err) };
+      this._chainOffers[id] = { offers: null, loading: false, error: dansk(err) };
     }
     this._render();
   }
@@ -3531,7 +3554,7 @@ class Rema1000Panel extends HTMLElement {
     try {
       this._everywhere = { query: q, loading: false, data: await this._ws("middagsro/search/everywhere", { query: q }), error: null };
     } catch (err) {
-      this._everywhere = { query: q, loading: false, data: null, error: err?.message || String(err) };
+      this._everywhere = { query: q, loading: false, data: null, error: dansk(err) };
     }
     this._render();
     this._renderModal();
@@ -3797,7 +3820,7 @@ class Rema1000Panel extends HTMLElement {
       this._modal = { kind: "recipe", recipe: { ...recipe, id: null }, imported: true };
       this._renderModal();
     } catch (err) {
-      this._say(`Fejl: ${err?.message || err}`);
+      this._say(dansk(err));
     }
     this._rc.scanning = false;
     this._render();
@@ -3814,7 +3837,7 @@ class Rema1000Panel extends HTMLElement {
       this._modal = { kind: "recipe", recipe: { ...recipe, id: null }, imported: true };
       this._renderModal();
     } catch (err) {
-      this._say(`Fejl: ${err?.message || err}`);
+      this._say(dansk(err));
     }
     this._rc.importing = false;
     this._render();
@@ -3832,7 +3855,7 @@ class Rema1000Panel extends HTMLElement {
     } catch (err) {
       this._modal = null;
       this._renderModal();
-      this._say(`Fejl: ${err?.message || err}`);
+      this._say(dansk(err));
     }
   }
 
@@ -3859,7 +3882,7 @@ class Rema1000Panel extends HTMLElement {
       await this._load(true);
     } catch (err) {
       m.busy = false;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
       this._renderModal();
     }
   }
@@ -3889,7 +3912,7 @@ class Rema1000Panel extends HTMLElement {
       this._say(`${m.recipe.name} er sat på madplanen ${dateLabel(date).toLowerCase()} – indkøbslisten er lavet om.`);
     } catch (err) {
       m.busy = false;
-      m.error = err?.message || String(err);
+      m.error = dansk(err);
       this._renderModal();
     }
   }
@@ -4236,7 +4259,7 @@ class Rema1000Panel extends HTMLElement {
       if (this._modal) this._modal.busy = false;
       this._renderModal();
       this._renderBusy();
-      this._say(`Butikken kunne ikke skiftes: ${err?.message || err}`);
+      this._say(`Butikken kunne ikke skiftes: ${dansk(err)}`);
     }
   }
 
@@ -4278,7 +4301,7 @@ class Rema1000Panel extends HTMLElement {
       } catch (err) {
         // One odd field must not blank the whole panel.
         console.error("Middagsro: the page could not be drawn", err);
-        body = `<div class="card"><h2>Siden kunne ikke vises</h2><p class="muted">${esc(err?.message || String(err))}</p>
+        body = `<div class="card"><h2>Siden kunne ikke vises</h2><p class="muted">${esc(dansk(err))}</p>
           <div class="row wrap"><button class="btn" data-action="refresh">Prøv igen</button>
           <button class="btn" data-action="tab" data-arg="plan">Til madplanen</button></div></div>`;
       }
@@ -4638,7 +4661,7 @@ class Rema1000Panel extends HTMLElement {
           : await this._ws("middagsro/mealie/recipes");
       if (this._modal === m) m[source] = { loading: false, recipes: data.recipes || [] };
     } catch (err) {
-      if (this._modal === m) m[source] = { loading: false, recipes: [], error: err?.message || String(err) };
+      if (this._modal === m) m[source] = { loading: false, recipes: [], error: dansk(err) };
     }
     if (this._modal === m) this._renderModal();
   }
@@ -4767,7 +4790,7 @@ class Rema1000Panel extends HTMLElement {
   _defaultKind(iso) {
     const weekday = (new Date(`${iso}T12:00:00`).getDay() + 6) % 7;
     const fixed = (this._state?.settings?.fixed_days || []).find((f) => Number(f.weekday) === weekday);
-    return fixed ? { kind: fixedKindOf(fixed), text: fixed.text || "" } : { kind: "ai", text: "" };
+    return feastKind(iso, fixed ? { kind: fixedKindOf(fixed), text: fixed.text || "" } : { kind: "ai", text: "" });
   }
 
   // What a day of the next plan is this week: chosen here, or as the settings have it.
@@ -5161,7 +5184,7 @@ class Rema1000Panel extends HTMLElement {
       target.results = [...before, ...(res.results || [])];
       target.more = !!res.more;
     } catch (err) {
-      target.error = err?.message || String(err);
+      target.error = dansk(err);
     }
     target.loading = false;
     into ? this._renderModal() : this._render();
@@ -5176,7 +5199,7 @@ class Rema1000Panel extends HTMLElement {
       if (this._cand !== c) return;
       c.data = data;
     } catch (err) {
-      c.error = err?.message || String(err);
+      c.error = dansk(err);
     }
     c.loading = false;
     if (this._tab === "recipes") this._render();
@@ -5302,7 +5325,7 @@ class Rema1000Panel extends HTMLElement {
       Object.assign(rr, { page: data.page, last: data.last_page, total: data.total, tags: data.tags || rr.tags });
       if (data.catalog) this._rrCatalog = data.catalog;
     } catch (err) {
-      rr.error = err?.message || String(err);
+      rr.error = dansk(err);
     }
     rr.loading = false;
     if (this._tab === "recipes") this._render();
@@ -5329,7 +5352,7 @@ class Rema1000Panel extends HTMLElement {
     } catch (err) {
       this._modal = null;
       this._renderModal();
-      this._say(`Fejl: ${err?.message || err}`);
+      this._say(dansk(err));
     }
   }
 
@@ -5357,9 +5380,9 @@ class Rema1000Panel extends HTMLElement {
       this._busy = false;
       if (m?.kind === "recipe" && this._modal === m) {
         m.busy = false;
-        m.error = err?.message || String(err);
+        m.error = dansk(err);
         this._renderModal();
-      } else this._say(`Fejl: ${err?.message || err}`);
+      } else this._say(dansk(err));
       this._render();
     }
   }
@@ -5672,7 +5695,7 @@ class Rema1000Panel extends HTMLElement {
       const data = await this._ws("middagsro/watch");
       this._watch = { items: data.items, loading: false, error: null };
     } catch (err) {
-      this._watch = { items: this._watch.items, loading: false, error: err?.message || String(err) };
+      this._watch = { items: this._watch.items, loading: false, error: dansk(err) };
     }
     if (this._tab === "favorites") this._render();
   }
@@ -5688,7 +5711,7 @@ class Rema1000Panel extends HTMLElement {
       this._render();
       this._loadWatch();
     } catch (err) {
-      this._say(`Fejl: ${err?.message || err}`);
+      this._say(dansk(err));
     }
   }
 
@@ -5726,7 +5749,7 @@ class Rema1000Panel extends HTMLElement {
       this._favSearch = { query, results: await this._ws("middagsro/search", { query }), loading: false };
     } catch (err) {
       this._favSearch = { query, results: [], loading: false };
-      this._say(`Søgningen fejlede: ${err?.message || err}`);
+      this._say(`Søgningen fejlede: ${dansk(err)}`);
     }
     this._render();
   }
@@ -7474,7 +7497,8 @@ const STYLE_BASE = `
     margin-top: 16px; padding: 12px 16px; background: var(--rema-solid-card); border: 1px solid var(--divider-color);
     border-radius: var(--ha-card-border-radius, 12px); box-shadow: 0 -2px 12px rgba(0, 0, 0, .12); }
   .toast { position: fixed; left: 50%; bottom: calc(24px + var(--rema-safe-bottom, env(safe-area-inset-bottom, 0px))); transform: translateX(-50%); background: var(--primary-text-color); color: var(--primary-background-color);
-    padding: 12px 20px; border-radius: 10px; z-index: 40; max-width: 90vw; box-shadow: 0 4px 12px rgba(0,0,0,.3); }
+    padding: 12px 20px; border-radius: 10px; z-index: 40; width: max-content; max-width: min(520px, calc(100vw - 24px)); box-sizing: border-box;
+    display: flex; align-items: center; gap: 14px; box-shadow: 0 4px 12px rgba(0,0,0,.3); }
   .budget-card .budget-left { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 8px; flex-wrap: wrap; }
   .budget-card .big { font-size: 28px; font-weight: 600; }
   .budget-card .big.over, .stat b.over { color: var(--rema-sale, #d33); }
@@ -7522,7 +7546,7 @@ const STYLE_BASE = `
   ul.purchases li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.15)); }
   ul.purchases .what { flex: 1; display: flex; flex-direction: column; }
   button.what.plain { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
-  .toast-btn { margin-left: 12px; background: none; border: 0; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 4px; }
+  .toast-btn { flex: none; margin: -8px -8px -8px 0; min-height: 44px; min-width: 44px; background: none; border: 0; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 4px 8px; }
   .timer-chip { font-variant-numeric: tabular-nums; font-size: 14px; padding: 2px 8px; border-radius: 12px; cursor: pointer; }
   .timer-chip:not(:empty) { background: var(--rema-sale, #d33); color: #fff; margin-right: 6px; }
   @media (max-width: 700px) {
@@ -8871,7 +8895,7 @@ Object.assign(V3_METHODS, {
     s.cmpLoading = key;
     this._ws("middagsro/baskets/compare", { plan_id: plan.id })
       .then((data) => { s.cmp[key] = { data }; })
-      .catch((err) => { s.cmp[key] = { error: err?.message || String(err) }; })
+      .catch((err) => { s.cmp[key] = { error: dansk(err) }; })
       .finally(() => { if (s.cmpLoading === key) s.cmpLoading = null; if (this._tab === "shopping") this._render(); });
   },
 
@@ -8965,7 +8989,7 @@ Object.assign(V3_METHODS, {
     const items = m.shop.items.map((it) => ({ product_id: it.product.id, packages: it.packages }));
     this._ws("middagsro/baskets/transfer", { target_entry_id: m.shop.entry_id, items })
       .then((result) => { m.result = result; })
-      .catch((err) => { m.error = err?.message || String(err); })
+      .catch((err) => { m.error = dansk(err); })
       .finally(() => { m.busy = false; if (this._modal === m) this._renderModal(); });
   },
 
@@ -10328,7 +10352,7 @@ const SL_METHODS = {
     const main = this._storeId();
     const avis = this._remaAvisMatches(q);
     let data = { products: [], offers: [], best: null }, error = "";
-    try { data = await this._ws("middagsro/search/everywhere", { query: q }); } catch (err) { error = err?.message || String(err); }
+    try { data = await this._ws("middagsro/search/everywhere", { query: q }); } catch (err) { error = dansk(err); }
     const own = await avis;
     if (s.q.trim() !== q) return; // typed on since
     const best = (source, id) => data.best?.source === source && String(data.best.id) === String(id);
