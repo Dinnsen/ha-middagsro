@@ -29,10 +29,12 @@ from typing import Any
 import zlib
 
 from .amounts import parse_amount, to_base
-from .dishes import fits_wish, same_dish
+from .dishes import same_dish
 from .ingredients import spec_for
 from .linking import kind_of
 from .safety import has_food
+from .taste import flavour, reheats, starch, takes_long
+from .wishes import QUICK, Want, fit, fits_want, read_note
 from .words import _tokens
 
 # ------------------------------------------------------------------ what a recipe is
@@ -281,15 +283,35 @@ class Dish:
     thing: str | None = None  # what the main item is ("hakket oksekød")
     again: int | None = None  # how many dishes ago it was on the table, when that is too few
     risky: int = 0  # items an allergy needs a free-from version of
+    starch: str | None = None  # what fills: "kartofler", "ris", "pasta" ...
+    flavour: str | None = None  # what it tastes of: "kokos og karry", "tomat" ...
+    reheats: bool = False  # as good the day after
+    slow: bool = False  # takes the afternoon, whatever its recipe says
 
     def __post_init__(self) -> None:
-        kind = traits(self.name, self.recipe.get("ingredients") or [])
+        items = self.recipe.get("ingredients") or []
+        kind = traits(self.name, items)
         self.main, self.protein, self.form = kind.main, kind.protein, kind.form
         self.vegetarian = kind.protein is None and (
             kind.vegetarian or self.recipe.get("type") == "vegetar"
         )
         self.thing = kind_of(kind.main) if kind.main else None
         self.active, self.total = minutes_of(self.recipe)
+        names = [str(i.get("name") or "") for i in items]
+        self.starch = starch(self.name, names)
+        self.flavour = flavour(self.name, names)
+        self.reheats = reheats(self.name, self.form, self.protein)
+        self.slow = takes_long(self.name)
+
+    @property
+    def minutes(self) -> int:
+        """From start to table, as far as it can be told: a roast is long whatever its
+        page says."""
+        return max(self.total, 100 if self.slow else 0)
+
+    @property
+    def fish(self) -> bool:
+        return self.protein in ("fisk", "skaldyr")
 
     def offer_on(self, day: date) -> bool:
         """Is its main item on offer for a dinner on this day?"""
@@ -305,17 +327,6 @@ class Slot:
     veg: bool = False
     keeps: bool = False  # a double portion: the day after eats the rest
     weekday_limit: int = 0  # active minutes; 0 = no limit
-
-
-@dataclass(frozen=True, slots=True)
-class Want:
-    """Something the family wrote: a dish (on a day), something to use, or to leave out."""
-
-    kind: str  # "dish", "use" or "not"
-    text: str  # as they wrote it
-    words: tuple[str, ...]
-    day: date | None = None
-    before: date | None = None  # used up by this day
 
 
 @dataclass(slots=True)
@@ -343,64 +354,11 @@ class Week:
     surprise: bool = False
     update: bool = False  # the family's own plan put right: only what must change does
     seed: str = ""
-
-
-_CATEGORY: dict[str, Any] = {
-    "fisk": lambda d: d.protein in ("fisk", "skaldyr"),
-    "fiskeret": lambda d: d.protein in ("fisk", "skaldyr"),
-    "kød": lambda d: d.protein not in (None, "fisk", "skaldyr"),
-    "vegetar": lambda d: d.vegetarian,
-    "vegetarisk": lambda d: d.vegetarian,
-    "vegetarret": lambda d: d.vegetarian,
-    "kødfri": lambda d: d.vegetarian,
-    "kødfrit": lambda d: d.vegetarian,
-    "grønt": lambda d: d.vegetarian,
-    "okse": lambda d: d.protein == "okse",
-    "oksekød": lambda d: d.protein == "okse",
-    "svin": lambda d: d.protein == "gris",
-    "svinekød": lambda d: d.protein == "gris",
-    "gris": lambda d: d.protein == "gris",
-    "grisekød": lambda d: d.protein == "gris",
-    "kylling": lambda d: d.protein == "kylling",
-    "lam": lambda d: d.protein == "lam",
-    "and": lambda d: d.protein == "and",
-    "suppe": lambda d: d.form == "suppe",
-    "pasta": lambda d: d.form == "pasta",
-    "gryderet": lambda d: d.form == "gryde",
-    "ris": lambda d: d.form == "ris" or _has(d, "ris"),
-    "salat": lambda d: d.form == "salat",
-}  # fmt: skip
-
-
-def _has(dish: Dish, word: str) -> bool:
-    """Is a thing among a dish's ingredients ("fløde": piskefløde too)?"""
-    kind = kind_of(word)
-    for item in dish.recipe.get("ingredients") or []:
-        name = str(item.get("name") or "")
-        if kind and kind_of(name) == kind:
-            return True
-        if len(word) > 2 and any(
-            t == word or (len(word) > 3 and (t.endswith(word) or t.startswith(word)))
-            for t in _tokens(name)
-        ):
-            return True
-    return False
-
-
-def fits_want(dish: Dish, want: Want) -> bool:
-    """Is a dish what the family wrote ("fisk", "lasagne", "noget med laks")?"""
-    if want.kind == "use":
-        return any(_has(dish, word) for word in want.words)
-    if len(want.words) == 1 and (known := _CATEGORY.get(want.words[0])):
-        return bool(known(dish))
-    if fits_wish(dish.name, " ".join(want.words)):
-        return True
-    # "Laks onsdag": the dish is built on it, whatever it is called.
-    return len(want.words) == 1 and bool(dish.main) and _same_thing(want.words[0], str(dish.main))
-
-
-def _same_thing(word: str, item: str) -> bool:
-    return any(t == word or (len(word) > 3 and t.startswith(word)) for t in _tokens(item))
+    rests: dict[date, date] = field(default_factory=dict)  # leftover day -> the day it is from
+    # The dinners of the days before the plan: (day, starch, flavour), for a week that
+    # doesn't begin with a third day of potatoes.
+    before: list[tuple[date, str | None, str | None]] = field(default_factory=list)
+    fish: bool = True  # the family eats fish: a week without any is a dull one
 
 
 @lru_cache(maxsize=65536)
@@ -431,6 +389,11 @@ class Solver:
     REPEAT, OPEN, WISH, FAVORITE, RULE, VARIETY, OFFER = 60000, 20000, 6000, 3000, 3000, 2200, 1500
     # A dish from the last weeks: instead of no dinner, or of yet a vegetarian day too many.
     AGAIN = 8500
+    # Taste: over 75 minutes on a weekday nobody asked for, a week without fish, a third
+    # (second) day of the same starch, the same flavour the day after, and a dish that is
+    # poor the day after on the day before leftovers.
+    LONG, NO_FISH, STARCH3, STARCH2, FLAVOUR, NO_REHEAT = 9000, 2600, 2400, 260, 330, 3000
+    CHANCE = 110
 
     def __init__(self, week: Week, dishes: list[Dish], answer: Answer | None = None) -> None:
         self.week = week
@@ -448,6 +411,30 @@ class Solver:
         if week.update:
             self.VARIETY = self.OFFER = 100
         self._static: dict[tuple[int, int], float] = {}
+        self._fits: dict[tuple[int, int], float] = {}
+        first = self.slots[0].day if self.slots else date.min
+        self.block = [(slot.day - first).days // 7 for slot in self.slots]
+        # Every day eaten, in order: the slot cooked for it (a leftover day eats its source's).
+        place = {slot.day: i for i, slot in enumerate(self.slots)}
+        eaten = sorted({*place, *(d for d, s in week.rests.items() if s in place)})
+        self.order = [
+            (day, place.get(day, place.get(week.rests.get(day, day), -1))) for day in eaten
+        ]
+        self.fish_weeks = (
+            week.fish
+            and any(d.fish for d in dishes)
+            and not any(w.kind == "not" and w.day is None and "fisk" in w.words for w in week.wants)
+        )
+        self.cheap = any(w.kind == "cheap" for w in week.wants)
+        self.dish_wants = [w for w in week.wants if w.kind == "dish" and w.day is None]
+        self.use_wants = [w for w in week.wants if w.kind == "use"]
+
+    def fits(self, want: Want, dish: Dish) -> float:
+        """How well a dish is a wish (cached: it is asked again and again)."""
+        key = (id(want), id(dish))
+        if key not in self._fits:
+            self._fits[key] = fit(dish, want)
+        return self._fits[key]
 
     def static(self, index: int, dish: Dish) -> float:
         """What a dish is worth on a day, whatever the other days are."""
@@ -456,23 +443,42 @@ class Solver:
             self._static[key] = self._worth(self.slots[index], index, dish)
         return self._static[key]
 
+    def long_cost(self, day: date, dish: Dish) -> float:
+        """Over 75 minutes on a weekday: only when the family asked for that dish or for
+        time on that day; some when they asked for time without a day."""
+        if day.weekday() > 4 or dish.minutes <= 75:
+            return 0
+        cost: float = self.LONG
+        for want in self.week.wants:
+            if want.kind == "slow" and want.on(day):
+                cost = min(cost, 0 if want.day == day else self.LONG / 3)
+            elif want.kind == "dish" and want.day == day and self.fits(want, dish) == 1:
+                cost = 0
+        return cost
+
     def _worth(self, slot: Slot, index: int, dish: Dish) -> float:
         week, day = self.week, slot.day
-        score = 40 * _chance(week.seed, dish.name)
+        score = self.CHANCE * _chance(week.seed, dish.name)
         if slot.veg and not dish.vegetarian:
             score -= self.RULE * 2
         if slot.weekday_limit:
             if dish.active > slot.weekday_limit:
                 score -= self.RULE
-            if dish.total > max(75, slot.weekday_limit * 2):
-                score -= 60 if dish.total <= 100 else 400  # a roast is for the weekend
             if not dish.total:
                 score -= 10
+        score -= self.long_cost(day, dish)
         for want in week.wants:
-            if want.kind == "not" and want.day in (None, day) and fits_want(dish, want):
+            if not want.on(day):
+                continue
+            if want.kind == "not" and self.fits(want, dish):
                 score -= self.WISH
             elif want.kind == "dish" and want.day == day:
-                score += self.WISH if fits_want(dish, want) else -self.WISH / 2
+                hit = self.fits(want, dish)
+                score += self.WISH * hit if hit else -self.WISH / 2
+            elif want.kind == "quick" and (dish.minutes or 40) > (want.number or QUICK):
+                score -= self.WISH if want.day == day else self.WISH / 4
+            elif want.kind == "new" and (dish.planned or dish.source == "plan"):
+                score -= self.WISH / 2 if want.day == day else 400
         if self.answer.picks.get(day) == dish.id:
             score += 500
         elif dish.id in self.answer.picks.values():
@@ -481,7 +487,7 @@ class Solver:
             score += 80
         score += 8 * min(3, len(dish.on_offer))
         if dish.per_person is not None:
-            score -= 1.5 * min(dish.per_person, 100)
+            score -= (4.5 if self.cheap else 1.5) * min(dish.per_person, 100)
         if dish.liked and not week.surprise:
             score += 50
         if dish.planned:
@@ -497,14 +503,61 @@ class Solver:
             score += 150 if not last or day.isoformat() <= last else -50
             if last and day.isoformat() <= last:
                 score += max(0, 60 - 12 * index)
-        if dish.protein in ("fisk", "skaldyr"):
+        if dish.fish:
             score -= 15 * index  # fresh fish first
         if slot.keeps:
-            if dish.form in _POOR_LEFTOVERS or dish.protein in ("fisk", "skaldyr"):
-                score -= 700  # more than the AI's word for it
+            if not dish.reheats or dish.form in _POOR_LEFTOVERS:
+                score -= self.NO_REHEAT  # more than the AI's word for it
             elif dish.form in _GOOD_LEFTOVERS:
                 score += 40
         return score
+
+    def taste(self, chosen: list[Dish | None]) -> float:
+        """What the week as a whole costs in taste: the same starch day after day, the
+        same flavour twice in a row, and weeks without fish."""
+        cost = 0.0
+        last_day: date | None = None
+        last_starch: str | None = None
+        last_flavour: str | None = None
+        last_index = -2
+        run = 0
+        for day, starchy, flavoured in self.week.before:
+            if (
+                last_day is not None
+                and (day - last_day).days == 1
+                and starchy
+                and starchy == last_starch
+            ):
+                run += 1
+            else:
+                run = 1 if starchy else 0
+            last_day, last_starch, last_flavour = day, starchy, flavoured
+        for day, index in self.order:
+            dish = chosen[index] if index >= 0 else None
+            follows = last_day is not None and (day - last_day).days == 1
+            if dish is None:
+                last_day, last_starch, last_flavour, run, last_index = day, None, None, 0, -2
+                continue
+            if follows and dish.starch and dish.starch == last_starch:
+                run += 1
+                # The day after, the same dish again is no new potatoes; a third day is.
+                if run >= 3:
+                    cost += self.STARCH3
+                elif index != last_index:
+                    cost += self.STARCH2
+            else:
+                run = 1
+            if follows and index != last_index and dish.flavour and dish.flavour == last_flavour:
+                cost += self.FLAVOUR
+            last_day, last_starch, last_flavour, last_index = day, dish.starch, dish.flavour, index
+        if self.fish_weeks:
+            weeks: dict[int, bool] = {}
+            for block, dish in zip(self.block, chosen, strict=True):
+                weeks[block] = weeks.get(block, False) or bool(dish is not None and dish.fish)
+            cost += self.NO_FISH * sum(
+                not has for block, has in weeks.items() if self.block.count(block) >= 3
+            )
+        return cost
 
     def value(self, chosen: list[Dish | None]) -> float:
         """How good a whole week is."""
@@ -529,18 +582,26 @@ class Solver:
         same, veg = self.breaks(chosen)
         score -= self.VARIETY * same + self.RULE * veg
         score += self.OFFER * min(offers, self.offers_needed)
-        for want in self.week.wants:
-            if want.kind == "dish" and want.day is None:
-                score += self.WISH * any(d is not None and fits_want(d, want) for d in chosen)
-            elif want.kind == "use":
-                score += self.FAVORITE * any(
-                    d is not None
-                    and (want.before is None or slot.day <= want.before)
-                    and fits_want(d, want)
-                    for d, slot in zip(chosen, self.slots, strict=True)
-                )
+        score -= self.taste(chosen)
+        days = [slot.day for slot in self.slots]
+        for want in self.dish_wants:
+            hits = sorted(
+                (
+                    self.fits(want, d)
+                    for d, day in zip(chosen, days, strict=True)
+                    if d is not None and want.on(day)
+                ),
+                reverse=True,
+            )
+            times = max(1, int(want.number or 1))
+            score += self.WISH * sum(hits[:times])
+        for want in self.use_wants:
+            score += self.FAVORITE * any(
+                d is not None and want.on(day) and self.fits(want, d)
+                for d, day in zip(chosen, days, strict=True)
+            )
         cost = packages_cost(d for d in chosen if d is not None)
-        score -= 0.4 * cost
+        score -= (1.2 if self.cheap else 0.4) * cost
         if self.week.budget and (over := cost - self.week.budget) > 0:
             # The family's budget comes before offers and the AI, not before their rules.
             score -= 40 * min(over, 60) + 8 * max(0.0, over - 60)
@@ -560,7 +621,11 @@ class Solver:
             for one, other in pairwise(chosen)
         )
         veg = sum(dish is not None and dish.vegetarian for dish in chosen)
-        return same, max(0, self.week.min_veg - veg) + max(0, veg - self.week.max_veg) ** 2
+        over = max(0, veg - self.week.max_veg)
+        # Two too many are four times as bad as one; after that each costs three, so an
+        # open day (no dinner) is always worse than one more vegetarian dinner.
+        too_many = over**2 if over <= 2 else 4 + 3 * (over - 2)
+        return same, max(0, self.week.min_veg - veg) + too_many
 
     def solve(self) -> list[Dish | None]:
         """A dish for every day, or None where nothing may go."""
@@ -599,7 +664,7 @@ class Solver:
                 or kinds[dish.protein] <= 12
                 or dish.id in asked
                 or dish.due
-                or any(w.kind != "not" and fits_want(dish, w) for w in self.week.wants)
+                or any(w.kind in ("dish", "use") and self.fits(w, dish) for w in self.week.wants)
             ):
                 keep.append(dish)
         return keep
@@ -651,16 +716,26 @@ def rest_days(
     taken: set[date],
     banned: set[int],
     asked: set[date] | None = None,
+    off: set[date] | None = None,
+    poor: set[date] | None = None,
 ) -> dict[date, date]:
     """Which days eat the day before's double portion: {leftover day: the day it is from}.
 
-    ``fixed``: the family's own leftover days; ``taken``: days with a dish of their own;
-    ``banned``: weekdays without leftovers; ``asked``: the AI's. Never the first day,
-    never two in a row, and as near ``count`` as the days allow."""
+    ``fixed``: the family's own leftover days; ``taken``: days with a dish of their own
+    or a wish; ``banned``: weekdays without leftovers; ``asked``: the AI's; ``off``: days
+    without leftovers this week ("ingen rester fredag"); ``poor``: days whose dish is poor
+    the day after (fish wished for wednesday is not heated again thursday). Never the first
+    day, never two in a row, and as near ``count`` as the days allow."""
     place = {d: i for i, d in enumerate(days)}
     own = tuple(d for d in days[1:] if d in fixed)
     open_days = [
-        d for d in days[1:] if d not in fixed and d not in taken and d.weekday() not in banned
+        d
+        for d in days[1:]
+        if d not in fixed
+        and d not in taken
+        and d not in (off or set())
+        and d.weekday() not in banned
+        and days[place[d] - 1] not in (poor or set())
     ]
 
     def valid(chosen: tuple[date, ...]) -> bool:
@@ -692,111 +767,6 @@ def rest_days(
     return out
 
 
-# ------------------------------------------------------------------ what the family wrote
-
-_WEEKDAYS = ("mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag")
-_DAY = re.compile(rf"\b({'|'.join(_WEEKDAYS)})(?:en|s)?\b")
-_USE = re.compile(
-    r"\b(?:bruges?|brug|opbruges|holder|udløber|for gammel|få brugt|have brugt|rest af|skal væk)\b"
-)
-_HAVE = re.compile(r"\b(?:vi har|har allerede|har vi|i fryseren|i køleskabet|på lager)\b")
-_NOT = re.compile(r"\b(?:ikke|ingen|uden|undgå|aldrig)\b")
-_WISH = re.compile(
-    r"\b(?:vil gerne|gerne have|lyst til|ønsker|lav|laver|skal have|må gerne|noget med|en ret med|spise|gerne)\b"
-)
-_BEFORE = re.compile(r"\b(?:inden|før|senest|til og med)\b")
-_FILLER = frozenset(
-    ["vi", "vil", "gerne", "have", "har", "på", "om", "til", "spise", "spiser", "skal", "der", "være", "er", "en", "et", "den", "det", "de", "lave", "laver", "lav", "aften", "aftensmad", "middag", "dag", "dagen", "dage", "og", "så", "også", "ønsker", "ønske", "kunne", "godt", "lyst", "noget", "med", "ret", "retter", "fra", "i", "må", "at", "som", "for", "mad", "uge", "ugen", "denne", "her", "hver", "hverdag", "bruges", "brug", "bruge", "opbruges", "få", "brugt", "holder", "udløber", "inden", "før", "senest", "efter", "kun", "ikke", "ingen", "uden", "undgå", "aldrig", "allerede", "fryseren", "køleskabet", "køleskab", "lager", "lidt", "gammel", "gamle", "resten", "rest", "af", "nem", "nemt", "hurtig", "hurtigt", "sund", "sundt", "altid", "helst", "måske", "gæster", "børnene", "børn", "vores", "os", "jer", "min", "mit", "mine", "man", "når", "derhjemme", "hjemme", "ude", "væk", "fast", "faste", "hverdage", "snart", "blive", "bliver", "g", "kg", "ml", "dl", "l", "stk", "liter", "gram", "pakke", "pakker", "pose", "dåse", "dåser"]
-)  # fmt: skip
-_GUESTS = re.compile(r"\b(\d{1,2})\s+(?:\w+\s+)?gæster?\b")
-_PEOPLE = re.compile(
-    r"\b(?:er|bliver)\s+(?:vi\s+)?(\d{1,2})(?:\s+(?:personer|mennesker|til bords))?\b"
-)
-
-
-def _known_food(word: str) -> bool:
-    return spec_for(word).entry is not None
-
-
-def read_note(note: str, days: list[date]) -> list[Want]:
-    """What the family wrote for the week, as far as it can be read by rules: "fisk tirsdag",
-    "fløden skal bruges inden torsdag", "ingen pasta fredag", "gerne lasagne". The rest is
-    for the AI to read."""
-    wants: list[Want] = []
-    for raw in re.split(r"[.,;\n!]|\bog så\b", note or ""):
-        text = " ".join(raw.split())
-        low = text.lower()
-        if not low or _GUESTS.search(low):
-            continue
-        named = list(dict.fromkeys(_DAY.findall(low)))
-        if len(named) > 1:
-            continue
-        when = (
-            next((d for d in days if d.weekday() == _WEEKDAYS.index(named[0])), None)
-            if named
-            else None
-        )
-        if named and when is None:
-            continue  # a day that isn't on this plan
-        words = tuple(
-            re.sub(r"(?<=\w{4})e?dag$", "", w)  # "fredag er pizzadag"
-            for w in re.findall(r"[a-zæøåéü]+(?:-[a-zæøåéü]+)*", _DAY.sub(" ", low))
-            if w not in _FILLER
-        )
-        if not words or len(words) > 8:
-            continue
-        if _USE.search(low) or _HAVE.search(low):
-            food = tuple(_bare(w) for w in words if _known_food(_bare(w)))
-            before = when
-            if food:
-                for word in food:
-                    wants.append(Want("use", text, (word,), before=before))
-        elif _NOT.search(low):
-            wants.append(Want("not", text, words, day=when))
-        elif when is not None and not _BEFORE.search(low):
-            wants.append(Want("dish", text, words, day=when))
-        elif when is None and (_WISH.search(low) and len(words) <= 4):
-            wants.append(Want("dish", text, words))
-    return wants
-
-
-def _bare(word: str) -> str:
-    """ "Fløden" is fløde, "gulerødderne" gulerødder: as the catalogue writes it."""
-    known = ""
-    for end, put in (
-        ("erne", "er"),
-        ("ene", "e"),
-        ("en", "e"),
-        ("et", "e"),
-        ("en", ""),
-        ("et", ""),
-    ):
-        if word.endswith(end) and len(word) > len(end) + 2:
-            short = word[: -len(end)] + put
-            if (entry := spec_for(short).entry) is None:
-                continue
-            if short in (entry.key, *entry.aliases):
-                return short
-            known = known or short
-    return known if known and not _known_food(word) else word
-
-
-def guests(note: str, days: list[date], portions: float) -> dict[date, float]:
-    """Extra adult portions on a day: "6 gæster lørdag", "vi er 8 på fredag"."""
-    extra: dict[date, float] = {}
-    for raw in re.split(r"[.;\n!]|,(?!\d)", note or ""):
-        low = raw.lower()
-        named = _DAY.findall(low)
-        when = next((d for d in days if named and d.weekday() == _WEEKDAYS.index(named[0])), None)
-        if when is None:
-            continue
-        if found := _GUESTS.search(low):
-            extra[when] = min(30.0, float(found.group(1)))
-        elif found := _PEOPLE.search(low):
-            extra[when] = max(0.0, min(30.0, float(found.group(1)) - portions))
-    return {d: n for d, n in extra.items() if n}
-
-
 # ------------------------------------------------------------------ the family's standing rules
 
 _ALWAYS = re.compile(
@@ -807,7 +777,9 @@ _ALWAYS = re.compile(
 
 def is_read(rule: str, days: list[date]) -> bool:
     """Is a standing rule one that is kept without the AI?"""
-    return bool(_ALWAYS.match(" ".join(str(rule).split())) or read_note(rule, days))
+    return bool(_ALWAYS.match(" ".join(str(rule).split()))) or bool(
+        (wants := read_note(rule, days)) and all(w.kind != "remark" for w in wants)
+    )
 
 
 def rule_extras(rules: Iterable[str], name: str, recipe: dict[str, Any]) -> list[dict[str, Any]]:
@@ -820,8 +792,8 @@ def rule_extras(rules: Iterable[str], name: str, recipe: dict[str, Any]) -> list
         found = _ALWAYS.match(" ".join(str(rule).split()))
         if not found:
             continue
-        to = tuple(w for w in _tokens(found["to"]) if w not in _FILLER)
-        if not to or not (fits_want(probe, Want("dish", "", to))):
+        to = tuple(w.words for w in read_note(found["to"], []) if w.kind == "dish")
+        if not to or not any(fits_want(probe, Want("dish", "", words)) for words in to):
             continue
         for part in re.split(r",|\bog\b", found["add"]):
             extra = " ".join(part.split())

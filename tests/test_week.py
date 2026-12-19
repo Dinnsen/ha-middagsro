@@ -13,18 +13,15 @@ from custom_components.middagsro.week import (
     Dish,
     Slot,
     Solver,
-    Want,
     Week,
-    fits_want,
-    guests,
     in_season,
     minutes_of,
     packages_cost,
-    read_note,
     rest_days,
     rule_extras,
     traits,
 )
+from custom_components.middagsro.wishes import Want, at_table, fits_want, read_note
 
 SUNDAY = date(2026, 10, 18)
 DAYS = [SUNDAY + timedelta(days=i) for i in range(7)]
@@ -92,25 +89,29 @@ def test_minutes_and_season() -> None:
 
 
 def test_what_the_family_wrote() -> None:
-    """Wishes the rules can read; the rest is left for the AI."""
+    """Everything the family wrote is read (wishes.py); what isn't understood is a remark.
+    "Inden torsdag" ends on wednesday; two days, guests and "nemt og hurtigt" are read too."""
 
     def read(text: str) -> list[tuple[str, tuple[str, ...], date | None, date | None]]:
         return [(w.kind, w.words, w.day, w.before) for w in read_note(text, DAYS)]
 
     assert read("fisk tirsdag") == [("dish", ("fisk",), TUESDAY, None)]
-    assert read("Fløden skal bruges inden torsdag") == [("use", ("fløde",), None, THURSDAY)]
+    assert read("Fløden skal bruges inden torsdag") == [("use", ("fløde",), None, WEDNESDAY)]
     assert read("brug gulerødderne") == [("use", ("gulerødder",), None, None)]
     assert read("ingen pasta fredag, vi vil gerne have lasagne") == [
         ("not", ("pasta",), FRIDAY, None),
         ("dish", ("lasagne",), None, None),
     ]
     assert read("Fredag er altid pizzadag") == [("dish", ("pizza",), FRIDAY, None)]
-    assert read("Noget nemt og hurtigt") == []
-    assert read("mandag og tirsdag pasta") == []  # two days: unclear
-    assert read("6 gæster lørdag") == []
-    assert read_note("pizza fredag", DAYS[:3]) == []  # not on this plan
-    assert guests("6 gæster lørdag. Vi er 8 på fredag", DAYS, 3.0) == {SATURDAY: 6.0, FRIDAY: 5.0}
-    assert guests("Vi er 2 på fredag", DAYS, 3.0) == {}
+    assert read("Noget nemt og hurtigt") == [("quick", (), None, None)]
+    assert read("mandag og tirsdag pasta") == [
+        ("dish", ("pasta",), MONDAY, None),
+        ("dish", ("pasta",), TUESDAY, None),
+    ]
+    assert read("6 gæster lørdag") == [("guests", (), SATURDAY, None)]
+    assert [w.kind for w in read_note("pizza fredag", DAYS[:3])] == ["off"]  # not on this plan
+    wants = read_note("6 gæster lørdag. Vi er 8 på fredag. Vi er 2 på søndag", DAYS)
+    assert at_table(wants, DAYS, 3) == {SATURDAY: 9, FRIDAY: 8, SUNDAY: 2}
 
 
 def test_a_dish_is_what_was_asked_for() -> None:

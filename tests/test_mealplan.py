@@ -454,7 +454,9 @@ async def test_generate_plan(
     assert chosen["Spaghetti"]["product"]["id"] == 60003  # gluten-free
     assert chosen["Løg"]["product"]["id"] == 50003  # not hvidløg
     assert chosen["Persille"]["product"] is None
-    assert "fritekst" in chosen["Persille"]["note"]
+    # REMA has no parsley here: its own words on the list, and no question (NIGHT.md).
+    assert chosen["Persille"]["note"] == "Ikke fundet hos REMA 1000"
+    assert not mp.needs_review(chosen["Persille"])
     assert chosen["Broccoli"]["product"]["id"] == 50002
     assert chosen["Rugbrød"]["product"]["id"] == 70001
     assert chosen["Rugbrød"]["packages"] == 2

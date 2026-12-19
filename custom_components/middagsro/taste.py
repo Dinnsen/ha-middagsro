@@ -48,6 +48,7 @@ _REHEATS = re.compile(
 _NO_REHEAT = re.compile(
     r"salat(?! )|salat$|wok|taco|wrap|burger(?!ryg)|pita|sandwich|toast|tortilla|fladbrød|nudler|nudel|risotto|carbonara|omelet|æggekage|pizza"
     r"|paneret|schnitzel|stegt flæsk|bøf\b|entrecote|steak|spyd|hel and|andesteg|andebryst|flæskesteg|hel kylling|kyllingelår|hasselback|pandekage"
+    r"|kyllingebryst|helstegt|bagte? kartof|medister|marineret|grillet|grillede|stegt fisk|fiskefilet|rejer"
 )
 # Dinners that take the afternoon, whatever the page says the cook's own work is.
 _SLOW = re.compile(
@@ -118,12 +119,17 @@ def flavour(name: str, items: Iterable[str]) -> str | None:
 
 
 def reheats(name: str, form: str | None, protein: str | None) -> bool:
-    """Is a dinner as good the day after? Stews, soups, mince and bakes are; fish, salads,
-    anything fried or rolled in bread is not."""
+    """Is a dinner as good the day after? Stews, soups, mince, bakes and sauces are; fish,
+    salads, anything fried, grilled or rolled in bread is not."""
     low = re.split(r"\bmed\b", name.lower())[0]
-    if protein in ("fisk", "skaldyr") or _NO_REHEAT.search(low):
-        return False
-    return bool(_REHEATS.search(low)) or form in ("gryde", "suppe", "fars", "pasta")
+    if protein in ("fisk", "skaldyr") or form in ("salat", "wok", "brød") or _NO_REHEAT.search(low):
+        return bool(_REHEATS.search(low)) and protein not in ("fisk", "skaldyr") and form != "salat"
+    return True
+
+
+def poor_heated(name: str) -> bool:
+    """Is a dinner one nobody heats again (pizza, tacos, a steak, a wok)?"""
+    return bool(_NO_REHEAT.search(re.split(r"\bmed\b", name.lower())[0]))
 
 
 def cold(name: str, form: str | None = None) -> bool:

@@ -76,22 +76,20 @@ from .mealplan import (
 from .messages import async_danish
 from .recipes import disliked_names, favorite_recipe, mark_planned, recipe_to_day
 from .storage import ensure_line_ids
-from .week import (
-    Answer,
-    Dish,
-    Slot,
-    Solver,
+from .taste import cold, starch
+from .week import Answer, Dish, Slot, Solver, Week, is_read, packages_cost, rest_days, rule_extras
+from .wishes import (
+    QUICK,
     Want,
-    Week,
-    fits_want,
-    guests,
-    is_read,
-    packages_cost,
+    at_table,
+    extra_portions,
+    fit,
+    is_food,
+    named_dish,
     read_note,
-    rest_days,
-    rule_extras,
+    wish_reheats,
 )
-from .words import _tokens, _uses_item, pantry_words
+from .words import pantry_words
 
 if TYPE_CHECKING:
     from .mealplan import MealPlanner
@@ -126,6 +124,9 @@ class Frame:
     base: dict[str, Any] | None
     wants: list[Want] = field(default_factory=list)
     extra: dict[date, float] = field(default_factory=dict)  # guests' portions
+    people: dict[date, int] = field(default_factory=dict)  # at the table, when not all
+    away: list[date] = field(default_factory=list)  # no dinner: the family wrote so
+    no_rest: set[date] = field(default_factory=set)  # no leftovers that day: they wrote so
 
 
 @dataclass(slots=True)
@@ -188,6 +189,26 @@ async def _async_frame(
         day_kinds = base.get("day_kinds")
     # What each day is: the fixed days, or what the family chose for this week.
     kinds = plan_day_kinds(settings, window, day_kinds)
+    # An update keeps the wishes the plan was made with.
+    note = str(base.get("note") or "").strip() if base else store.note.strip()
+    wants = read_note(note, window, [str(r.get("name") or "") for r in store.recipes])
+    for rule in settings.get("rules") or []:
+        wants += [
+            w for w in read_note(rule, window) if w.day is not None or w.kind in ("not", "norest")
+        ]
+    # "Vi er ikke hjemme fredag": no dinner; "rester torsdag": that day eats leftovers.
+    away = [d for d in window for w in wants if w.kind == "away" and w.day == d]
+    for day in away:
+        if kinds[day.isoformat()]["kind"] in ("ai", "pick", "veg", "rest"):
+            kinds[day.isoformat()] = {"kind": "skip", "text": ""}
+    for want in wants:
+        if (
+            want.kind == "rest"
+            and want.day in window
+            and want.day != window[0]
+            and kinds[want.day.isoformat()]["kind"] in ("ai", "pick")
+        ):
+            kinds[want.day.isoformat()] = {"kind": "rest", "text": DAY_TEXTS["rest"]}
     rye = [d for d in window if kinds[d.isoformat()]["kind"] == "rye" and d not in skip]
     skip = {*skip, *rye, *(d for d in window if kinds[d.isoformat()]["kind"] == "skip")}
     dates = plan_dates(start, settings["days"], skip)
@@ -214,17 +235,21 @@ async def _async_frame(
         "min_vegetarian": min(settings["min_vegetarian"], len(dates)),
         "max_vegetarian": min(settings["max_vegetarian"], len(dates)),
     }
+    if any(w.kind == "norest" and w.day is None for w in wants):
+        settings["leftover_days"] = 0  # "ingen rester i denne uge"
+    # A wish for a day that gets no dinner can't be kept: it is about a day off the plan.
+    wants = [
+        replace(w, kind="off") if w.day is not None and w.day not in dates and w.kind not in ("away", "off") else w
+        for w in wants
+    ]  # fmt: skip
     # With a monthly food budget, the plan may cost what is left of its week.
     if (left := plan_budget(store, dates[0])) is not None:
         settings["budget"] = left
-    # An update keeps the wishes the plan was made with.
-    note = str(base.get("note") or "").strip() if base else store.note.strip()
     planner._set_status("generating", "Henter ugens tilbud …")
     catalog, offers = await planner._async_offers(start)
     stock = use_freezer or bool((base or {}).get("use_freezer"))
-    wants = read_note(note, dates)
-    for rule in settings.get("rules") or []:
-        wants += [w for w in read_note(rule, dates) if w.day is not None or w.kind == "not"]
+    household = len(settings["household"])
+    people = at_table(wants, dates, household)
     return Frame(
         start=start,
         dates=dates,
@@ -246,7 +271,10 @@ async def _async_frame(
         surprise=surprise,
         base=base,
         wants=wants,
-        extra=guests(note, dates, float(len(settings["household"]))),
+        extra=extra_portions(people, household, household_portions(settings)),
+        people=people,
+        away=away,
+        no_rest={w.day for w in wants if w.kind == "norest" and w.day is not None},
     )
 
 
@@ -296,11 +324,8 @@ class _Maker:
         if frame.surprise:
             due = []
             self.known = [str(d["dish"]) for p in store.plans for d in p["days"] if is_cooked(d)]
-        asked = [
-            w.text if len(w.words) > 4 else " ".join(w.words)
-            for w in frame.wants
-            if w.kind == "dish"
-        ]
+        # A dish they named may come again; a kind ("suppe mandag") is no reason to.
+        asked = [" ".join(w.words) for w in frame.wants if w.kind == "dish" and named_dish(w)]
         asked += [f["text"] for f in due]
         base_days = [d for d in (frame.base or {}).get("days", []) if is_cooked(d)]
         # The plan being updated, and drafts for the same days, are no repeats.
@@ -451,7 +476,30 @@ class _Maker:
             surprise=self.frame.surprise,
             update=self.frame.base is not None,
             seed=self.frame.start.isoformat(),
+            rests=dict(rests),
+            before=self._before(),
+            fish=not ({"fish", "shellfish"} & {*s["allergies"], *s["avoid"]}),
         )
+
+    def _before(self) -> list[tuple[date, str | None, str | None]]:
+        """The last days' dinners before the plan, as their starch and flavour."""
+        first = self.frame.dates[0]
+        out: dict[date, tuple[str | None, str | None]] = {}
+        for plan in self.store.plans:
+            if self.frame.base is not None and plan.get("id") == self.frame.base.get("id"):
+                continue
+            for day in plan.get("days") or []:
+                when = date.fromisoformat(str(day["date"]))
+                if not first - timedelta(days=3) <= when < first:
+                    continue
+                if not is_cooked(day) and not day.get("uses_leftovers_from"):
+                    continue
+                source = next(
+                    (d for d in plan["days"] if d["date"] == day.get("uses_leftovers_from")), day
+                )
+                names = [str(i.get("name") or "") for i in source.get("ingredients") or []]
+                out[when] = (starch(str(source["dish"]), names), None)
+        return [(day, *out[day]) for day in sorted(out)]
 
     def _loose_rest(self, day: date) -> bool:
         """The family's leftovers day with nothing cooked before it ("Rester fra ugen")."""
@@ -460,7 +508,11 @@ class _Maker:
     def _rest(self, asked: set[date] | None = None) -> dict[date, date]:
         own = set(fixed_rest_dates(self.settings, self.frame.dates))
         taken = {*self.locked, *veg_dates(self.settings, self.frame.dates)}
-        taken |= {w.day for w in self.frame.wants if w.kind == "dish" and w.day is not None}
+        taken |= {
+            w.day
+            for w in self.frame.wants
+            if w.kind in ("dish", "quick", "new") and w.day is not None
+        }
         if self._loose_rest(self.frame.dates[0]):
             taken.add(self.frame.dates[0])
         return rest_days(
@@ -470,18 +522,31 @@ class _Maker:
             taken=taken,
             banned=no_leftover_weekdays(self.settings),
             asked=asked,
+            off=self.frame.no_rest,
+            poor=self._poor(),
         )
 
+    def _poor(self) -> set[date]:
+        """The days whose dinner is poor the day after: a dish of their own that is, or a
+        wish for fish, a wok or a salad."""
+        days = {day for day, dish in self.locked.items() if not dish.reheats}
+        for want in self.frame.wants:
+            if want.kind == "dish" and want.day is not None and not wish_reheats(want):
+                days.add(want.day)
+        return days
+
     def _unmet(self) -> dict[date | None, str]:
-        """What the family wished for that none of the recipes is."""
-        note = {w.text for w in read_note(self.frame.note, self.frame.dates)}
+        """The dishes the family named in the note that none of the recipes is. A kind of
+        dinner ("fisk"), a remark or a standing rule gives the AI no day to invent one."""
+        note = self.frame.note
         return {
             want.day: want.text
             for want in self.frame.wants
             if want.kind == "dish"
+            and named_dish(want)
             and want.text in note
             and want.day not in self.locked
-            and not any(fits_want(d, want) for d in self.dishes)
+            and not any(fit(d, want) == 1 for d in self.dishes)
         }
 
     def _different(self) -> int:
@@ -656,7 +721,7 @@ class _Maker:
             out["type"] = "vegetar"
         if day in self.frame.extra:
             out["guests"] = self.frame.extra[day]
-            out["people"] = len(self.settings["household"]) + round(self.frame.extra[day])
+            out["people"] = self.frame.people[day]
         why = self.answer.why.get(day)
         if why and dish is not None and self.answer.picks.get(day) == dish.id:
             out["why"] = why
@@ -683,6 +748,9 @@ class _Maker:
                     recipe_factor(self.settings, recipe, out),
                 )
                 out["mealie"] = dish.recipe.get("mealie")
+                if needs_a_side(dish):
+                    side = "Opskriften nævner intet tilbehør: server fx med ris, kartofler eller brød (det er ikke på listen)."
+                    out["tip"] = f"{out.get('tip') or ''} {side}".strip()
             elif dish is not None:
                 out["recipe_error"] = "Der er ingen opskrift på retten endnu"
             if dish is not None and dish.name in written:
@@ -701,14 +769,22 @@ class _Maker:
                 out.update(type="rester", dish=DAY_TEXTS["rest"] + " fra ugen")
             elif source["dish"] != NO_DISH:
                 dish_name = source["dish"]
+                served = cold(
+                    dish_name, (chosen.get(self.rests.get(day, day)) or Dish("", "", {})).form
+                )
                 out.update(
                     type="rester",
                     dish=f"Rester af {dish_name[:1].lower()}{dish_name[1:]}",
                     uses_leftovers_from=source["date"],
                     active_minutes=5,
-                    total_minutes=15,
+                    total_minutes=5 if served else 15,
                     steps=[
-                        {"text": f"Varm resten af {dish_name} op, og server den.", "minutes": 10}
+                        {"text": f"Server resten af {dish_name}.", "minutes": 5}
+                        if served
+                        else {
+                            "text": f"Varm resten af {dish_name} op, og server den.",
+                            "minutes": 10,
+                        }
                     ],
                 )
             days[day] = out
@@ -892,11 +968,7 @@ class _Maker:
             disliked=disliked_names(self.store),
         )
         problems += list_problems(plan, s, frame.offers)
-        for want in frame.wants:
-            if not _kept(want, chosen):
-                problems.append(
-                    f'Ønsket "{want.text}" kunne ikke opfyldes med de opskrifter, der er'
-                )
+        wishes = told(frame.wants, chosen, plan, by_ai=made.by == "ai")
         if empty := [day["weekday"] for day in plan["days"] if day["type"] == "tom"]:
             problems.append(
                 f"{', '.join(empty)}: ingen af opskrifterne passer til "
@@ -911,6 +983,7 @@ class _Maker:
             problems.append(NO_OFFERS)
         problems += self.notes
         plan["checklist"] = [
+            *wishes,
             *self._rules(plan, made.by == "rules"),
             *({"requirement": p, "ok": False} for p in dict.fromkeys(problems)),
         ]
@@ -976,6 +1049,17 @@ def chain_as_offers(chain_offers: list[tuple[str, str, dict[str, Any]]]) -> list
     ]
 
 
+def needs_a_side(dish: Dish) -> bool:
+    """A stew or a roast whose recipe has no rice, potatoes or bread: the family is told,
+    so a chili isn't eaten on its own."""
+    return (
+        dish.starch is None
+        and dish.form not in ("suppe", "salat", "wok", "pasta", "pizza", "brød", "æg", "ris")
+        and (dish.form in ("gryde", "steg", "fars") or dish.protein is not None)
+        and not cold(dish.name, dish.form)
+    )
+
+
 def few_recipes(count: int) -> str:
     """Said plainly when the family has too little to choose from."""
     return (
@@ -984,15 +1068,113 @@ def few_recipes(count: int) -> str:
     )
 
 
-def _kept(want: Want, chosen: dict[date, Dish | None]) -> bool:
-    dishes = [(day, dish) for day, dish in chosen.items() if dish is not None]
-    if want.kind == "not":
-        return not any(want.day in (None, day) and fits_want(d, want) for day, d in dishes)
-    if want.kind == "use":
-        return any(
-            (want.before is None or day <= want.before) and fits_want(d, want) for day, d in dishes
-        )
-    return any(want.day in (None, day) and fits_want(d, want) for day, d in dishes)
+def _weekday(day: date) -> str:
+    return WEEKDAYS_DA[day.weekday()]
+
+
+def told(
+    wants: list[Want], chosen: dict[date, Dish | None], plan: dict[str, Any], *, by_ai: bool
+) -> list[dict[str, Any]]:
+    """A line for each thing the family wrote: kept (ok) or not, and why. Nothing they
+    wrote is lost without a word; what only the AI could read is said once."""
+    out: dict[str, dict[str, Any]] = {}
+    days = {date.fromisoformat(str(d["date"])): d for d in plan["days"]}
+    cooked = [(day, dish) for day, dish in sorted(chosen.items()) if dish is not None]
+
+    def say(text: str, ok: bool) -> None:
+        out.setdefault(text, {"requirement": text, "ok": ok})
+
+    for want in wants:
+        quoted = f'"{want.text}"'
+        here = [(day, dish) for day, dish in cooked if want.on(day)]
+        if want.kind == "dish":
+            hits = sorted(
+                ((fit(dish, want), day, dish) for day, dish in here), key=lambda h: (-h[0], h[1])
+            )
+            need = max(1, int(want.number or 1))
+            whole = [h for h in hits if h[0] == 1][:need]
+            if len(whole) >= need:
+                say(
+                    f"Ønsket {quoted}: "
+                    + ", ".join(f"{_weekday(d)} {x.name}" for _f, d, x in whole),
+                    True,
+                )
+            elif hits and hits[0][0] > 0:
+                _f, day, dish = hits[0]
+                say(f"Ønsket {quoted} er kun delvist med: {_weekday(day)} {dish.name}", False)
+            else:
+                say(f"Ønsket {quoted} kunne ikke opfyldes med de opskrifter, der er", False)
+        elif want.kind == "not":
+            if broken := [(d, x) for d, x in here if fit(x, want)]:
+                say(
+                    f"Ønsket {quoted} er ikke holdt: "
+                    + ", ".join(f"{_weekday(d)} {x.name}" for d, x in broken),
+                    False,
+                )
+            else:
+                say(f"Ønsket {quoted} er holdt", True)
+        elif want.kind == "use":
+            if used := [(d, x) for d, x in here if fit(x, want)]:
+                day, dish = used[0]
+                say(f"{quoted}: bruges {_weekday(day)} i {dish.name}", True)
+            else:
+                say(f"{quoted}: ingen af retterne bruger det", False)
+        elif want.kind == "quick":
+            limit = int(want.number or QUICK)
+            slow = [(d, x) for d, x in here if not x.minutes or x.minutes > limit]
+            if not here:
+                say(f"Ønsket {quoted} kunne ikke opfyldes: der er ingen ret den dag", False)
+            elif slow:
+                say(f"Ønsket {quoted} er ikke holdt: " + ", ".join(
+                    f"{_weekday(d)} {x.name} ({f'{x.minutes} min.' if x.minutes else 'tiden står ikke i opskriften'})"
+                    for d, x in slow), False)  # fmt: skip
+            else:
+                say(f"Ønsket {quoted}: højst {max(x.minutes for _d, x in here)} min.", True)
+        elif want.kind == "new":
+            old = [(d, x) for d, x in here if x.planned or x.source == "plan"]
+            if len(old) == len(here):
+                say(f"Ønsket {quoted} kunne ikke opfyldes: alle retterne har I fået før", False)
+            else:
+                say(
+                    f"Ønsket {quoted}: "
+                    + ", ".join(f"{_weekday(d)} {x.name}" for d, x in here if (d, x) not in old)[
+                        :200
+                    ],
+                    True,
+                )
+        elif want.kind == "away" and want.day is not None:
+            say(f"{_weekday(want.day).capitalize()}: ingen aftensmad ({want.text})", True)
+        elif want.kind == "rest" and want.day is not None:
+            ok = days.get(want.day, {}).get("type") == "rester"
+            say(
+                f"Ønsket {quoted} "
+                + ("er holdt" if ok else "kunne ikke holdes: der er ingen ret dagen før"),
+                ok,
+            )
+        elif want.kind == "norest":
+            rests = [d for d, day in days.items() if day.get("type") == "rester" and want.on(d)]
+            say(
+                f"Ønsket {quoted} "
+                + (
+                    "er holdt"
+                    if not rests
+                    else "er ikke holdt: " + ", ".join(_weekday(d) for d in rests)
+                ),
+                not rests,
+            )
+        elif want.kind in ("people", "guests") and want.day is not None and want.day in days:
+            people = days[want.day].get("people")
+            say(f"{_weekday(want.day).capitalize()}: mad til {people} ({want.text})", bool(people))
+        elif want.kind in ("slow", "cheap"):
+            say(f"Læst: {quoted}", True)
+        elif want.kind == "off":
+            say(f"Ønsket {quoted} handler om en dag, der ikke er med i planen", False)
+        elif want.kind == "remark":
+            if by_ai:
+                say(f"{quoted} er givet videre til AI'en", True)
+            else:
+                say(f"{quoted} kunne ikke læses, for planen er lavet uden AI. Tjek selv", False)
+    return list(out.values())
 
 
 def _main_product(dish: Dish) -> tuple[str | None, Any]:
@@ -1028,12 +1210,13 @@ def _on_offer(plan: dict[str, Any], day: date, dish: Dish) -> bool:
 
 
 def mark_have(plan: dict[str, Any], wants: list[Want]) -> None:
-    """What the family wrote that they have ("brug fløden") is not bought."""
+    """What the family wrote that they have ("brug fløden") is not bought: the same
+    question as which dish uses it (``wishes.is_food``), so piskefløde is their cream."""
     words = [word for want in wants if want.kind == "use" for word in want.words]
     for line in plan["shopping"]:
         if line.get("must_have") or line.get("added"):
             continue
-        if any(_uses_item(word, line["name"]) or _tokens(line["name"]) == [word] for word in words):
+        if any(is_food(word, str(line["name"])) for word in words):
             line.update(skipped=True, have=True, reviewed=True, note="I har skrevet, at I har det")
 
 

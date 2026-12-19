@@ -22,7 +22,8 @@ from .needs import async_sync
 from .recipes import recipe_to_day, scale_amount
 from .safety import WHAT, rules_of
 from .structures import schema_library, swap_structure
-from .week import Answer, Dish, Slot, Solver, Week, read_note
+from .week import Answer, Dish, Slot, Solver, Week
+from .wishes import read_note
 from .words import is_tap_water
 
 _LOGGER = logging.getLogger(__name__)
@@ -123,7 +124,9 @@ async def _async_choose(
     week = Week(
         [Slot(today + timedelta(days=i)) for i in range(min(count, len(dishes)))],
         max_veg=count if not settings["max_vegetarian"] else max(1, settings["max_vegetarian"]),
-        wants=read_note(note, []),
+        wants=[
+            w for w in read_note(note, [], [d.name for d in dishes]) if w.kind in ("dish", "not", "use")
+        ],
         seed=f"frys{today.isoformat()}",
     )
     answer = Answer()

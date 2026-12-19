@@ -13,7 +13,7 @@ import re
 from typing import Any
 
 from .allergens import HAS, judge
-from .safety import FOOD_LABELS, diet_words, is_own_word, own_of, rules_of
+from .safety import FOOD_LABELS, diet_words, has_food, is_own_word, own_of, rules_of
 from .words import _NEUTRAL_WORDS, _stem, _tokens
 
 # "Ovnbagt laks med ...": what comes before these is the dish, after them the sides.
@@ -405,7 +405,8 @@ def minced_for_pieces(plan: dict[str, Any], day: dict[str, Any]) -> str | None:
     uses = {str(name).lower() for name in day.get("uses") or []}
     for line in plan.get("shopping") or []:
         name = str(line.get("name") or "")
-        if name.lower() in uses and set(_tokens(name)) & set(_MINCED):
+        # Only meat: "hakkede tomater" are in every stew.
+        if name.lower() in uses and set(_tokens(name)) & set(_MINCED) and has_food(name, "meat"):
             return name
     return None
 
@@ -429,8 +430,8 @@ def check_plan(
     cooked = [d for d in days if is_cooked(d)]
     for day in cooked:
         dish = day["dish"]
-        if day.get("favorite_id") in due_ids or in_text(dish, note):
-            continue
+        if day.get("favorite_id") in due_ids or in_text(dish, note) or day.get("type") == "fast":
+            continue  # their own fixed pizza friday is no repeat
         if (earlier := matches_any(dish, recent)) is not None:
             same = dish.strip().lower() == earlier.strip().lower()
             problems.append(

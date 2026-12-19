@@ -634,14 +634,32 @@ def _known(word: str, names: frozenset[str] = frozenset()) -> str | None:
     if word in _CATEGORY or word in _DISHES or word in names or word in _BESIDE:
         return word
     plain = bare(word)
-    if plain in _CATEGORY or plain in _DISHES:
-        return plain
-    if plain in THINGS and spec_for(plain).entry is None and plain not in _FILLER:
+    if (
+        plain in _CATEGORY
+        or plain in _DISHES
+        or (plain in THINGS and spec_for(plain).entry is None and plain not in _FILLER)
+    ):
         return plain
     if spec_for(plain).entry is not None:
         # The catalogue knows "lasange" too; the recipes don't.
         near = [d for d in _DISHES if len(d) > 5 and d[0] == plain[0] and _close(plain, d, 1)]
         return near[0] if len(near) == 1 else plain
+    return _without_ending(word)
+
+
+_DISH_ENDS = ("gryde", "gryderet", "suppe", "salat", "tærte", "frikadeller", "boller", "lasagne",
+              "risotto", "karry", "curry", "pasta", "bøffer", "steg", "wok")  # fmt: skip
+
+
+def _without_ending(word: str) -> str | None:
+    """ "Fiskeaften", "pastaret", "pizzadag": the food before the ending; "linsegryde",
+    "kyllingesuppe": a dish of a food, as it is."""
+    for end in _DISH_ENDS:
+        head = word.removesuffix(end)
+        if head != word and len(head) > 2:
+            for short in (head, head.removesuffix("s"), head.removesuffix("e"), head[:-1]):
+                if len(short) > 2 and (short in _CATEGORY or spec_for(short).entry is not None):
+                    return word
     for end in ("dag", "aften", "ret", "retter", "middag", "mad", "dagen"):
         if word.endswith(end) and len(word) > len(end) + 2:
             for short in (word[: -len(end)], word[: -len(end)].removesuffix("s").removesuffix("e")):
@@ -932,7 +950,17 @@ def read_note(note: str, days: list[date], names: Collection[str] = ()) -> list[
             wants += _read_sentence(sentence, days, known)
     if not wants and re.search(r"\w", note or ""):
         wants = [Want("remark", " ".join(note.split()))]
-    return list(dict.fromkeys(wants))
+    # "Noget nemt og hurtigt" is one wish said twice.
+    out: dict[tuple[object, ...], Want] = {}
+    for want in wants:
+        key: tuple[object, ...] = (want.kind, want.words, want.day, want.before, want.after, want.number)
+        if want.words or want.kind in ("remark", "off"):
+            key = (*key, want.text)
+        if (same := out.get(key)) is not None and want.text not in same.text:
+            out[key] = replace(same, text=f"{same.text} og {want.text}")
+        else:
+            out.setdefault(key, want)
+    return list(out.values())
 
 
 def _read_sentence(sentence: str, days: list[date], names: frozenset[str]) -> list[Want]:
@@ -1101,7 +1129,7 @@ def _dish(
     """A dish, a food or a kind of dinner the family would like."""
     sides = all(_side(w) for w in part.words)
     together = last is not None and before is not None and before.kind == "dish" and listed
-    if together and last is not None and not part.sep.startswith("eller"):
+    if together and last is not None and before is not None and not part.sep.startswith("eller"):
         own = bool(_WISHES_FOR.search(part.low) or re.search(r"\bnoget\b|\ben\b", part.raw.lower()))
         if not part.days and sides and not own:
             # "Frikadeller med kartofler, rødkål og sovs": all of it is one dinner.
@@ -1124,6 +1152,7 @@ def _dish(
     if (
         together
         and last is not None
+        and before is not None
         and part.sep.startswith("eller")
         and not (last.days and part.days)
     ):
@@ -1164,8 +1193,9 @@ def _loose_text(parts: list[_Part]) -> list[Want]:
             and not _LESS.search(part.low)
         ):
             # "Vi vil gerne have bibimbap": a dish nobody here knows, but a dish.
+            each: list[date | None] = list(part.days) or [None]
             part.made = [Want("dish", part.raw, tuple(part.loose), day, part.before, part.after)
-                         for day in (part.days or [None])]  # fmt: skip
+                         for day in each]  # fmt: skip
         elif part.loose:
             held.append(part)
             continue
@@ -1187,37 +1217,37 @@ def is_food(word: str, name: str) -> bool:
     "Fløde" is piskefløde and madlavningsfløde, not flødeost or kokosfløde; "kylling" is a
     breast too; "oksekød" is mince and steaks. "Piskefløde eller mælk" is either."""
     word = word.lower().strip()
-    for choice in re.split(r"\beller\b|/", name.lower()):
-        text = choice.strip()
-        if not text:
-            continue
-        kind, other = kind_of(word), kind_of(text)
-        if kind and kind == other and _form(word, text):
-            return True
-        rule = _MEAT_RULE.get(_CATEGORY.get(word, word))
-        if rule is not None:
-            from .week import protein_of  # noqa: PLC0415
+    return any(
+        _is_food(word, choice.strip())
+        for choice in re.split(r"\beller\b|/", name.lower())
+        if choice.strip()
+    )
 
-            if protein_of(text) == rule:
-                return True
-            continue
-        if word in ("fløde", "piskefløde") and re.search(
-            r"(?<!kokos)(?<!plante)(?<!havre)\b(?:piske|madlavnings|kaffe|øko)?fløde\b", text
-        ):
-            return True
-        if word == "ost" and re.search(r"ost\b|mozzarella|parmesan|cheddar|feta", text):
-            return not re.search(r"postej|rost|flødeost", text)
-        if (
-            len(word) > 3
-            and " " not in word
+
+def _is_food(word: str, text: str) -> bool:
+    kind, other = kind_of(word), kind_of(text)
+    if kind and kind == other and _form(word, text):
+        return True
+    rule = _MEAT_RULE.get(_CATEGORY.get(word, word))
+    if rule is not None:
+        from .week import protein_of  # noqa: PLC0415
+
+        return protein_of(text) == rule
+    if word in ("fløde", "piskefløde") and re.search(
+        r"(?<!kokos)(?<!plante)(?<!havre)\b(?:piske|madlavnings|kaffe|øko)?fløde\b", text
+    ):
+        return True
+    if word == "ost" and re.search(r"ost\b|mozzarella|parmesan|cheddar|feta", text):
+        return not re.search(r"postej|rost|flødeost", text)
+    return len(word) > 3 and (
+        (
+            " " not in word
             and any(
                 t == word or (t.endswith(word) and _same_class(word, text)) for t in _tokens(text)
             )
-        ):
-            return True
-        if len(word) > 3 and any(_stem(t) == _stem(word) for t in _tokens(text)):
-            return True
-    return False
+        )
+        or any(_stem(t) == _stem(word) for t in _tokens(text))
+    )
 
 
 _MEAT_RULE = {"okse": "okse", "gris": "gris", "kylling": "kylling", "lam": "lam", "and": "and"}
@@ -1267,37 +1297,33 @@ def _is_kind(dish: Dish, kind: str, strict: bool) -> bool:
     """Is a dish a kind of dinner? ``strict``: for something to leave out, where a little of
     it counts too (bacon for "ingen svinekød")."""
     names = _ingredients(dish)
-    if kind == "fisk":
-        return dish.protein in ("fisk", "skaldyr") or (
-            strict and any(has_food(n, "fish") for n in names)
-        )
-    if kind == "skaldyr":
-        return any(has_food(n, "shellfish") for n in names)
-    if kind == "kød":
-        return dish.protein not in (None, "fisk", "skaldyr") or (strict and not dish.vegetarian)
-    if kind == "vegetar":
-        return dish.vegetarian
+    low = [n.lower() for n in names]
     if kind in _MEAT_RULE:
         return dish.protein == _MEAT_RULE[kind] or (strict and any(is_food(kind, n) for n in names))
     if kind in ("pasta", "ris", "nudler", "kartofler"):
         from .taste import starches  # noqa: PLC0415
 
-        mine = starches(dish.name, names)
-        return kind in mine or (kind == "pasta" and dish.form == "pasta") or (kind == "ris" and dish.form == "ris")  # fmt: skip
-    if kind in ("suppe", "salat", "wok"):
-        return dish.form == kind or _in_name(dish, kind)
-    if kind == "gryde":
-        return dish.form == "gryde"
-    if kind == "hakket":
-        return any(re.search(r"hakket (?!tomat)|hakkekød|fars\b", n.lower()) for n in names)
-    if kind == "nødder":
-        return any(has_food(n, "nuts") or has_food(n, "peanuts") for n in names)
-    if kind == "svampe":
-        return any(re.search(r"svamp|champignon|kantarel|portobello", n.lower()) for n in names)
+        return kind in starches(dish.name, names) or (
+            kind in ("pasta", "ris") and dish.form == kind
+        )
     if kind in _CUISINE_RE:
         text = " ".join([dish.name, *names]) if kind in ("stærk", "asiatisk") else dish.name
         return bool(_CUISINE_RE[kind].search(text.lower()))
-    return False
+    rules = {
+        "fisk": lambda: dish.protein in ("fisk", "skaldyr") or (strict and any(has_food(n, "fish") for n in names)),
+        "skaldyr": lambda: any(has_food(n, "shellfish") for n in names),
+        "kød": lambda: dish.protein not in (None, "fisk", "skaldyr") or (strict and not dish.vegetarian),
+        "vegetar": lambda: dish.vegetarian,
+        "suppe": lambda: dish.form == kind or _in_name(dish, kind),
+        "salat": lambda: dish.form == kind or _in_name(dish, kind),
+        "wok": lambda: dish.form == kind or _in_name(dish, kind),
+        "gryde": lambda: dish.form == "gryde",
+        "hakket": lambda: any(re.search(r"hakket (?!tomat)|hakkekød|fars\b", n) for n in low),
+        "nødder": lambda: any(has_food(n, "nuts") or has_food(n, "peanuts") for n in names),
+        "svampe": lambda: any(re.search(r"svamp|champignon|kantarel|portobello", n) for n in low),
+    }  # fmt: skip
+    rule = rules.get(kind)
+    return bool(rule()) if rule is not None else False
 
 
 def _fits_word(dish: Dish, word: str, strict: bool) -> bool:
@@ -1309,11 +1335,11 @@ def _fits_word(dish: Dish, word: str, strict: bool) -> bool:
         return True
     if word in _BESIDE:
         return any(re.search(r"sovs|sauce|dressing", n.lower()) for n in _ingredients(dish))
-    if word in _DISHES and spec_for(word).entry is None:
-        return False
-    if word in ("taco", "tacos", "lasagne", "burger", "pizza", "risotto", "karry"):
-        return False  # a dish, though there is also something to buy by that name
-    return any(is_food(word, name) for name in _ingredients(dish))
+    # A dish, though there may also be something to buy by that name.
+    named = (word in _DISHES and spec_for(word).entry is None) or word in (
+        "taco", "tacos", "lasagne", "burger", "pizza", "risotto", "karry",
+    )  # fmt: skip
+    return not named and any(is_food(word, name) for name in _ingredients(dish))
 
 
 def fit(dish: Dish, want: Want) -> float:
@@ -1335,6 +1361,28 @@ def fit(dish: Dish, want: Want) -> float:
 def fits_want(dish: Dish, want: Want) -> bool:
     """Is a dish what the family wrote ("fisk", "lasagne", "noget med laks")?"""
     return fit(dish, want) == 1.0
+
+
+def named_dish(want: Want) -> bool:
+    """Did the family name a dish or a food ("lasagne", "laks"), not only a kind of dinner
+    ("fisk", "suppe")? Only that may come again from the last weeks, or be made up."""
+    return any(
+        part not in _CATEGORY for word in want.words for part in word.split("/") if part
+    ) and not all(_side(word) and word in _CATEGORY for word in want.words)
+
+
+def wish_reheats(want: Want) -> bool:
+    """May a wished dinner be cooked double for the day after? Not fish, a wok, a salad, or
+    a dish that is poor heated again (pizza, tacos, a steak)."""
+    from .taste import poor_heated  # noqa: PLC0415
+    from .week import protein_of  # noqa: PLC0415
+
+    parts = [part for word in want.words for part in word.split("/") if part]
+    return not any(
+        _CATEGORY.get(part) in ("fisk", "skaldyr", "salat", "wok", "nudler")
+        or (part not in _CATEGORY and (protein_of(part) in ("fisk", "skaldyr") or poor_heated(part)))
+        for part in parts
+    )
 
 
 # ------------------------------------------------------------------ how many eat
@@ -1372,5 +1420,7 @@ __all__ = [
     "fit",
     "fits_want",
     "is_food",
+    "named_dish",
     "read_note",
+    "wish_reheats",
 ]

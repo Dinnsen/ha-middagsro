@@ -13,6 +13,7 @@ from custom_components.middagsro.amounts import package_size, parse_amount, to_b
 from custom_components.middagsro.dishes import on_day, same_dish
 from custom_components.middagsro.ingredients import spec_for
 from custom_components.middagsro.mealplan import NO_DISH
+from custom_components.middagsro.taste import starch
 from custom_components.middagsro.week import everyday, in_season, traits
 
 from ..allergen_labels import name_has, product_has
@@ -246,6 +247,28 @@ def _variety(
     out["weeks half on offer"] += hits >= math.ceil(len(cooked) / 2)
 
 
+def _third_starch(plan: dict[str, Any], day: dict[str, Any], dish: Any) -> bool:
+    """Would a dish on a day be the third day in a row of the same starch (leftovers count)?"""
+    if not dish.starch:
+        return False
+    eaten = []
+    for other in plan["days"]:
+        source = next((d for d in plan["days"] if d["date"] == other.get("uses_leftovers_from")), other)
+        if source is day:
+            eaten.append((other["date"], dish.starch))
+        elif other["type"] in ("tom", "egen") or not source.get("ingredients"):
+            eaten.append((other["date"], None))
+        else:
+            names = [str(i["name"]) for i in source["ingredients"]]
+            eaten.append((other["date"], starch(str(source["dish"]), names)))
+    run = 0
+    for (_when, kind), previous in zip(eaten, [(None, None), *eaten], strict=False):
+        run = run + 1 if kind and kind == previous[1] else 1
+        if run >= 3 and kind == dish.starch:
+            return True
+    return False
+
+
 def better_offers(plan: dict[str, Any], dishes: list[Any], family: dict[str, Any]) -> str | None:
     """A dinner whose main item is on offer that could have been on a day instead of one whose
     isn't, with every other rule kept; None when the avis had no more to give."""
@@ -299,8 +322,12 @@ def better_offers(plan: dict[str, Any], dishes: list[Any], family: dict[str, Any
             if when.weekday() < 5 and dish.active > 30:
                 continue
             if day["makes_leftovers"] and (
-                dish.form in ("brød", "salat", "wok") or dish.protein in ("fisk", "skaldyr")
+                dish.form in ("brød", "salat", "wok") or dish.fish or not dish.reheats
             ):
+                continue
+            if now.fish and sum(by_name[d["dish"]].fish for d in cooked if d["dish"] in by_name) == 1:
+                continue  # the week's only fish
+            if _third_starch(plan, day, dish):
                 continue
             if (
                 dish.vegetarian
