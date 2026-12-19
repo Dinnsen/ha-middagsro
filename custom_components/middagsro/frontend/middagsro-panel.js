@@ -10007,7 +10007,8 @@ const SL_METHODS = {
     const seg = `<div class="sl-seg" role="tablist">${[["plan", "Madplan", ""], ["list", "Lister", ""], ["spar", "Spar", save >= 1 ? `<em>${kr0(save)}</em>` : ""], ["off", "Tilbud", ""]]
       .map(([k, n, e]) => `<button role="tab" data-action="sl-tab" data-arg="${k}" aria-selected="${s.tab === k}">${n}${e}</button>`).join("")}</div>`;
     if (s.tab === "plan") return `<div class="sl sl-page">${seg}</div>${this._slBasket()}`;
-    const go = open.some((i) => !i.noTick), can = open.some((i) => this._slCan(i.shop));
+    // "Send varer" when something isn't in the shop's app yet, or could be moved to another place.
+    const go = open.some((i) => !i.noTick), can = open.some((i) => this._slCan(i.shop) && (!i.at || this._slDests(i.shop).length > 1));
     const act = s.tab === "list" && (go || can)
       ? `<div class="sl-act"><div>${go ? `<button class="sl-btn${can ? "" : " p"}" data-action="sl-go">${V3.ic("bag", 20)}Handl nu</button>` : ""}${can ? `<button class="sl-btn p" data-action="sl-send" data-arg="${esc(s.shop)}" ${this._busy ? "disabled" : ""}>${V3.ic("send", 19)}Send varer</button>` : ""}</div></div>` : "";
     return `<div class="sl sl-page">${seg}${s.tab === "off" ? this._slOffers() : s.tab === "spar" ? this._slSave(items, compare) : `${this._slAdd()}${this._slList(items)}`}${act}</div>`;
@@ -10413,7 +10414,7 @@ const SL_METHODS = {
     const ids = rows.filter((i) => i.kind === "line").map((i) => i.line.id);
     const missing = shop === this._storeId() && !day ? (plan?.missing_products || []).filter((m) => ids.includes(m.id)) : [];
     const check = !fold && missing.length ? `<div class="banner warn"><div><b>${slVarer(missing.length)} mangler et match</b> og er ikke sendt: ${esc(slAnd(missing.map((m) => m.name)))}. Tryk på varen for at vælge en, eller <button class="link" data-action="rematch-missing">søg igen</button>.</div></div>` : "";
-    const send = open.length && this._slCan(shop) ? `<button class="sl-btn s t" data-action="sl-send" data-arg="${esc(key)}" ${this._busy ? "disabled" : ""}>${V3.ic("send", 17)}Send varer</button>` : "";
+    const send = open.some((i) => !i.at || this._slDests(shop).length > 1) && this._slCan(shop) ? `<button class="sl-btn s t" data-action="sl-send" data-arg="${esc(key)}" ${this._busy ? "disabled" : ""}>${V3.ic("send", 17)}Send varer</button>` : "";
     return `<section class="sl-card sl-sec"><div class="sl-sh"><button class="sl-tg" data-action="sl-fold" data-arg="${esc(key)}" aria-expanded="${!fold}">${this._slLogo(shop)}<span><h2>${esc(this._slShop(shop))}${day ? ` · fra ${esc(dayShort(day))}` : ""}</h2>
       <span class="sl-sm sl-num">${open.length ? slVarer(open.length) : done.length ? "Alt er købt" : "Ingen varer"}${sum ? ` · ${kr0(sum)}` : ""}${day ? " · tilbud, der først gælder der" : ""}</span></span></button>${send}</div>
       ${open.length ? `<div class="sl-wo sl-sm">${esc(this._slWhere(open))}</div>` : ""}
@@ -12295,6 +12296,9 @@ const V3_STYLE = `
 
   .seg.subnav button.active, .steps .num { background: var(--rema-fill); }
   @media (pointer: coarse) { .seg.subnav button { min-height: 44px; } .step-text { min-height: 44px; } }
+
+  .timer { color: var(--rema-ink); border-color: var(--rema-ink); }
+  @media (pointer: coarse) { .timer { min-height: 44px; } }
 
 `;
 const STYLE = STYLE_BASE + V3_STYLE;
