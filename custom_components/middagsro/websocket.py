@@ -1017,7 +1017,12 @@ async def ws_search(
     products = await entry.runtime_data.client.async_search_products(msg["query"], 10)
     shop = {"store": store_name(store_of(entry.data)), "entry_id": entry.entry_id}
     active = selection(hass).data.get("entry_id")
-    wanted = hass.config_entries.async_get_entry(active) if active else None
+    wanted = (
+        hass.config_entries.async_get_entry(active)
+        if active
+        # nothing chosen: the first shop set up, if that one is not working
+        else next(iter(hass.config_entries.async_entries(DOMAIN)), None)
+    )
     if wanted and not msg.get("entry_id") and wanted.entry_id != entry.entry_id:
         shop["wanted"] = store_name(store_of(wanted.data))
     connection.send_result(msg["id"], [{**p.as_dict(), **shop} for p in products])

@@ -924,3 +924,26 @@ async def test_login_new_answers(caplog: pytest.LogCaptureFixture) -> None:
     session.on("POST", api.LOGIN_API_URL, FakeResponse(data={"mfa_required": True}))
     with pytest.raises(RemaApiError, match="extra login step"):
         await RemaClient(session, "a", "b").async_login()  # type: ignore[arg-type]
+
+
+async def test_login_bot_check(caplog: pytest.LogCaptureFixture) -> None:
+    """A bot check (a page with HTTP 202) is said plainly, and not asked again at once."""
+    session = FakeSession()
+    for site in (SHOP, SITE):
+        login_routes(session, site)
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(202, text="<html>js</html>", headers={"Content-Type": "text/html"}),
+    )
+    with pytest.raises(RemaApiError, match="bot check"):
+        await RemaClient(session, "a", "b").async_login()  # type: ignore[arg-type]
+    assert "bot check" in caplog.text
+    assert sum(1 for call in session.calls if call[1] == f"{SHOP}/konto/auth") == 1
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(200, data={}, headers={"x-amzn-waf-action": "captcha"}),
+    )
+    with pytest.raises(RemaApiError, match="bot check"):
+        await RemaClient(session, "a", "b").async_login()  # type: ignore[arg-type]

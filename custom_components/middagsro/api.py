@@ -1066,6 +1066,16 @@ class RemaClient:
                 if status in (401, 422) or (status == 400 and _is_json(text)):
                     # The login service itself says no: wrong e-mail or password.
                     raise RemaAuthError("E-mail or password was rejected")
+                waf = resp.headers.get("x-amzn-waf-action", "")
+                if waf or (status == 202 and kind == "text/html"):
+                    # A bot check (AWS WAF answers 202 with a page that needs a browser
+                    # to run it). Asking again at once does not help.
+                    _LOGGER.warning(
+                        "REMA 1000's login was stopped by a bot check (HTTP %s%s)",
+                        status,
+                        f", {waf}" if waf else "",
+                    )
+                    raise RemaApiError("REMA 1000's bot check stopped the login (a browser check)")
                 if status in (301, 302, 303, 307, 308) and location:
                     data: Any = {"redirect_uri": str(URL(LOGIN_API_URL).join(URL(location)))}
                 elif status >= 400:
