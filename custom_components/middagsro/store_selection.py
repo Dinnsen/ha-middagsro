@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import AsyncExitStack
 import copy
+import logging
 from typing import Any
 import uuid
 
@@ -18,6 +19,7 @@ from .coordinator import RemaConfigEntry
 from .matching import plan_total
 from .storage import MAX_PLANS
 
+_LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_selected_store_changed"
 _KEY = f"{DOMAIN}_store_selection"
 _FAMILY = (
@@ -76,51 +78,82 @@ def _stores(hass: HomeAssistant, but: str) -> list[tuple[str, Any]]:
     ]
 
 
-async def async_share_family(hass: HomeAssistant, entry_id: str, settings: dict[str, Any]) -> None:
+async def async_share_family(
+    hass: HomeAssistant, entry_id: str, settings: dict[str, Any], at: str = ""
+) -> None:
     """The family is one, whichever shop it plans and sends for: what one shop's settings
     now say about it is every shop's (each through its own settings, so what was chosen
     before a new allergy waits for a yes there too). A shop left behind never plans or
-    sends by old allergies."""
+    sends by old allergies. ``at``: when it was said (RemaPlanStore.family_at). Each shop
+    keeps its own time with its own save, so a power cut or a failed write in between
+    can't bring an older family back: at a start the newest wins (async_join_family)."""
     family = family_of(settings)
-    await _async_remember(hass, family)
+    await _async_remember(hass, family, at)
     for _other, store in _stores(hass, entry_id):
         if {key: store.settings.get(key) for key in family} != family:
-            await store.async_set_settings({**store.settings, **family}, share=False)
+            try:
+                await store.async_set_settings(
+                    {**store.settings, **family}, share=False, family_at=at
+                )
+            except Exception:
+                _LOGGER.exception("The family could not be saved for another shop")
 
 
-async def _async_remember(hass: HomeAssistant, family: dict[str, Any]) -> None:
-    """The family as last saved, beside the shops: a shop that loads late (its server was
-    down at a start) takes it, and never gives an older family away."""
+def newer_than(hass: HomeAssistant, own: str) -> str:
+    """The time a family is said now: later than any time said before, also when two saves
+    come within the clock's resolution (or the clock went back)."""
+    now = dt_util.utcnow().isoformat()
+    last = max(own or "", str(selection(hass).data.get("family_at") or ""))
+    return now if now > last else last + "+"
+
+
+async def _async_remember(hass: HomeAssistant, family: dict[str, Any], at: str) -> None:
+    """The family as last saved, beside the shops, with its time: a shop that loads while
+    the others are down (or before them) still gets the newest family."""
     chosen = selection(hass)
-    if chosen.data.get("family") != family:
-        chosen.data = {**chosen.data, "family": copy.deepcopy(family)}
+    if (chosen.data.get("family"), chosen.data.get("family_at")) == (family, at):
+        return
+    chosen.data = {**chosen.data, "family": copy.deepcopy(family), "family_at": at}
+    try:
         await chosen.store.async_save(chosen.data)
+    except Exception:
+        _LOGGER.exception("The family could not be saved beside the shops")
 
 
 async def async_join_family(hass: HomeAssistant, entry_id: str, store: Any) -> None:
-    """A shop set up (at a start): the family's settings are the chosen shop's, the one
-    the panel shows (with none chosen: the first installed). Set up later than it, this
-    one takes them; set up as it, it gives them to those set up before. The family as last
-    saved counts first (_async_remember): whichever shop loads first or late, the newest
-    allergies are kept."""
-    saved = selection(hass).data.get("family")
-    if isinstance(saved, dict) and saved:
-        if {key: store.settings.get(key) for key in saved} != saved:
-            await store.async_set_settings({**store.settings, **copy.deepcopy(saved)}, share=False)
-        return
+    """A shop set up (at a start, and once more when it is ready): every shop gets the
+    newest family any of them, or the copy beside them, was saved with. With no time
+    anywhere (stores from before 3.2): the chosen shop's family, the one the panel shows
+    (with none chosen: the first installed)."""
     others = dict(_stores(hass, entry_id))
-    if not others:
-        return
-    entries = [entry.entry_id for entry in hass.config_entries.async_entries(DOMAIN)]
-    chosen = selection(hass).data.get("entry_id")
-    chosen = chosen if chosen in entries else next(iter(entries), None)
-    if chosen == entry_id:
-        await async_share_family(hass, entry_id, store.settings)
-    elif chosen in others:
-        family = family_of(others[chosen].settings)
-        if {key: store.settings.get(key) for key in family} != family:
-            await store.async_set_settings({**store.settings, **family}, share=False)
-        await _async_remember(hass, family)
+    saved = selection(hass).data
+    found: list[tuple[str, dict[str, Any]]] = [
+        (str(getattr(store, "family_at", "") or ""), family_of(store.settings)),
+        *(
+            (str(getattr(other, "family_at", "") or ""), family_of(other.settings))
+            for other in others.values()
+        ),
+    ]
+    if isinstance(saved.get("family"), dict) and saved.get("family_at"):
+        found.append((str(saved["family_at"]), copy.deepcopy(saved["family"])))
+    at, family = max(found, key=lambda pair: pair[0])
+    if not at:
+        if not others:
+            return
+        entries = [entry.entry_id for entry in hass.config_entries.async_entries(DOMAIN)]
+        chosen = saved.get("entry_id")
+        chosen = chosen if chosen in entries else next(iter(entries), None)
+        if chosen == entry_id:
+            family = family_of(store.settings)
+        elif chosen in others:
+            family = family_of(others[chosen].settings)
+        else:
+            return
+    for each in [store, *others.values()]:
+        if {key: each.settings.get(key) for key in family} != family:
+            await each.async_set_settings({**each.settings, **family}, share=False, family_at=at)
+    if at:
+        await _async_remember(hass, family, at)
 
 
 def selected_entry(hass: HomeAssistant, entries: list[RemaConfigEntry]) -> RemaConfigEntry:

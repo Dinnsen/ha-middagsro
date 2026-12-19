@@ -607,6 +607,9 @@ class RemaPlanStore:
         self.freezer_note = ""  # the family's wishes for freezer plans (their own)
         # When a setting a plan is made from last changed (ISO time), or "".
         self.settings_changed = ""
+        # When what the settings say about the family was last changed (store_selection):
+        # the newest family wins between shops, whichever loads first.
+        self.family_at = ""
         # The family's own product choices: "<shop>|<ingredient key>" -> the product they
         # chose (used before searching) and the products they said no to.
         self.choices: dict[str, dict[str, Any]] = {}
@@ -698,6 +701,7 @@ class RemaPlanStore:
         self.note = str(data.get("note") or "")
         self.freezer_note = str(data.get("freezer_note") or "")[:2000]
         self.settings_changed = str(data.get("settings_changed") or "")
+        self.family_at = str(data.get("family_at") or "")
         self.choices = {
             str(key): value
             for key, value in (data.get("choices") or {}).items()
@@ -891,6 +895,7 @@ class RemaPlanStore:
                 "note": self.note,
                 "freezer_note": self.freezer_note,
                 "settings_changed": self.settings_changed,
+                "family_at": self.family_at,
                 "choices": self.choices,
                 "recipes": self.recipes,
                 "watch": self.watch,
@@ -993,7 +998,7 @@ class RemaPlanStore:
     # ------------------------------------------------------------- settings
 
     async def async_set_settings(
-        self, raw: dict[str, Any], *, share: bool = True
+        self, raw: dict[str, Any], *, share: bool = True, family_at: str | None = None
     ) -> dict[str, Any]:
         """Replace the settings.
 
@@ -1005,6 +1010,9 @@ class RemaPlanStore:
         since = self.settings.get("budget_since")
         book_since = self.settings.get("book_receipts_since")
         old = {key: self.settings.get(key) for key in PLAN_SETTINGS}
+        from .store_selection import family_of  # noqa: PLC0415
+
+        family_before = family_of(self.settings)
         # The setter keeps holds (note_new_rules) and marks the plans that follow.
         self.settings = clean_settings(raw)
         if not self.set_up:  # a new family has nothing to read about what was before
@@ -1021,11 +1029,17 @@ class RemaPlanStore:
         self.settings["book_receipts_since"] = (
             book_since if self.settings["book_receipts"] else None
         )
+        if family_at is not None:  # given by another shop: its family, its time
+            self.family_at = family_at
+        elif family_of(self.settings) != family_before:
+            from .store_selection import newer_than  # noqa: PLC0415
+
+            self.family_at = newer_than(self._store.hass, self.family_at)
         await self.async_save()
         if share:
             from .store_selection import async_share_family  # noqa: PLC0415
 
-            await async_share_family(self._store.hass, self.entry_id, self.settings)
+            await async_share_family(self._store.hass, self.entry_id, self.settings, self.family_at)
         return self.settings
 
     async def async_seen(self, notice: str) -> None:

@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 import logging
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import (
@@ -297,6 +298,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
     await async_register_panel(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _offers_updated()
+    # Saved in another shop while this one was starting (its first refresh waits for the
+    # network): once it is ready, it takes the newest family (store_selection).
+    from .store_selection import async_join_family  # noqa: PLC0415
+
+    async def _join_again(_now: Any = None) -> None:
+        if entry.state is ConfigEntryState.LOADED:
+            await async_join_family(hass, entry.entry_id, store)
+
+    await async_join_family(hass, entry.entry_id, store)
+    entry.async_on_unload(async_call_later(hass, 1, _join_again))  # a save in between
     return True
 
 
