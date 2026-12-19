@@ -33,7 +33,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .dish_words import is_dinner_address, search_words, spare_words
+from .dish_words import is_dinner_address, search_words, spare_words, week_turn
 from .dishes import food_conflicts, matches_any
 from .kept_links import async_check, async_link, open_items, price, put
 from .matching import choice_key
@@ -731,7 +731,7 @@ async def _async_candidates(
                 words,
                 most=most * 2,
                 skip=skip,
-                turn=start.isocalendar().week,
+                turn=week_turn(start),
                 spare=spare_words(headings, settings),
                 new_pages=(NEW_ALONE if alone else NEW_PAGES) if new_pages else 0,
             )
