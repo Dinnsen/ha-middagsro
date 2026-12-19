@@ -8,8 +8,10 @@ import aiohttp
 import pytest
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.middagsro.login_helper import browser_login, helper_url
+from custom_components.middagsro.const import DOMAIN
+from custom_components.middagsro.login_helper import ISSUE, browser_login, helper_url
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 
 ADDONS = "custom_components.middagsro.login_helper._apps"
 HASSIO = "custom_components.middagsro.login_helper._on_supervisor"
@@ -38,6 +40,7 @@ async def test_browser_login(
     with patch(HASSIO, return_value=False):
         assert await login("a", "b", "https://shop.rema1000.dk") is None
     assert "Middagsro login" in caplog.text
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)  # told in Repairs
     with (
         patch(HASSIO, return_value=True),
         patch(ADDONS, return_value={"abc12345_middagsro_login": {}}),
@@ -47,6 +50,7 @@ async def test_browser_login(
             "access_token": "t",
             "refresh_token": "5",
         }
+        assert not ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)  # gone with the app there
         assert aioclient_mock.mock_calls[-1][2] == {
             "email": "a",
             "password": "b",
