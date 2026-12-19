@@ -2,6 +2,12 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.6] - 2026-12-19
+
+### Fixed
+- **REMA 1000 stopper loginet med et robottjek.** Siden natten til den 19. december svarer REMAs login med en side, der kun kan køres i en browser. Middagsro siger det nu klart i stedet for at give en uforståelig fejl, og spørger ikke igen med det samme. Middagsro prøver selv igen senere.
+- Søgningen siger også, hvilken butik I bruger, når I ikke har valgt en, og den første butik ikke virker.
+
 ## [3.1.5] - 2026-12-19
 
 ### Fixed
