@@ -445,3 +445,25 @@ def main(paths: list[str]) -> None:
 
 if __name__ == "__main__":
     main(sys.argv[1:])
+
+
+def show(row: dict[str, Any]) -> str:
+    """A plan as the family sees it: days, what it says, and the list in short."""
+    plan = row["plan"]
+    out = [f"{row['house']}, {row['shop']}, {'AI' if row['mode'] == 'sane' else 'uden AI'}, uge {row['week'] + 1}"
+           + (f', note "{row["note"]}"' if row.get("note") else "")]  # fmt: skip
+    for day in plan["days"]:
+        minutes = (
+            f" ({day['total_minutes']} min.)"
+            if day.get("total_minutes") and day["type"] != "rester"
+            else ""
+        )
+        people = f" [{day['people']} pers.]" if day.get("people") else ""
+        out.append(f"  {day['weekday'][:3]} {day['dish']}{minutes}{people}")
+    out.append(f"  {plan.get('summary')} I alt {plan.get('total')} kr.")
+    out += [f"  {'✓' if c['ok'] else '✗'} {c['requirement']}" for c in plan.get("checklist") or []]
+    asked = [x["name"] for x in plan["shopping"] if x.get("confidence") in ("medium", "low") and not x.get("not_sold") and not x.get("skipped") and not x.get("must_have")]  # fmt: skip
+    out.append(
+        f"  Listen: {len(plan['shopping'])} linjer, spørgsmål: {', '.join(asked) or 'ingen'}"
+    )
+    return "\n".join(out)

@@ -89,7 +89,7 @@ _SIDE = re.compile(
 )
 
 MONTHS: tuple[tuple[re.Pattern[str], frozenset[int]], ...] = (
-    (re.compile(r"\bjule|jul\b|risalamande|brunede kartofler"), frozenset({11, 12})),
+    (re.compile(r"\bjule|jul\b|risalamande|brunede kartofler|brune kartofler"), frozenset({11, 12})),
     (re.compile(r"\bande(?:steg|bryststeg)|hel and\b|\bgås|mortens"), frozenset({11, 12, 1})),
     (re.compile(r"grønlangkål|grønkål|hvidkålsgryde|gule ærter|jordskok|rodfrugt"), frozenset({9, 10, 11, 12, 1, 2, 3, 4})),
     (re.compile(r"koldskål|grill|jordbær|sommer|kold suppe|gazpacho|nye kartofler"), frozenset({5, 6, 7, 8, 9})),
@@ -780,6 +780,11 @@ _ALWAYS = re.compile(
     r"^\W*(?:vi (?:vil|skal) )?(?:altid|husk altid|der skal altid være)\s+(?P<add>.+?)\s+(?:til|sammen med|når vi får)\s+(?P<to>[\wæøå -]+?)\W*$",
     re.IGNORECASE,
 )
+
+
+def is_always(rule: str) -> bool:
+    """Is a standing rule one of "altid broccoli til laks", kept by putting it on the dish?"""
+    return bool(_ALWAYS.match(" ".join(str(rule).split())))
 
 
 def is_read(rule: str, days: list[date]) -> bool:

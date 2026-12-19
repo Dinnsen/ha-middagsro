@@ -77,7 +77,18 @@ from .messages import async_danish
 from .recipes import disliked_names, favorite_recipe, mark_planned, recipe_to_day
 from .storage import ensure_line_ids
 from .taste import cold, starch
-from .week import Answer, Dish, Slot, Solver, Week, is_read, packages_cost, rest_days, rule_extras
+from .week import (
+    Answer,
+    Dish,
+    Slot,
+    Solver,
+    Week,
+    is_always,
+    is_read,
+    packages_cost,
+    rest_days,
+    rule_extras,
+)
 from .wishes import (
     QUICK,
     Want,
@@ -123,6 +134,7 @@ class Frame:
     surprise: bool
     base: dict[str, Any] | None
     wants: list[Want] = field(default_factory=list)
+    asked: list[Want] = field(default_factory=list)  # the note's own: each is told
     extra: dict[date, float] = field(default_factory=dict)  # guests' portions
     people: dict[date, int] = field(default_factory=dict)  # at the table, when not all
     away: list[date] = field(default_factory=list)  # no dinner: the family wrote so
@@ -192,6 +204,7 @@ async def _async_frame(
     # An update keeps the wishes the plan was made with.
     note = str(base.get("note") or "").strip() if base else store.note.strip()
     wants = read_note(note, window, [str(r.get("name") or "") for r in store.recipes])
+    noted = len(wants)  # the note's, each told on the plan; the standing rules have their rows
     for rule in settings.get("rules") or []:
         wants += [
             w for w in read_note(rule, window) if w.day is not None or w.kind in ("not", "norest")
@@ -242,6 +255,7 @@ async def _async_frame(
         replace(w, kind="off") if w.day is not None and w.day not in dates and w.kind not in ("away", "off") else w
         for w in wants
     ]  # fmt: skip
+    asked = wants[:noted]
     # With a monthly food budget, the plan may cost what is left of its week.
     if (left := plan_budget(store, dates[0])) is not None:
         settings["budget"] = left
@@ -271,6 +285,7 @@ async def _async_frame(
         surprise=surprise,
         base=base,
         wants=wants,
+        asked=asked,
         extra=extra_portions(people, household, household_portions(settings)),
         people=people,
         away=away,
@@ -970,7 +985,7 @@ class _Maker:
             disliked=disliked_names(self.store),
         )
         problems += list_problems(plan, s, frame.offers)
-        wishes = told(frame.wants, chosen, plan, by_ai=made.by == "ai")
+        wishes = told(frame.asked, chosen, plan, by_ai=made.by == "ai")
         if empty := [day["weekday"] for day in plan["days"] if day["type"] == "tom"]:
             problems.append(
                 f"{', '.join(empty)}: ingen af opskrifterne passer til "
@@ -992,7 +1007,7 @@ class _Maker:
         problems += self.notes
         plan["checklist"] = [
             *wishes,
-            *self._rules(plan, made.by == "rules"),
+            *self._rules(plan, made.by == "rules", chosen),
             *({"requirement": p, "ok": False} for p in dict.fromkeys(problems)),
         ]
         plan["made"] = {
@@ -1021,11 +1036,25 @@ class _Maker:
         if problems:
             _LOGGER.info("The plan breaks %d rule(s): %s", len(problems), "; ".join(problems))
 
-    def _rules(self, plan: dict[str, Any], alone: bool) -> list[dict[str, Any]]:
-        """The family's standing rules, and whether the plan keeps them."""
+    def _rules(
+        self, plan: dict[str, Any], alone: bool, chosen: dict[date, Dish | None]
+    ) -> list[dict[str, Any]]:
+        """The family's standing rules, and whether the plan keeps them: checked where the
+        rules can read them, the AI's word for the rest."""
         rows = []
         for number, rule in enumerate(self.settings.get("rules") or [], 1):
-            if alone and not is_read(rule, self.frame.dates):
+            if is_always(rule):
+                rows.append({"requirement": str(rule), "ok": True})  # on the dish (rule_extras)
+            elif is_read(rule, self.frame.dates):
+                wants = [
+                    w
+                    for w in read_note(rule, self.frame.dates)
+                    if w.kind in ("dish", "not", "use", "quick")
+                ]
+                checked = told(wants, chosen, plan, by_ai=not alone)
+                ok = all(c["ok"] for c in checked) if checked else number not in self.answer.broken
+                rows.append({"requirement": str(rule), "ok": ok})
+            elif alone:
                 rows.append(
                     {"requirement": f"{rule} (tjek selv: planen er lavet uden AI)", "ok": False}
                 )
