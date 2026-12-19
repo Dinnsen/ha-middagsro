@@ -929,7 +929,12 @@ def stamp_old(settings: dict[str, Any], plans: Iterable[dict[str, Any]]) -> None
         if isinstance(item, dict):
             said = [*(item.get("new_rules") or []), *now]
             _put(item, "new_rules", list(dict.fromkeys(said)))
+    plans = list(plans)
     stamp_lines(plans, now, now)
+    for plan in plans:  # sent ones too: taken off and brought back, they wait as well
+        for line in plan.get("shopping") or []:
+            if isinstance(line, dict) and line.get("added") and "knew" not in line:
+                line["knew"] = []  # 3.1 never kept what the family knew when they chose it
 
 
 def _know(line: dict[str, Any], settings: Mapping[str, Any]) -> None:
