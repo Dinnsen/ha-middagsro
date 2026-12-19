@@ -392,6 +392,9 @@ const clone = (obj) => JSON.parse(JSON.stringify(obj));
 /* pure: start. Functions of their arguments only, tested without a browser (tests/test_panel_words.py). */
 
 // One translator for every error: Home Assistant's own are English or just a number.
+// The answers for a day, a plan or an item that is no longer there (changed on another screen).
+const GONE_ELSEWHERE = /^(Dagen findes ikke i madplanen|Madplanen findes ikke|Varen findes ikke på madplanens indkøbsliste)\.?$/;
+
 const dansk = (err) => {
   const code = String(err?.code ?? "");
   const text = String((typeof err === "object" && err ? err.message || err.error : err) ?? "").trim();
@@ -753,6 +756,39 @@ class Rema1000Panel extends HTMLElement {
     this._tick = setInterval(() => this._tickTimers(), 1000);
     if (this._hass && !this._state) this._load();
     else if (this._hass && this._state?.status?.state === "generating") this._load(true);
+    if (this._hass && this._state) this._follow();
+  }
+
+  /* Every change, from any phone or automation, reaches every open panel: Middagsro pushes a
+     note (middagsro/subscribe, as the cards follow it) and the panel reads its state again.
+     Its own commands read it anyway; a burst is read once. */
+  _follow() {
+    if (this._unfollow || this._following || !this._hass?.connection || !this.isConnected) return;
+    this._following = true;
+    let first = true;
+    this._hass.connection.subscribeMessage((message) => {
+      if (message?.reload) { // Middagsro was reloaded: follow the new one
+        this._stopFollowing();
+        setTimeout(() => this._follow(), 1500);
+        return;
+      }
+      if (first) { first = false; return; } // the state as it is now: just read
+      clearTimeout(this._pushed);
+      this._pushed = setTimeout(() => { if (!this._busy && this._state) this._load(true); }, 250);
+    }, { type: "middagsro/subscribe", changed_only: true, ...(this._state?.entry_id ? { entry_id: this._state.entry_id } : {}) })
+      .then((unsub) => {
+        this._following = false;
+        this._unfollow = unsub;
+        if (!this.isConnected) this._stopFollowing();
+      })
+      .catch(() => { this._following = false; });
+  }
+
+  _stopFollowing() {
+    const unsub = this._unfollow;
+    this._unfollow = null;
+    clearTimeout(this._pushed);
+    if (unsub) Promise.resolve(unsub()).catch(() => {});
   }
 
   disconnectedCallback() {
@@ -766,6 +802,7 @@ class Rema1000Panel extends HTMLElement {
     this._stopDictation?.();
     clearInterval(this._tick);
     clearTimeout(this._poll);
+    this._stopFollowing();
     this._releaseWake();
   }
 
@@ -815,6 +852,7 @@ class Rema1000Panel extends HTMLElement {
     if (this._state?.status?.state === "generating") {
       this._poll = setTimeout(() => this._load(true), 3000);
     }
+    if (this._state) this._follow();
     // Polling: don't redraw the page under the user's fingers unless something changed
     // (the settings form never, while polling).
     if (silent && (this._tab === "settings" || before === this._signature())) {
@@ -1021,7 +1059,8 @@ class Rema1000Panel extends HTMLElement {
       ok = true;
       if (okMessage && typeof okMessage !== "function") this._toast = okMessage;
     } catch (err) {
-      this._toast = dansk(err);
+      // What they tapped is gone: the other phone changed the plan meanwhile.
+      this._toast = GONE_ELSEWHERE.test(dansk(err)) ? "Madplanen er ændret på en anden skærm. Se den igen" : dansk(err);
     } finally {
       this._busy = false;
       await this._load();

@@ -470,7 +470,14 @@ async def ws_plan_report(
     connection.send_result(msg["id"], {**report(store.plans), "answers": store.answers})
 
 
-@websocket_api.websocket_command({vol.Required("type"): "middagsro/subscribe", ENTRY: str})
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/subscribe",
+        ENTRY: str,
+        # Only that something changed (the panel reads its own, fuller state then).
+        vol.Optional("changed_only", default=False): bool,
+    }
+)
 @websocket_api.async_response
 @_wrap
 async def ws_subscribe(
@@ -496,7 +503,10 @@ async def ws_subscribe(
             connection.send_message(websocket_api.event_message(msg_id, {"reload": True}))
             return
         connection.send_message(
-            websocket_api.event_message(msg_id, _state(hass, entry, receipts=False))
+            websocket_api.event_message(
+                msg_id,
+                {"changed": True} if msg["changed_only"] else _state(hass, entry, receipts=False),
+            )
         )
 
     @callback
