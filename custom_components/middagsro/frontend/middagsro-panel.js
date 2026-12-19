@@ -1028,6 +1028,8 @@ class Rema1000Panel extends HTMLElement {
       if (!ok) this._toastAction = null;
       else this._offerUndo(before);
       this._renderToast();
+      // A sheet that shows the plan follows it (an answer given in it, a send).
+      if (["sl-ship", "sl-send", "day"].includes(this._modal?.kind) && !this._modal.busy) this._renderModal();
       clearTimeout(this._toastTimer);
       this._toastTimer = setTimeout(() => {
         this._toast = null;
@@ -5740,45 +5742,42 @@ class Rema1000Panel extends HTMLElement {
 
   // The lines Middagsro is not sure about: what was chosen, what else it could be, and
   // the family's answer (keep, choose another, leave it out).
-  _reviewHtml(plan, lines) {
+  // The items Middagsro is not sure of: what it chose, a few others, and the answer in one tap.
+  // "Forkert vare" opens the item, with its choices and search.
+  _reviewHtml(plan, lines, bare = false) {
     const unsure = lines.filter((line) => this._needsReview(line));
     if (!unsure.length) return "";
     const mode = this._state?.settings?.uncertain_items || "review";
     const stopped = unsure.filter((line) => this._unsafe(line).length).length;
     const busy = this._busy ? "disabled" : "";
-    const items = unsure
-      .map((line) => {
-        const p = line.product;
-        const need = line.amount && line.unit && line.unit !== "pk" ? ` (${esc(`${line.amount} ${line.unit}`)})` : "";
-        const alternatives = (line.alternatives || [])
-          .filter((a) => !p || a.id !== p.id)
-          .slice(0, 4)
-          .map(
-            (a) => `<button class="alt" data-action="review-choose" data-arg="${esc(line.id)}|${a.id}" ${busy} title="${esc(a.underline || "")}">
-              ${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : ""}<span><b>${esc(a.name)}</b><span class="muted">${esc((a.underline || "").split("/")[0].trim())}${a.price != null ? ` · ${kr(a.price)}` : ""}</span></span></button>`
-          )
-          .join("");
-        return `<li class="review-line">
-          <div class="review-what"><b>${esc(line.name)}</b>${need}
-            <span class="muted">→ ${p ? `${esc(p.name)}${p.underline ? ` (${esc(p.underline.split("/")[0].trim())})` : ""}${line.packages > 1 ? ` × ${line.packages}` : ""}` : "ingen sikker vare fundet"}</span>
-            ${this._unsafe(line).length ? `<div><span class="badge doubt">${esc(this._unsafe(line).join(", "))}</span></div>` : ""}</div>
-          ${alternatives ? `<div class="alts">${alternatives}</div>` : ""}
-          <div class="row wrap review-actions">
-            ${p || this._unsafe(line).length ? `<button class="btn small primary" data-action="${this._unsafe(line).length ? "line-menu" : "review-keep"}" data-arg="${esc(line.id)}" ${busy}>${this._unsafe(line).length ? "Skift varen" : "✓ Behold"}</button>` : ""}
-            <button class="btn small" data-action="${this._unsafe(line).length ? "review-keep" : "line-menu"}" data-arg="${esc(line.id)}" ${busy}>${this._unsafe(line).length ? "Køb den alligevel" : "Søg anden vare"}</button>
-            <button class="btn small" data-action="review-have" data-arg="${esc(line.id)}" ${busy} title="Tag varen af listen denne gang – I har den">Har det</button>
-            <button class="btn small" data-action="review-skip" data-arg="${esc(line.id)}" ${busy} title="Udelad varen og vælg den ikke til ingrediensen igen">Forkert vare</button>
+    const items = unsure.map((line) => {
+      const p = line.product, bad = this._unsafe(line).length;
+      const need = line.amount && line.unit && line.unit !== "pk" ? `${kitchen(`${line.amount} ${line.unit}`)}` : "";
+      const size = (u) => String(u || "").split("/")[0].trim();
+      const alternatives = (line.alternatives || []).filter((a) => !p || a.id !== p.id).slice(0, 3)
+        .map((a) => `<button class="alt" data-action="review-choose" data-arg="${esc(line.id)}|${a.id}" ${busy} aria-label="Vælg ${esc(a.name)}">
+            ${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : ""}<span><b>${esc(a.name)}</b><span class="muted">${esc(size(a.underline))}${a.price != null ? ` · ${kr(a.price)}` : ""}</span></span></button>`).join("");
+      return `<li class="review-line">
+          <div class="review-what">${p?.image ? `<img class="rv-img" src="${esc(p.image)}" alt="" loading="lazy">` : ""}<span><b>${esc(line.name)}</b>${need ? ` <span class="muted">${esc(need)}</span>` : ""}
+            <span class="rv-pick">${p ? `${esc(p.name)}${p.underline ? `, ${esc(size(p.underline))}` : ""}${line.packages > 1 ? ` × ${line.packages}` : ""}` : "Ingen sikker vare fundet"}</span>
+            ${bad ? `<span class="badge doubt">${esc(this._unsafe(line).join(", "))}</span>` : ""}</span></div>
+          <div class="review-actions">
+            ${bad ? `<button class="btn small primary" data-action="line-menu" data-arg="${esc(line.id)}" ${busy}>Skift varen</button>
+              <button class="btn small" data-action="review-keep" data-arg="${esc(line.id)}" ${busy}>Køb den alligevel</button>`
+              : `${p ? `<button class="btn small primary" data-action="review-keep" data-arg="${esc(line.id)}" ${busy}>✓ Rigtig</button>` : ""}
+              <button class="btn small" data-action="line-menu" data-arg="${esc(line.id)}" ${busy}>${p ? "Forkert vare" : "Find en vare"}</button>`}
+            <button class="btn small" data-action="review-have" data-arg="${esc(line.id)}" ${busy}>Har det</button>
           </div>
+          ${alternatives && !bad ? `<div class="alts" aria-label="Eller en af disse">${alternatives}</div>` : ""}
         </li>`;
-      })
-      .join("");
-    return `<div class="banner warn review-banner"><div>
-      <b>${unsure.length} ${unsure.length === 1 ? "vare bør tjekkes" : "varer bør tjekkes"}</b> ${stopped ? "" : "– "}${stopped ? `${stopped === unsure.length ? "De " : `– ${stopped} af dem `}passer ikke til jeres allergier, fravalg eller opskrift og sendes ikke, før I siger ja. ${foodReads(this._state?.safety)}` : "Middagsro er ikke sikker på, at det er den rigtige vare til ingrediensen."}
-      ${stopped === unsure.length ? "" : mode === "review" ? "Listen sendes, når de er tjekket." : mode === "skip" ? "De sendes ikke med, medmindre I beholder eller vælger en vare." : "De sendes som valgt, hvis I ikke retter dem."}
-      ${stopped === unsure.length ? "" : "Jeres valg huskes til næste madplan."}
+    }).join("");
+    const head = stopped
+      ? `${stopped === unsure.length ? "" : `${unsure.length - stopped} ${unsure.length - stopped === 1 ? "vare" : "varer"} bør tjekkes. `}${stopped === 1 ? "1 vare passer" : `${stopped} varer passer`} ikke til jer og sendes ikke, før I siger ja.`
+      : `Er det den rigtige vare? ${mode === "review" ? "Listen sendes, når I har svaret." : mode === "skip" ? "Ellers sendes den ikke med." : "Ellers sendes den som valgt."}`;
+    const body = `<p class="rv-head">${bare ? "" : `<b>${unsure.length === 1 ? "1 vare bør tjekkes" : `${unsure.length} varer bør tjekkes`}.</b> `}${esc(head)}</p>
       <ul class="review">${items}</ul>
-      ${unsure.length > 1 && unsure.some((l) => l.product && !this._unsafe(l).length) ? `<button class="btn small" data-action="review-keep-all" ${busy}>Behold alle som valgt</button>` : ""}
-    </div></div>`;
+      ${unsure.length > 1 && unsure.some((l) => l.product && !this._unsafe(l).length) ? `<button class="btn small" data-action="review-keep-all" ${busy}>Alle er rigtige</button>` : ""}`;
+    return bare ? `<div class="review-banner bare">${body}</div>` : `<div class="banner warn review-banner"><div>${body}</div></div>`;
   }
 
   async _reviewAction(lineId, action, productId, okMessage) {
@@ -8363,7 +8362,7 @@ const V3_METHODS = {
     const dinners = (w?.entries || []).filter((e) => e.day && e.day.dish && !["rester", "egen", "tom"].includes(e.day.type)).length;
     const rest = (w?.entries || []).filter((e) => e.day && (e.day.type === "rester" || e.day.uses_leftovers_from)).length;
     const owner = (shown[0] || w?.entries?.[0] || { plan }).plan;
-    const left = owner.shopping.filter((l) => !l.buy_from && !l.buy_at && !l.sent && !l.bought && !l.cleared && !l.listed && !l.skipped).length;
+    const sent = this._sentState(owner);
     return `<div class="card plan-home">
       <div class="row between wrap"><div><div class="kicker">${esc(w ? `Madplan uge ${w.week}` : plan.title || "Madplan")}</div><h2>${idx === 0 ? "Denne uges aftensmad" : "Næste uges aftensmad"}</h2>
         <p class="sub">${owner.summary ? `${esc(owner.summary)} ` : ""}Tryk på en dag for at se opskriften eller skifte retten.</p></div>
@@ -8375,7 +8374,9 @@ const V3_METHODS = {
         <span class="pf-stat"><b class="num">${rest}</b><span>restedage</span></span>
         <span class="spacer"></span>
         <button class="btn" data-action="tab" data-arg="plan">Åbn madplanen</button>
-        ${left ? `<button class="btn primary" data-action="tab" data-arg="shopping">${V3.ic("bag", 16)} Indkøbslisten</button>` : `<span class="pill good">${V3.ic("check", 14)} Sendt til listen</span>`}
+        ${sent.basket ? `<button class="btn primary" data-action="tab" data-arg="shopping">${V3.ic("bag", 16)} Indkøbslisten</button>`
+          : sent.waiting ? `<button class="btn primary" data-action="sl-send" data-arg="all" ${this._busy ? "disabled" : ""}>${V3.ic("send", 16)} ${slVarer(sent.waiting)} mangler i ${esc(sent.places[0] || "butikken")}</button>`
+            : `<span class="pill good">${V3.ic("check", 14)} Sendt</span>`}
       </div></div>`;
   },
 
@@ -10384,15 +10385,16 @@ const SL_METHODS = {
         <div class="row between wrap"><div><h1>Indkøb ${esc(dayShort(lateDay))}</h1><p class="muted">Tilbud, der først gælder fra ${esc(dayShort(lateDay))}.</p></div><div class="price"><span class="big">${kr(sum(lateLines))}</span></div></div>
         <ul class="lines">${lateLines.map(row).join("")}</ul>${this._shopSearchHtml("late")}
         <div class="row wrap actions"><button class="btn primary" data-action="sl-ship" data-arg="late" ${busy || (lateReady.length ? "" : "disabled")}>Send ${slVarer(lateReady.length)} til butik</button></div></div>` : "";
-    const last = plan.last_listed;
+    const last = plan.last_listed, st = this._sentState(plan), onward = st.places[0] || "butikken";
     return `${pick}<div class="shopv">${older}${this._inventoryUsage(plan, null, true)}<div class="card shop-card">
       <div class="row between wrap">
-        <div><div class="kicker">Indkøbsliste · ${esc(plan.title || "Madplan")}</div><h1>${ready.length ? slVarer(ready.length) : gone ? "Alt er sendt" : "Ingen varer"}</h1>${lateLines.length ? `<p class="muted">plus ${slVarer(lateLines.length)} ${esc(dayShort(lateDay))}</p>` : ""}</div>
+        <div><div class="kicker">Indkøbsliste · ${esc(plan.title || "Madplan")}</div><h1>${ready.length ? slVarer(ready.length) : gone ? (st.waiting ? "På listen" : "Alt er sendt") : "Ingen varer"}</h1>${lateLines.length ? `<p class="muted">plus ${slVarer(lateLines.length)} ${esc(dayShort(lateDay))}</p>` : ""}</div>
         <div class="row shop-head"><div class="price ${plan.budget && plan.total > plan.budget ? "over" : ""}"><span class="big">${kr(gone ? sum(mainLines) : plan.total)}</span>
           <span class="muted">${!this._hasPrices() ? "tilbudsvarerne" : gone ? `hele planen ${kr(plan.total)}` : plan.budget ? `budget ${kr(plan.budget)}` : ""}</span></div>
           <span class="store-badge" title="Butik: ${esc(this._slShop(main))}">${this._chainLogo(main, "big")}</span></div>
       </div>
-      ${gone ? `<div class="banner info sent-banner"><span>✓ ${gone === 1 ? "1 vare er" : `${gone} varer er`} sendt til Lister${last?.at ? ` ${esc(sentWhen(last.at))}` : ""}. Kurven her har kun det, der ikke er sendt endnu.</span>${last ? `<button class="btn small" data-action="sl-takeback" ${busy}>Genskab seneste kurv</button>` : ""}</div>` : ""}
+      ${st.waiting ? `<div class="banner warn sent-banner"><span><b>${slVarer(st.waiting)} mangler i ${esc(onward)}.</b> De ligger på Lister her.</span><button class="btn small primary" data-action="sl-send" data-arg="all" ${busy}>Send dem nu</button></div>` : ""}
+      ${gone ? `<div class="banner info sent-banner"><span>${gone === 1 ? "1 vare" : `${gone} varer`} fra planen er på Lister${last?.at ? ` (${esc(sentWhen(last.at))})` : ""}. Her er kun det, der ikke er sendt.</span>${last ? `<button class="btn small" data-action="sl-takeback" ${busy}>Tag dem tilbage hertil</button>` : ""}</div>` : ""}
       ${cleared ? `<div class="banner info"><span>${cleared === 1 ? "1 vare blev fjernet" : `${cleared} varer blev fjernet`}, da I ryddede listen.</span><button class="btn small" data-action="sl-refill" ${busy}>Læg tilbage her</button></div>` : ""}
       ${this._reviewHtml(plan, mainLines)}
       ${mainLines.length ? '<p class="muted small">Tryk på en vare for at rette antal, skifte den ud eller slette den.</p>' : '<p class="muted">Kurven er tom. Søg en vare frem nedenfor for at tilføje den.</p>'}
@@ -10402,7 +10404,8 @@ const SL_METHODS = {
       ${compare?.loading ? '<p class="muted small"><span class="spinner small"></span> Sammenligner med de andre butikkers tilbud …</p>' : ""}
       ${sections}
       ${this._shopSearchHtml("main")}
-      <div class="row wrap actions"><button class="btn primary sl-shipbtn" data-action="sl-ship" data-arg="main" ${busy || (ready.length ? "" : "disabled")}>${ready.length ? `Send ${slVarer(this._slReady(plan, false).all.length)} til butik` : "Alt er sendt ✓"}</button></div>
+      <div class="row wrap actions">${ready.length ? `<button class="btn primary sl-shipbtn" data-action="sl-ship" data-arg="main" ${busy}>Send ${slVarer(this._slReady(plan, false).all.length)} til butik</button>`
+        : st.waiting ? `<button class="btn primary sl-shipbtn" data-action="sl-send" data-arg="all" ${busy}>Send ${slVarer(st.waiting)} til ${esc(onward)}</button>` : `<button class="btn primary sl-shipbtn" disabled>Alt er sendt ✓</button>`}</div>
       <details class="shopping-tools" data-fold="sltools"${this._folds?.has("sltools") ? " open" : ""}><summary>Flere muligheder</summary><div class="row wrap">${this._slMenu().map(([action, arg, name, text]) => `<button class="btn small" data-action="${action}" data-arg="${arg}" title="${esc(text)}" ${busy}>${name}</button>`).join("")}</div></details>
     </div>${late}</div>`;
   },
@@ -10449,7 +10452,11 @@ const SL_METHODS = {
   },
 
   _slShipSheet(m) {
+    if (m.busy === "ship") return this._slSheet("Sender …", '<p class="sl-mut"><span class="spinner small"></span> Varerne lægges på listen.</p>');
     const plan = this._plan, { all, waits } = this._slReady(plan, m.arg === "late");
+    // Items Middagsro isn't sure of are answered first, here in the sheet.
+    const ask = (this._state?.settings?.uncertain_items || "review") === "review" ? all.filter((l) => this._needsReview(l)) : [];
+    if (ask.length) return this._slSheet(ask.length === 1 ? "Tjek 1 vare først" : `Tjek ${ask.length} varer først`, `${this._reviewHtml(plan, ask, true)}`);
     if (!all.length) return waits.length ? this._slSheet("Ingen varer er klar", `${this._slFoodSum([], waits)}<button class="sl-btn p w" data-action="sl-close">Se varerne</button>`) : "";
     const main = this._storeId(), prices = this._hasPrices(), best = this._slPicks(all, "best"), sum = (p) => p.reduce((t, x) => t + (x.cost || 0), 0);
     const saving = prices ? sum(this._slPicks(all, main)) - sum(best) : 0;
@@ -10472,7 +10479,15 @@ const SL_METHODS = {
     const now = plan.start_date <= localToday();
     return this._slSheet(`Send ${slVarer(all.length)} til butik`, `<p class="sl-mut">Varerne kommer på butikkens liste under Lister.</p><div role="radiogroup" aria-label="Butik">${options.join("")}</div>
       ${this._slFoodSum(all, waits)}${m.error ? `<div class="banner error">${esc(m.error)}</div>` : ""}${over > 0 && now ? `<p class="sl-sm">De bringer ugen ca. ${kr0(over)} over madbudgettet.</p>` : ""}
-      <button class="sl-btn p w" data-action="sl-doship" ${m.busy || !picks.length ? "disabled" : ""}>${m.busy ? '<span class="spinner small"></span> Sender …' : picks.length ? `Send ${slVarer(picks.length)}` : "Intet at sende"}</button>`);
+      ${this._sls().dest._auto != null ? `<button class="sl-ck" role="checkbox" data-action="sl-auto" aria-checked="${!!this._sls().dest._auto}" ${m.busy ? "disabled" : ""}><i>${V3.ic("check", 16)}</i><b>Send dem videre til ${esc(this._slOnward(m.to === "best" ? null : m.to))}</b></button>` : ""}
+      <button class="sl-btn p w" data-action="sl-doship" ${m.busy || !picks.length ? "disabled" : ""}>${m.busy ? '<span class="spinner small"></span> Sender …' : picks.length ? `Send ${slVarer(picks.length)}${this._sls().dest._auto ? ` til ${esc(this._slOnward(m.to === "best" ? null : m.to))}` : ""}` : "Intet at sende"}</button>`);
+  },
+
+  // Where a shop's items go after its list here (REMA-appen, eTilbudsavis, a basket).
+  _slOnward(shop) {
+    const ids = shop ? [shop] : this._slOrder([]).filter(Boolean).slice(0, 2);
+    const names = [...new Set(ids.filter((id) => this._slCan(id)).map((id) => this._slPlace(this._slDest(id, id), id)).filter(Boolean))];
+    return names.length ? slAnd(names) : "butikkens app";
   },
 
   // Put picks on the shops' lists, and say where they went.
@@ -10490,6 +10505,44 @@ const SL_METHODS = {
     });
   },
 
+
+  // "Send til butik": the items go on the shop's list here, and then (asked the first time,
+  // remembered after) on to the shop's own app or eTilbudsavis in the same sheet.
+  async _slShipThen(m) {
+    const s = this._sls(), plan = this._plan, main = this._storeId();
+    const lines = this._slReady(plan, m.arg === "late").all, picks = this._slPicks(lines, m.to);
+    if (!plan || !picks.length || m.busy) return;
+    const shops = this._slOrder([]).filter((id) => picks.some((x) => (x.dealer_id || main) === id));
+    let count = 0, ok = false;
+    m.busy = "ship";
+    this._renderModal();
+    this._compare = null;
+    await this._editPlan(async () => {
+      count = (await this._ws("middagsro/list/put", { plan_id: plan.id, picks: picks.map(({ cost, ...pick }) => pick) })).count;
+      ok = true;
+    }, null);
+    m.busy = false;
+    if (this._modal !== m) return;
+    const key = m.arg === "late" ? "late" : shops.length === 1 ? shops[0] : "all";
+    const next = { kind: "sl-send", arg: key, after: { count, shops }, stay: new Set(this._slGroups(key).map((g) => g.key)) };
+    if (!ok || !this._slGroups(key).length) {
+      this._modal = null;
+      this._renderModal();
+      if (ok) this._say(`${slVarer(count)} er på listen til ${slAnd(shops.map((id) => this._slShop(id)))}.`);
+      return;
+    }
+    if (s.dest._auto === false) {
+      this._modal = null;
+      this._renderModal();
+      this._say(`${slVarer(count)} er på listen til ${slAnd(shops.map((id) => this._slShop(id)))}.`);
+      this._toastAction = { label: "Send videre", action: "sl-send", arg: key };
+      this._renderToast();
+      return;
+    }
+    this._modal = next;
+    if (s.dest._auto === true) return this._slDoSend(next);
+    this._renderModal();
+  },
 
   _slAdd() {
     const s = this._sls();
@@ -10774,6 +10827,14 @@ const SL_METHODS = {
     const name = (g) => `${this._slShop(g.shop)}${g.key === "late" ? ` · fra ${dayShort(g.rows[0].late)}` : ""}`;
     const send = jobs.reduce((t, j) => t + j.ready.length, 0), move = jobs.reduce((t, j) => t + (j.go ? j.move.length : 0), 0);
     const label = [send ? `Send ${slVarer(send)}` : "", move ? `${send ? "flyt" : "Flyt"} ${send ? move : slVarer(move)}` : ""].filter(Boolean).join(" og ");
+    if (m.after) {
+      const places = [...new Set(jobs.filter((j) => j.to).map((j) => this._slPlace(j.to, j.shop)))];
+      return this._slSheet(`${slVarer(m.after.count)} er på listen`, `<p class="sl-mut">De ligger på listen til ${esc(slAnd(m.after.shops.map((id) => this._slShop(id))))} her i Middagsro.</p>
+        ${this._slFoodSum([], waits)}
+        <button class="sl-btn p w" data-action="sl-dosend" ${m.busy || !send ? "disabled" : ""}>${m.busy ? '<span class="spinner small"></span> Sender …' : `Send dem til ${esc(slAnd(places))} nu`}</button>
+        <button class="sl-btn w" data-action="sl-later" ${busy}>Ikke nu</button>
+        <p class="sl-sm">Middagsro husker jeres valg. Det kan ændres, når I sender næste gang.</p>`);
+    }
     return this._slSheet(all ? "Send varer" : `Send varer · ${name(jobs[0])}`, `${jobs.map((j) => {
       const from = [...new Set(j.move.map((i) => this._slPlace(i.at, j.shop)))];
       return `<div class="sl-ds${all ? "" : " one"}">${all ? `<div class="sl-dh">${this._slLogo(j.shop)}<span>${esc(name(j))}</span><span class="sl-sm">${slVarer(j.rows.length)}</span></div>` : `<p class="sl-mut">${esc(this._slWhere(j.rows))}</p>`}
@@ -10785,8 +10846,14 @@ const SL_METHODS = {
 
 
   _slDoSend(m) {
+    m.off ||= new Set();
+    m.stay ||= new Set();
     const jobs = this._slGroups(m.arg).map((g) => this._slJob(g, m)).filter((j) => j.to && (j.ready.length || (j.go && j.move.length)));
     if (!jobs.length || m.busy) return;
+    if (m.after) {
+      this._sls().dest._auto = true;
+      try { localStorage.setItem(SL_DEST, JSON.stringify(this._sls().dest)); } catch { /* not kept */ }
+    }
     m.busy = true;
     this._renderModal();
     const places = new Set(), missing = [];
@@ -11016,7 +11083,9 @@ const SL_METHODS = {
       "sl-week": () => this._slWeek(arg),
       "sl-ship": () => { this._ensureCompare(); open("sl-ship", arg === "late" ? "late" : "main"); },
       "sl-shipsel": () => { m.to = arg; this._renderModal(); },
-      "sl-doship": () => { const lines = this._slReady(this._plan, m.arg === "late").all, picks = this._slPicks(lines, m.to); this._modal = null; this._renderModal(); this._slShip(picks); },
+      "sl-doship": () => this._slShipThen(m),
+      "sl-auto": () => { s.dest._auto = !s.dest._auto; this._slKeepDest(); },
+      "sl-later": () => { s.dest._auto = false; this._slKeepDest(); this._slClose(); },
       "sl-shipto": () => { const [id, shop] = arg.split("|"), line = this._plan?.shopping.find((l) => l.id === id); if (line && this._unsafe(line).length) return this._openLine(id); if (line) this._slShip(this._slPicks([line], shop)); },
       "sl-shipall": () => this._slShip(this._slPicks(this._slBasketLines(this._plan).filter((l) => !l.skipped && !l.buy_from && !this._unsafe(l).length && this._compare?.lines?.[l.id]?.dealer_id === arg), "best")),
       "sl-takeback": () => { let n = 0; this._compare = null; this._editPlan(async () => { n = (await this._ws("middagsro/list/take_back", { plan_id: this._plan.id })).count; }, () => `${slVarer(n)} er tilbage i madplanens kurv.`); },
@@ -12468,6 +12537,18 @@ const V3_STYLE = `
     .v3 .pr-art { width: 48px; height: 48px; }
     .v3 .prows { gap: 6px; }
   }
+
+  /* "Bør tjekkes": one item per row, the answer in one tap. */
+  .review-banner .rv-head { margin: 0 0 8px; }
+  .review-banner .review-what { display: flex; gap: 10px; align-items: flex-start; }
+  .review-banner .review-what > span { display: grid; gap: 2px; min-width: 0; }
+  .review-banner .rv-img { width: 44px; height: 44px; object-fit: contain; border-radius: 8px; background: #fff; flex: none; }
+  .review-banner .rv-pick { font-size: 13.5px; color: var(--secondary-text-color); }
+  .review-banner .review-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+  .review-banner .review-actions .btn { min-height: 40px; }
+  .review-banner .alts { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; padding-bottom: 2px; }
+  .review-banner .alts .alt { flex: none; max-width: 220px; }
+  .review-banner.bare .review { margin: 0; }
 
 `;
 const STYLE = STYLE_BASE + V3_STYLE;
