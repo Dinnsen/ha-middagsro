@@ -678,13 +678,13 @@ async def test_extra_receipt_logins(
         patch("custom_components.middagsro.coordinator.RemaClient", return_value=member),
         patch("custom_components.middagsro.coordinator.async_create_clientsession"),
     ):
-        added = await coordinator.async_add_login("katrine@example.dk", "pw", "Katrine")
+        added = await coordinator.async_add_login("anna@example.dk", "pw", "Anna")
         await hass.async_block_till_done()
 
-    assert added["label"] == "Katrine"
+    assert added["label"] == "Anna"
     assert {r.id for r in coordinator.data} == {"mine", "hers"}
     public = coordinator.logins_public()
-    assert public[0]["email"] == "katrine@example.dk"
+    assert public[0]["email"] == "anna@example.dk"
     assert public[0]["count"] == 1  # one receipt tagged to this login
     assert "password" not in public[0]
 

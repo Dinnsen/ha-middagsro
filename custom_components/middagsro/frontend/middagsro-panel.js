@@ -5993,7 +5993,7 @@ class Rema1000Panel extends HTMLElement {
           : `<div class="row wrap rl-form">
           <input class="grow" type="email" autocomplete="off" data-bind="rl" data-field="email" value="${esc(d.email)}" placeholder="E-mail">
           <input class="grow" type="password" autocomplete="new-password" data-bind="rl" data-field="password" value="${esc(d.password)}" placeholder="Adgangskode">
-          <input class="grow" type="text" data-bind="rl" data-field="label" value="${esc(d.label)}" placeholder="Navn (fx Katrine)">
+          <input class="grow" type="text" data-bind="rl" data-field="label" value="${esc(d.label)}" placeholder="Navn (fx Anna)">
           <button class="btn primary" data-action="rl-add" ${this._busy ? "disabled" : ""}>${this._busy ? '<span class="spinner small"></span>' : "Tilføj konto"}</button>
         </div>`
       }`;
