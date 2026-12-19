@@ -318,6 +318,7 @@ class RecipeSites:
         maps: list[str] = []
         disallowed: list[str] = []
         applies = False
+        agents = False  # in a run of User-agent lines: one group for all of them
         for raw_line in text.splitlines():
             line = raw_line.split("#")[0].strip()
             key, _, value = line.partition(":")
@@ -325,9 +326,13 @@ class RecipeSites:
             if key == "sitemap" and value:
                 maps.append(value)
             elif key == "user-agent":
-                applies = value == "*"
+                applies = (applies and agents) or value == "*"
+                agents = True
+                continue
             elif key == "disallow" and applies and value and value.count("*") < 5:
                 disallowed.append(value[:300])
+            if key:
+                agents = False
         return maps, disallowed[:500]
 
     async def _index(self, site: Site) -> _Index:
@@ -664,6 +669,8 @@ async def async_candidates(
     avoid: Iterable[str] = (),
     most: int = 12,
     alone: bool = False,
+    new_pages: bool = True,
+    wished: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
     """The family's recipe sites' dinners for a plan from ``start``, ready to be used like
     REMA's: read as a cook would, checked against what the family can't have, their sure
@@ -681,7 +688,9 @@ async def async_candidates(
     if not settings.get("recipe_sites") or not (alone or settings.get("recipe_sites_in_plan")):
         return []
     try:
-        return await _async_candidates(planner, start, avis, list(avoid), most, alone)
+        return await _async_candidates(
+            planner, start, avis, list(avoid), most, alone, new_pages, list(wished)
+        )
     except Exception:
         _LOGGER.exception("The recipe sites could not be used for the plan")
         return []
@@ -694,6 +703,8 @@ async def _async_candidates(
     avoid: list[str],
     most: int,
     alone: bool,
+    new_pages: bool = True,
+    wished: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     from .candidates import offer_kinds  # noqa: PLC0415
 
@@ -711,7 +722,8 @@ async def _async_candidates(
         )
 
     headings = [o.heading for o in offers]
-    words = search_words(headings, settings, start)
+    # What the family asked for by name ("lasagne onsdag") is looked for first.
+    words = list(dict.fromkeys([*(wished or [])[:3], *search_words(headings, settings, start)]))
     try:
         async with asyncio.timeout(PLAN_SECONDS):
             recipes = await planner.sites.async_candidates(
@@ -721,7 +733,7 @@ async def _async_candidates(
                 skip=skip,
                 turn=start.isocalendar().week,
                 spare=spare_words(headings, settings),
-                new_pages=NEW_ALONE if alone else NEW_PAGES,
+                new_pages=(NEW_ALONE if alone else NEW_PAGES) if new_pages else 0,
             )
     except TimeoutError:
         _LOGGER.info("The recipe sites took too long; the plan is made without them")

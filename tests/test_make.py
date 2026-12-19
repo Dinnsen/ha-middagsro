@@ -17,7 +17,8 @@ from custom_components.middagsro.api import Offer, RemaError
 from custom_components.middagsro.dishes import disliked_as, is_cooked
 from custom_components.middagsro.recipes import clean_recipe
 from custom_components.middagsro.storage import clean_settings
-from custom_components.middagsro.week import Slot, Solver, Week, read_note
+from custom_components.middagsro.week import Slot, Solver, Week
+from custom_components.middagsro.wishes import read_note
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
@@ -459,7 +460,9 @@ async def test_other_dishes_for_a_day(
     assert all(o["type"] == "vegetar" for o in alone)
     with patch.object(planner, "_async_ask_ai", ask):
         others = await cd.async_swap_options(planner, plan, day, seen={options[0]["dish"]})
-    assert others and options[0]["dish"] not in {o["dish"] for o in others}
+    # Never the dish it replaces (planer1 no. 12); what was seen comes again only when
+    # nothing else is left (Æggekage would be a fourth vegetarian dinner).
+    assert [o["dish"] for o in others] == [options[0]["dish"]] and day["dish"] not in str(others)
     taken = await cd.async_take(planner, options[0])
     assert taken is not None and taken["id"] == options[0]["recipe_id"]
     assert await cd.async_take(planner, {"dish": "Kun et navn"}) is None

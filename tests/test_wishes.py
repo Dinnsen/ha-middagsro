@@ -64,3 +64,10 @@ def wrong(name: str) -> list[str]:
 @pytest.mark.parametrize("name", ["wishes_1.tsv", "wishes_2.tsv"])
 def test_every_sentence_is_read(name: str) -> None:
     assert not (found := wrong(name)), "\n".join(found)
+
+
+def test_fresh_sentences() -> None:
+    """wishes_3.tsv was labelled before the reader saw it: 44 of 60 on the first run, 48
+    after the harmful misreadings were fixed ("fra fredag til søndag" skipped sunday,
+    "ikke kylling to dage i træk" left chicken out). The rest are extra remarks."""
+    assert len(wrong("wishes_3.tsv")) <= 12

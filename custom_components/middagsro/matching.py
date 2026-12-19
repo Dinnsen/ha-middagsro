@@ -705,6 +705,8 @@ def needs_review(line: dict[str, Any]) -> bool:
     they can't have (safety.py), whatever they said before."""
     if is_unsafe(line) and not line.get("skipped"):
         return True
+    if line.get("not_sold") and not line.get("product"):
+        return False  # the shop doesn't sell it: on the list as written, no question
     return (
         line.get("confidence") in ("medium", "low")
         and not line.get("reviewed")

@@ -132,7 +132,12 @@ class ProductMatcher:
             and not line.get("avis_item")
             and not line.get("product_id")
             and (not line.get("product") or line.get("confidence") == "low")
-        ]
+        ] + [
+            line
+            for line in plan["shopping"]
+            if line.get("not_sold") and not line.get("product") and not line.get("buy_at")
+            and not line.get("skipped") and not line.get("sent")
+        ]  # fmt: skip
         if not lines:
             return
         semaphore = asyncio.Semaphore(4)
@@ -158,7 +163,7 @@ class ProductMatcher:
             line["note"] = (
                 f"{line['note']} (heller ikke sikker i {names})"
                 if line.get("product") and line.get("note")
-                else f"Ingen sikker vare i {here} eller {names} – tilføjes som fritekst"
+                else f"Ikke fundet hos {here} eller {names}"
                 if not line.get("product")
                 else f"Heller ikke sikker i {names} – tjek den"
             )
@@ -184,6 +189,7 @@ class ProductMatcher:
             cost=round(packages * (product.price or 0), 2),
             note=f"Ikke sikkert i {here} – fundet i {shop.name}",
         )
+        line.pop("not_sold", None)
         line["confidence"] = "medium"
         settle(line, product, free=self._free(line))
 
@@ -609,6 +615,7 @@ class ProductMatcher:
         fewest = min((lacks(name, p) for p in likely), default=0)
         likely = self._of_brand(name, [p for p in likely if lacks(name, p) == fewest])
         if likely:
+            line.pop("not_sold", None)
             chosen, order, rest = self._choose(line, likely, penalty)
             self._apply(line, chosen, self._packages(line, chosen))
             if penalty.get(chosen.id, 1.0) < 5 and not note:
@@ -616,12 +623,10 @@ class ProductMatcher:
             line["note"] = note
             others = sorted((p for p in rest if p.id != chosen.id), key=order)
         else:
-            # Better a free-text line than a wrong product.
-            line["note"] = (
-                "Ingen sikker vare fundet – vælg en vare"
-                if getattr(self.client, "cart", None) is not None
-                else "Ingen sikker vare fundet – tilføjes som fritekst"
-            )
+            # Nothing sure and nothing near: the shop doesn't sell it (REMA has no ricotta).
+            # No question: its own words on the list, and the family knows where it isn't.
+            line["note"] = f"Ikke fundet hos {self.shop}"
+            line["not_sold"] = True
             others = []
         # What it could be as well: products of the right kind, even if not by that name.
         others += [p for p in (*near, *hits) if p in fitting]

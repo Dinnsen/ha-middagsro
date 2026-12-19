@@ -43,16 +43,19 @@ _FLAVOURS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 )  # fmt: skip
 _REHEATS = re.compile(
     r"lasagne|gryde(?!steg)|gullasch|goulash|gulasch|suppe|chili (?:con|sin)|bolognese|kødsovs|karry|curry|korma|masala|boller i|kødboller"
-    r"|frikadelle|forloren hare|farsbrød|stroganoff|stuvning|mørbradgryde|moussaka|shepherd|tærte|quiche|tandoori|à la creme|a la creme|i fad|gratin|fyldte peber|ragout|karbonade"
+    r"|frikadelle|forloren hare|farsbrød|stroganoff|stuvning|mørbradgryde|moussaka|shepherd|tærte|quiche|tandoori|à la creme|a la creme|i fad|gratin|fyldte peber|ragout"
+    r"|sauce|sovs|cremet|bolognese"
 )
 _NO_REHEAT = re.compile(
     r"salat(?! )|salat$|wok|taco|wrap|burger(?!ryg)|pita|sandwich|toast|tortilla|fladbrød|nudler|nudel|risotto|carbonara|omelet|æggekage|pizza"
     r"|paneret|schnitzel|stegt flæsk|bøf\b|entrecote|steak|spyd|hel and|andesteg|andebryst|flæskesteg|hel kylling|kyllingelår|hasselback|pandekage"
+    r"|kyllingebryst|helstegt|bagte? kartof|medister|marineret|grillet|grillede|stegt fisk|fiskefilet|rejer"
+    r"|salat\b(?! til)|pølser\b|karbonade|hakkebøf"
 )
 # Dinners that take the afternoon, whatever the page says the cook's own work is.
 _SLOW = re.compile(
     r"flæskesteg|ribbensteg|andesteg|hel and\b|\bgås|gåsesteg|grydesteg|nakkesteg|oksesteg|kalvesteg|culotte|roastbeef|brisket|pulled|langtids"
-    r"|braiser|osso ?buco|bourguignon|hel kylling|lammekølle|simreret|oksehaler|okseskank|kalveskank|spareribs|boeuf"
+    r"|braiser|osso ?buco|bourguignon|hel kylling|lammekølle|simreret|oksehaler|okseskank|kalveskank|spareribs|boeuf|forloren hare|farsbrød"
 )
 _FRESH = re.compile(
     r"spinat|rucola|\bsalat|hjertesalat|iceberg|romaine|agurk|cherrytomat|avocado|basilikum|persille|dild|koriander|mynte|purløg|asparges|champignon|svampe"
@@ -118,12 +121,17 @@ def flavour(name: str, items: Iterable[str]) -> str | None:
 
 
 def reheats(name: str, form: str | None, protein: str | None) -> bool:
-    """Is a dinner as good the day after? Stews, soups, mince and bakes are; fish, salads,
-    anything fried or rolled in bread is not."""
+    """Is a dinner as good the day after? Stews, soups, mince, bakes and sauces are; fish,
+    salads, anything fried, grilled or rolled in bread is not."""
     low = re.split(r"\bmed\b", name.lower())[0]
-    if protein in ("fisk", "skaldyr") or _NO_REHEAT.search(low):
+    if protein in ("fisk", "skaldyr") or form in ("salat", "wok", "brød") or _NO_REHEAT.search(low):
         return False
-    return bool(_REHEATS.search(low)) or form in ("gryde", "suppe", "fars", "pasta")
+    return bool(_REHEATS.search(low)) or form in ("gryde", "suppe", "fars", "pasta", "ris")
+
+
+def poor_heated(name: str) -> bool:
+    """Is a dinner one nobody heats again (pizza, tacos, a steak, a wok)?"""
+    return bool(_NO_REHEAT.search(re.split(r"\bmed\b", name.lower())[0]))
 
 
 def cold(name: str, form: str | None = None) -> bool:

@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from collections.abc import Collection, Iterable
+from dataclasses import replace
 from datetime import date, datetime
 from functools import lru_cache
 import json
@@ -28,7 +29,6 @@ import math
 import re
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .amounts import package_size, parse_amount, pieces_per_package, to_base
@@ -45,7 +45,8 @@ from .recipes import disliked_names, find_recipe
 from .rema_recipes import current_price
 from .safety import conflicts, diet_words, has_food, peanuts_too, recipe_conflicts, rules_of
 from .structures import pick_structure, schema_library, swap_structure
-from .week import Answer, Dish, Slot, Solver, Want, Week, everyday, fits_want, traits
+from .week import Answer, Dish, Slot, Solver, Week, everyday, traits
+from .wishes import Want, fits_want, read_note
 from .words import _tokens, pantry_words
 
 if TYPE_CHECKING:
@@ -959,7 +960,8 @@ async def async_swap_options(
         *store.recent_dishes(start, settings["no_repeat_weeks"]),
     ]
     avis = await planner._async_offers(start)
-    web = await planner._async_web(settings, start, avis[1])
+    # The pages read for the plan, and no new ones: ten presses are no sixty pages.
+    web = await planner._async_web(settings, start, avis[1], new_pages=False)
     asked = [wish] if wish else []
     dishes, _left = await async_pool(
         planner,
@@ -970,7 +972,13 @@ async def async_swap_options(
         asked=asked,
         web=web,
     )
-    dishes = [d for d in dishes if not any(same_dish(d.name, o["dish"]) for o in others)]
+    # Never the dish it replaces, nor one of the week's others: also when there are so few
+    # recipes that the last weeks' come again.
+    dishes = [
+        d
+        for d in dishes
+        if not any(same_dish(d.name, o["dish"]) for o in [*others, day] if o.get("dish"))
+    ]
     veg_others = sum(d.get("type") == "vegetar" for d in others)
     if vegetarian or veg_others < int(settings.get("min_vegetarian") or 0):
         dishes = [d for d in dishes if d.vegetarian] or dishes
@@ -989,7 +997,7 @@ async def async_swap_options(
                 weekday_limit=limit if other is day else 0,
             )
         )
-    wants = [Want("dish", wish, tuple(_tokens(wish)), day=when)] if wish else []
+    wants = _swap_wants(plan, when, wish)
     solver = Solver(
         Week(
             slots,
@@ -1025,7 +1033,7 @@ async def async_swap_options(
                 "REMA 1000 andre retter",
                 structure=swap_structure(schema_library(), [*(d.id for d in shown), *([NEW] if short else [])]),
             )  # fmt: skip
-        except HomeAssistantError as err:
+        except Exception as err:
             _LOGGER.info("The AI suggested no other dish (%s); the rules choose", err)
             raw = {}
         by_id = {d.id: d for d in shown}
@@ -1067,6 +1075,26 @@ async def async_swap_options(
         }
         for dish, why in chosen[:count]
     ]
+
+
+def _swap_wants(plan: dict[str, Any], when: date, wish: str) -> list[Want]:
+    """What the family wrote for the plan that is about this day ("ingen fisk", "hurtigt
+    onsdag"), and what they wrote now: another dish keeps their wishes too."""
+    dates = [date.fromisoformat(str(d["date"])) for d in plan.get("days") or []]
+    wants = [
+        w
+        for w in read_note(str(plan.get("note") or ""), dates)
+        if w.on(when)
+        and (w.kind == "not" or (w.day == when and w.kind in ("dish", "quick", "new", "use")))
+    ]
+    if wish:
+        now = [
+            replace(w, day=when) if w.kind in ("dish", "quick", "new") else w
+            for w in read_note(wish, [when])
+            if w.kind in ("dish", "not", "quick", "new", "use")
+        ]
+        wants += now or [Want("dish", wish, tuple(_tokens(wish)), day=when)]
+    return wants
 
 
 def day_cost(plan: dict[str, Any], day: dict[str, Any]) -> float:

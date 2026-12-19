@@ -166,7 +166,7 @@ async def test_bilka_for_what_rema_has_no_sure_product(
     assert not mp.needs_review(lines["a"])
     assert "buy_at" not in lines["b"]
     assert mp.needs_review(lines["b"])
-    assert lines["b"]["note"] == "Ingen sikker vare i REMA eller Bilka – tilføjes som fritekst"
+    assert lines["b"]["note"] == "Ikke fundet hos REMA eller Bilka"
     assert "buy_at" not in lines["c"]  # a sure REMA line is not looked for elsewhere
     assert plan["total"] == round(14.95 + 8, 2)
 

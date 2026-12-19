@@ -121,6 +121,9 @@ def main_offers(headings: Iterable[str]) -> list[str]:
     )
 
 
+_DIET = {"gluten": "glutenfri", "milk": "mælkefri", "lactose": "laktosefri", "egg": "uden æg"}
+
+
 def search_words(headings: Iterable[str], settings: dict[str, Any], day: date) -> list[str]:
     """What to look for this week: dishes of the main offers the family can have, another
     of each from week to week, vegetarian ones when they want those, and the season."""
@@ -136,7 +139,9 @@ def search_words(headings: Iterable[str], settings: dict[str, Any], day: date) -
         green = [_VEGETARIAN[week % len(_VEGETARIAN)]]
         if no_meat:
             green = [_VEGETARIAN[(week + i) % len(_VEGETARIAN)] for i in range(len(_VEGETARIAN))]
-    words = [*first, season, *green, *second]
+    # The family's own diet: a coeliac's week is found among the gluten-free dishes.
+    diet = [_DIET[rule] for rule in settings.get("allergies") or [] if rule in _DIET]
+    words = [*diet[:1], *first, season, *green, *diet[1:], *second]
     if len(mains) < 2:  # no avis, or nothing in it: what every family cooks
         usual = (
             "kylling karry",

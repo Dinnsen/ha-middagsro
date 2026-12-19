@@ -1303,8 +1303,14 @@ def summary(plan: dict[str, Any]) -> str:
     """One line about the week, from the week."""
     cooked = [d for d in plan["days"] if is_cooked(d)]
     rests = sum(d["type"] == "rester" for d in plan["days"])
+    # What is bought on offer: the avis's offer, or a product the shop marks as on offer.
     offers = sum(
-        bool(line.get("offer_name")) and not line.get("offer_missed") for line in plan["shopping"]
+        not line.get("skipped")
+        and (
+            bool((line.get("product") or {}).get("is_advertised"))
+            or (bool(line.get("offer_name")) and not line.get("offer_missed"))
+        )
+        for line in plan["shopping"]
     )
     parts = [f"{len(cooked)} {'ret' if len(cooked) == 1 else 'retter'}"]
     if rests:
