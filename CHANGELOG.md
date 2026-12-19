@@ -2,6 +2,15 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.2.0] - 2026-12-19
+
+### Added
+- **Login-hjælper til REMA 1000.** REMA beder nu om et robottjek, som kun en browser kan klare. Appen "Middagsro login" er den browser. Tilføj repoet under Indstillinger › Apps › App store › ⋮ › Repositories (https://github.com/Dinnsen/ha-middagsro), installer "Middagsro login" og start den. Middagsro bruger den kun, når loginet uden browser bliver stoppet. E-mail og adgangskode sendes til appen over Home Assistants interne netværk ved hvert login og gemmes ikke der.
+- **REMA-sessionen bliver gemt**, så en genstart af Home Assistant ikke kræver et nyt login. Middagsro logger kun ind igen, når sessionen er udløbet.
+
+### Notes
+- Sessionen tages ikke med i diagnostik.
+
 ## [3.1.6] - 2026-12-19
 
 ### Fixed

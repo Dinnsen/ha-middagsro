@@ -1,0 +1,4 @@
+# Home Assistant apps in this repository (Settings > Apps > App store > ⋮ > Repositories).
+name: Middagsro
+url: https://github.com/Dinnsen/ha-middagsro
+maintainer: Dinnsen
