@@ -406,6 +406,7 @@ class EtilbudList:
         self._otp: tuple[str, str] | None = None
         self._client: EtilbudClient | None = None
         self._lock = asyncio.Lock()
+        self._jobs = 0  # how many times the list or the login was used (async_refresh)
         self._entries: dict[str, CALLBACK_TYPE] = {}
         self._stop_poll: CALLBACK_TYPE | None = None
         self._debounce = Debouncer(
@@ -583,10 +584,16 @@ class EtilbudList:
             await self._store.async_save({})
 
     async def _async_drop_refs(self) -> None:
-        """Let go of the items that were sent: they stay on the list, and aren't followed."""
+        """Let go of the items that were sent: they stay on the list, and aren't followed.
+
+        A line that went to that list stays counted as sent, but as sent there
+        (``etilbud_left``): it is never taken off, or lowered on, the shop's own list."""
         planners = {}
+        self._jobs += 1  # a refresh that read the list before this doesn't apply it
         for planner, _plan, line in list(self._lines()):
             del line["etilbud"]
+            if line.get("sent") and not line.get("buy_at"):
+                line["etilbud_left"] = True
             planners[planner.entry_id] = planner
         self.data.pop("refs", None)
         for planner in planners.values():

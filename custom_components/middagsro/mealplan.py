@@ -2030,8 +2030,11 @@ class MealPlanner(ProductMatcher):
         What the shop doesn't take off now is back on ``plan``, and tried again after
         the next change (needs.py)."""
         for line in lines:
-            if line.pop("etilbud", None) and not line.get("buy_at"):
-                line.pop("sent", None)  # on the list in eTilbudsavis, which follows by itself
+            # On the list in eTilbudsavis, which follows by itself; or on one Middagsro
+            # doesn't follow any more (etilbud.py): never on the shop's own.
+            there = line.pop("etilbud", None) or line.pop("etilbud_left", None)
+            if there and not line.get("buy_at"):
+                line.pop("sent", None)
         sent = [
             line
             for line in lines
