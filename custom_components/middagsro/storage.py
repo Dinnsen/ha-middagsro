@@ -20,7 +20,7 @@ from .const import DOMAIN, SITE_IDS
 from .declarations import Declarations
 from .dishes import DAY_TEXTS, dish_key, fixed_kind, matches_any
 from .disk import TellingStore
-from .safety import REMA_SHOP, is_bare_key, mark_plan, note_new_rules
+from .safety import REMA_SHOP, is_bare_key, mark_plan, note_new_rules, stamp_old
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -594,7 +594,7 @@ class RemaPlanStore:
         """Initialize the store. ``dealer``: the shop's id on Tjek (a yes is kept by it)."""
         self.dealer = dealer
         self._store = TellingStore(hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans")
-        self.settings: dict[str, Any] = copy.deepcopy(DEFAULT_SETTINGS)
+        self._settings: dict[str, Any] = copy.deepcopy(DEFAULT_SETTINGS)
         self.plans: list[dict[str, Any]] = []
         self.freezer_plans: list[dict[str, Any]] = []
         self.note = ""  # the family's wishes for the next plan only
@@ -636,6 +636,19 @@ class RemaPlanStore:
         # What one package of a product is enough for, as the family said (needs.py).
         self.holds: dict[str, dict[str, float]] = {}
 
+    @property
+    def settings(self) -> dict[str, Any]:
+        """The family's settings."""
+        return self._settings
+
+    @settings.setter
+    def settings(self, new: dict[str, Any]) -> None:
+        """New settings, by whatever way they come (the settings page, a shop switched to
+        with the family's allergies): what the family chose before an allergy was told
+        waits for their yes (safety.note_new_rules)."""
+        note_new_rules(self._settings, new, [*self.plans, *self.freezer_plans])
+        self._settings = new
+
     async def async_load(self) -> None:
         """Load from disk."""
         stored = await self._store.async_load()
@@ -661,7 +674,7 @@ class RemaPlanStore:
         for key in [k for k, shape in _SHAPES.items() if not isinstance(data.get(k), shape)]:
             if (value := data.pop(key, None)) is not None:
                 broken.append({key: value})
-        self.settings = _settings_or_default(raw, broken)
+        self._settings = _settings_or_default(raw, broken)  # as it was: nothing is told
         for plans, key in ((self.plans, "plans"), (self.freezer_plans, "freezer_plans")):
             plans.clear()
             for plan in data.get(key) or []:
@@ -717,6 +730,10 @@ class RemaPlanStore:
         self.seen = [str(n) for n in data.get("seen") or [] if isinstance(n, str)][:50]
         # From before it was kept: a family with a plan, or settings of its own, has.
         self.set_up = bool(data.get("set_up", self.plans or self.settings_changed or raw))
+        if stored is not None and not data.get("held"):
+            # Choices kept before 3.2 never knew which allergies came after them: each
+            # waits once for a yes (safety.stamp_old).
+            stamp_old(self._settings, [*self.plans, *self.freezer_plans])
         for plan in [*self.plans, *self.freezer_plans]:
             read_back(plan)
             for day in plan["days"]:
@@ -867,6 +884,7 @@ class RemaPlanStore:
                 "seen": self.seen,
                 "set_up": self.set_up,
                 "approved": self.approved,
+                "held": True,  # choices from before an allergy are kept (safety.stamp_old)
                 "making": self.making,
                 "answers": self.answers,
                 "holds": self.holds,
@@ -967,9 +985,7 @@ class RemaPlanStore:
         since = self.settings.get("budget_since")
         book_since = self.settings.get("book_receipts_since")
         old = {key: self.settings.get(key) for key in PLAN_SETTINGS}
-        was = self.settings
         self.settings = clean_settings(raw)
-        note_new_rules(was, self.settings, self.plans)
         if not self.set_up:  # a new family has nothing to read about what was before
             self.set_up, self.seen = True, [*self.seen, *NOTICES]
         self._adopt_dislikes()

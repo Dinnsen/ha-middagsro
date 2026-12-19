@@ -232,12 +232,13 @@ async def test_a_yes_lets_the_must_have_go_from_then_on(
     assert line["unsafe"] == ["nøddeallergi"]
     shown = {"for": "7", "why": ["nøddeallergi"]}
     await async_review_line(planner, "plan-1", "bar", "keep", shown=shown)
-    assert "new_rules" not in planner.store.settings["must_haves"][0]
+    # The yes was to the nuts it waited for; peanuts, which it hasn't, still hold (r5mad).
+    assert planner.store.settings["must_haves"][0]["new_rules"] == ["peanuts"]
     next_week = _bar(id="bar2")
     safety.mark_line(next_week, planner.store.settings, {}, {"7": BAR_TEXT})
     assert not next_week.get("unsafe") and next_week["has"] == ["nødder"]
     await async_review_line(planner, "plan-1", "bar", "unkeep")
-    assert planner.store.settings["must_haves"][0]["new_rules"] == ["nuts", "peanuts"]
+    assert sorted(planner.store.settings["must_haves"][0]["new_rules"]) == ["nuts", "peanuts"]
     assert line["unsafe"] == ["nøddeallergi"]
 
 

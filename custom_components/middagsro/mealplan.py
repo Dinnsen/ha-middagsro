@@ -70,6 +70,8 @@ from .recipes import async_save_recipe, find_recipe, recipe_to_day, split_ingred
 from .rema_catalog import RemaRecipeCatalog
 from .rema_recipes import RemaRecipes
 from .safety import (
+    WHAT,
+    allergy_keys,
     async_clear,
     diet_words,
     free_words,
@@ -2554,6 +2556,7 @@ class MealPlanner(ProductMatcher):
             )
             self._notify()
             return
+        was_sent = {id(line) for line in plan["shopping"] if line.get("sent")}
         try:
             await self.async_send(plan_id, part, strict=False)
         except (HomeAssistantError, RemaError) as err:
@@ -2573,6 +2576,28 @@ class MealPlanner(ProductMatcher):
         else:
             plan.pop("send_tries", None)
             await self._async_tell_held(plan, part)
+            await self._async_tell_has(
+                [line for line in plan["shopping"] if line.get("sent") and id(line) not in was_sent]
+            )
+
+    async def _async_tell_has(self, sent: list[dict[str, Any]]) -> None:
+        """What an automatic send put on the list that has one of the family's allergies in
+        it (their own choice: told, not stopped) is said: nobody was there to see it go."""
+        allergic = {
+            WHAT.get(key, key.removeprefix("own:")) for key in allergy_keys(self.store.settings)
+        }
+        named = [
+            f"{line['name']} ({', '.join(has)})"
+            for line in sent
+            if (has := [what for what in line.get("has") or [] if what in allergic])
+        ]
+        if named:
+            more = f" og {len(named) - 3} mere" if len(named) > 3 else ""
+            await self.async_warn(
+                f"Sendt til {self.shop}: har noget, I ikke tåler",
+                f"{', '.join(named[:3])}{more} er jeres eget valg og er sendt med. "
+                "Tjek varen under Indkøb i Middagsro, hvis det ikke var meningen.",
+            )
 
     async def _async_tell_held(self, plan: dict[str, Any], part: str) -> None:
         """What an automatic send left out because it waits for the family's yes is said:
