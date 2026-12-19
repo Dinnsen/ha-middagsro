@@ -109,6 +109,9 @@ _PIECE_WORDS = {
     "røsti": 60, "croissant": 60, "croissanter": 60, "toastbrød": 30, "bolle": 60, "boller": 60,
     "gyoza": 20, "gyozas": 20, "dumpling": 25, "dumplings": 25, "forårsrulle": 60, "forårsruller": 60,
     "wonton": 15, "wontons": 15, "dimsum": 25, "vaniljestang": 2.5, "vaniljestænger": 2.5,
+    "laurbærblad": 0.2, "laurbærblade": 0.2, "tartelet": 20, "tarteletter": 20, "tarteletskal": 20,
+    "tarteletskaller": 20, "limeblad": 0.3, "limeblade": 0.3, "kaffirlimeblade": 0.3, "nellike": 0.1,
+    "nelliker": 0.1, "kardemommekapsler": 0.2, "stjerneanis": 1, "kanelstang": 3, "kanelstænger": 3,
 }  # fmt: skip
 _PIECE_KEYS = {
     "svinekoteletter": 100, "nakkekoteletter": 130, "torsk": 100, "fiskefilet": 100, "laks": 100,
@@ -351,7 +354,9 @@ def share(
         found = _other_unit(part, quantity, size, underline, name, piece_g)
         if found is None:
             sure = sure and part == SPOON
-            count += _guess(part, quantity, size) if name else 0
+            # Nobody knows how many: one package, and the family is asked (law 7), never
+            # twenty bags of bay leaves by a guess of what a leaf weighs.
+            count += min(1.0, _guess(part, quantity, size)) if name else 0
         else:
             count, slack = count + found[0], max(slack, found[1])
     return count, slack, sure
@@ -503,9 +508,9 @@ def parse_amount(text: str) -> tuple[float, str] | None:
         if form is _AMOUNT_FORMS[0]:
             number = float(groups[0] or 0) + _FRACTIONS[groups[1]]
         elif form is _AMOUNT_FORMS[1]:
-            number = float(groups[0]) + float(groups[1]) / float(groups[2])
+            number = float(groups[0]) + _divided(groups[1], groups[2])
         elif form is _AMOUNT_FORMS[2]:
-            number = float(groups[0]) / float(groups[1])
+            number = _divided(groups[0], groups[1])
         else:
             number = float(groups[0].replace(",", "."))
         rest = rest[match.end() :]
@@ -516,8 +521,19 @@ def parse_amount(text: str) -> tuple[float, str] | None:
     if times := re.match(r"^x\s*(\d+(?:[.,]\d+)?)\s*", rest):  # "2 x 400 g"
         number *= float(times.group(1).replace(",", "."))
         rest = rest[times.end() :]
+    if not math.isfinite(number) or not 0 < number <= MAX_AMOUNT:
+        return None  # "1/0 dl", a number nobody cooks with: it can't be read (law 7)
     unit = re.match(r"^([a-zæøå.]*)", rest)
     return number, (unit.group(1) if unit else "").rstrip(".")
+
+
+MAX_AMOUNT = 50000.0  # 50 kg, 50 l or 50000 pieces: more is a slip of the site
+
+
+def _divided(top: str, bottom: str) -> float:
+    """A fraction of a recipe ("3/4"); nothing for one over nought."""
+    under = float(bottom)
+    return float(top) / under if under else math.nan
 
 
 def add_amounts(line: dict[str, Any], other: dict[str, Any], piece_g: int | None = None) -> None:

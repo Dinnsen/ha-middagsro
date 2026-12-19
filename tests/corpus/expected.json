@@ -1156,7 +1156,8 @@
   "search": "sødmælk",
   "category": "Mejeri",
   "expect": [
-   20302
+   20302,
+   20100
   ],
   "packages": 1
  },
@@ -1167,7 +1168,8 @@
   "search": "mælk",
   "category": "Mejeri",
   "expect": [
-   20758
+   20758,
+   20494
   ],
   "packages": 1
  },

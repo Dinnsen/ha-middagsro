@@ -313,7 +313,8 @@ def _dinners(file: str) -> list[list[str]]:
     return dinners
 
 
-@pytest.mark.parametrize(("file", "at_most"), [("dinners.txt", 0.27), ("dinners_2.tsv", 0.45)])
+# dinners_2: 0.45 -> 0.49 (r3mad H3-4): "revet ost" was REVET HÅRD OST at "high"; it is asked now.
+@pytest.mark.parametrize(("file", "at_most"), [("dinners.txt", 0.27), ("dinners_2.tsv", 0.49)])
 async def test_products_to_choose_per_dinner(file: str, at_most: float) -> None:
     """A new family, without any choice remembered: how often a product is put up for them
     to say yes or no to. (What the recorded shelf has nothing of is not counted.)"""

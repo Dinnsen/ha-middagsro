@@ -216,4 +216,4 @@ Nudler til 4 personer => | nudler
 150-200 g bacon i skiver => 150-200 g | bacon i skiver
 1 dåse tun i vand (185 g) => 185 g | tun i vand
 125 g blødt smør => 125 g | smør
-1 portion pizzadej => 1 pk | pizzadej
+1 portion pizzadej => 1 portion | pizzadej

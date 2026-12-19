@@ -21,7 +21,7 @@ from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.util import dt as dt_util
 
 from . import kept_links, needs
-from .amounts import line_packages, package_size, packages_needed, parse_amount, to_base
+from .amounts import line_packages, package_size, packages_needed, parse_amount, portion, to_base
 from .api import (
     DANISH_TIME,
     Catalog,
@@ -709,6 +709,8 @@ def recipe_line(ingredient: dict[str, Any], factor: float = 1.0) -> dict[str, An
     if parsed := parse_amount(str(ingredient.get("amount") or "")):
         number, raw_unit = parsed
         base = to_base(number, raw_unit)
+        if raw_unit.startswith("port") and (side := portion(name, number)):
+            base = ("g", side["g"])  # "4 portioner nudler" is about 300 g, not four bags
         if base is not None and base[0] in ("g", "ml"):
             amount, unit = base[1] * factor, base[0]
             amount = math.ceil(amount / 10) * 10 if amount > 10 else round(amount, 1)
@@ -717,7 +719,17 @@ def recipe_line(ingredient: dict[str, Any], factor: float = 1.0) -> dict[str, An
             amount, unit = math.ceil(number * factor), ("stk" if base[0] == "stk" else "pk")
         elif raw_unit in ("", "styk", "stks", "x"):
             amount, unit = math.ceil(number * factor), "stk"
-        elif raw_unit in ("ps", "bundt", "bdt", "bk", "bæger", "bægre", "rulle", "ruller"):
+        elif raw_unit in (
+            "ps",
+            "bundt",
+            "bdt",
+            "bk",
+            "bæger",
+            "bægre",
+            "rulle",
+            "ruller",
+            "portion",
+        ):
             amount, unit = math.ceil(number * factor), "pk"
     if amount is None:
         amount, unit = 1, "pk"

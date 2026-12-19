@@ -46,7 +46,7 @@ _UNITS = {
     "stilk": "stilk", "stilke": "stilke", "stængel": "stængel", "stængler": "stængler",
     "kvist": "kvist", "kviste": "kviste", "blad": "blad", "blade": "blade",
     "stang": "stang", "stænger": "stænger", "ark": "ark", "terning": "terning",
-    "terninger": "terninger", "portion": "pk", "portioner": "pk", "hoved": "stk", "hoveder": "stk", "knold": "stk", "knolde": "stk",
+    "terninger": "terninger", "portion": "portion", "portioner": "portion", "hoved": "stk", "hoveder": "stk", "knold": "stk", "knolde": "stk",
 }  # fmt: skip
 _POUNDS = {"pund": 500, "pd": 500, "lb": 454, "lbs": 454, "pound": 454, "pounds": 454, "oz": 28}
 _SPOONS = {"spsk", "tsk", "knsp", "nip", "drys", "stænk", "klat", "cm", "fed"}

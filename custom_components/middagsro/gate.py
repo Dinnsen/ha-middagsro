@@ -884,6 +884,10 @@ def _doubts(name: str, product: Any, chosen: bool) -> Iterator[str]:
     missing, added = _missing(asked, label), _added(asked, label)
     yield from (f"den er ikke {part}" for part in missing if part in _DIETS)
     yield from _wrong_aisle(asked, label)
+    if _is_spice(name) and not _is_spice(
+        f"{_field(product, 'name') or ''} {_field(product, 'category') or ''}"
+    ):
+        yield "varen er ikke et krydderi"  # "tikka masala krydderi" is no jar of sauce
     if chosen:
         yield from _contradictions(asked, label, added)
         return
@@ -891,11 +895,26 @@ def _doubts(name: str, product: Any, chosen: bool) -> Iterator[str]:
         yield "den er ikke økologisk"
     if len(asked.parts) == 1 and asked.parts <= _BROAD and asked.parts != label.name:
         yield "det kan være flere ting"
+    elif (
+        asked.things == {"ost"}
+        and label.name - asked.parts - THINGS
+        and not str(_field(product, "category") or "").startswith("Madlavningsost")
+    ):
+        # "Revet ost" is cheese for cooking, any of it; REVET HÅRD OST is one special one.
+        yield "det kan være flere ting"
     yield from (f"varen siger ikke “{part}”" for part in missing)
     yield from (f"varen er med “{part}”" for part in added)
     if _turned_round(name, str(_field(product, "name") or "")):
         yield "det er det omvendte"
     yield from _wrong_shelf(asked, name, label)
+
+
+_SPICE = re.compile(r"krydderi|kryddermix|krydderblanding|spice|seasoning", re.IGNORECASE)
+
+
+def _is_spice(text: str) -> bool:
+    """Is it a spice or a mix of them (by its name, or its shelf: "Krydderier")?"""
+    return bool(_SPICE.search(text))
 
 
 def _turned_round(name: str, label: str) -> bool:
