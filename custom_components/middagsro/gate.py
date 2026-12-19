@@ -387,6 +387,9 @@ _SAYS_TOO = {
     ("pesto", "rød"): "tomat",
     ("reje", "kogt"): "lage",
     ("tomat", "hakket"): "tern",
+    # Out of season, small potatoes are the new ones; small ones are the waxy ones for brune.
+    ("kartoffel", "ny"): "lille",
+    ("kartoffel", "fast"): "lille",
 }
 # Too broad to buy on its own: one of many things, so the family says which.
 _BROAD = _set(

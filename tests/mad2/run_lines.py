@@ -32,10 +32,12 @@ async def run(rows: list[str]) -> list[dict[str, Any]]:
             continue
         if not row or row.startswith("#"):
             continue
-        for item in read_ingredients([row]):
+        text, _tab, label = row.partition("\t")
+        for item in read_ingredients([text]):
             rec: dict[str, Any] = {
                 "dinner": dinner,
-                "text": row,
+                "label": label,
+                "text": text,
                 "name": item.get("name"),
                 "amount": item.get("amount"),
             }

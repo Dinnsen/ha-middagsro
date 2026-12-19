@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from .ingredients import spec_for
+from .lexicon import parts
 from .recipe_page import one_line
 from .safety import has_food
 from .words import _tokens, is_tap_water
@@ -420,9 +421,30 @@ def read_line(text: str) -> list[dict[str, str]]:
         amount, name = amount.split()[0], f"{name}stænger"  # not the ground one
     elif name == "sennep" and "dijon" in " ".join(notes).lower():
         name = "dijonsennep"
+    name, notes = _bracket_names(name, notes)
     said_once = dict.fromkeys(n.strip(" ,;.") for n in notes if n)
     note = "; ".join(n for n in said_once if n and n.lower() != name.lower())
     return [_item(name, amount, note)]
+
+
+# A word too broad to buy by, when a bracket says which one: "hakket fisk (fiskefars)".
+_BROAD_NAMES = frozenset({"fisk", "kød", "ost", "fars", "kylling", "svin", "okse"})
+
+
+def _bracket_names(name: str, notes: list[str]) -> tuple[str, list[str]]:
+    """The thing a bracket names, when the name itself is only its kind: "fisk"
+    (fiskefars) is fiskefars, "kød" (oksekød) is oksekød."""
+    if name.lower() not in _BROAD_NAMES:
+        return name, notes
+    for note in notes:
+        word = note.strip(" ,;.").lower()
+        if (
+            re.fullmatch(r"[a-zæøå]+", word)
+            and len(found := parts(word)) > 1
+            and (parts(name)[-1] in found)
+        ):
+            return word, [n for n in notes if n is not note]
+    return name, notes
 
 
 def _item(name: str, amount: str, note: str) -> dict[str, str]:
