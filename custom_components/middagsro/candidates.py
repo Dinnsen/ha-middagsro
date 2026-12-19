@@ -1062,9 +1062,23 @@ async def async_swap_options(
             chosen.append((dish, ""))
     meals = dinners(day)
     now = day_cost(plan, day)
+    # Items other dinners use too: what changes there depends on whole packages, so the
+    # price step is about ("cirka"); the toast after the swap says the plan's real price.
+    shared = {
+        str((line.get("product") or {}).get("id") or "").lower()
+        for line in plan["shopping"]
+        if not line.get("skipped") and any(ref[0] != day["date"] for ref in line.get("for") or [])
+    } - {""}
+    mixed = any(
+        ref[0] == day["date"]
+        for line in plan["shopping"]
+        if not line.get("skipped") and len({r[0] for r in line.get("for") or []}) > 1
+        for ref in line["for"]
+    )
     return [
         {
             **option(dish, why),
+            "estimate": mixed or any(key in shared for key, _n, _p in dish.basket),
             # What the plan costs more (or less) with it, about: the old dish's own items
             # leave. None when it can't be told (a shop without prices, a recipe to write).
             "extra": round(

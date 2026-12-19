@@ -3097,13 +3097,15 @@ class Rema1000Panel extends HTMLElement {
     m.error = null;
     this._renderModal();
     try {
-      const was = this._sentLines(this._planById(m.planId));
+      const was = this._sentLines(this._planById(m.planId)), cost = this._planById(m.planId)?.total;
       const plan = await this._ws("middagsro/swap", { plan_id: m.planId, date: m.date, option, leftovers: m.mode || "day" });
       if (!this._viewingLatest && this._plan?.id === plan.id) this._plan = plan;
       this._modal = null;
       this._renderModal();
       await this._load();
-      this._say(`${option.dish} er sat på ${dateLabel(m.date).toLowerCase()}.${this._takenOff(was, plan)}`, before);
+      // The real price step, now the list is made (the option's was about).
+      const step = this._hasPrices() && cost != null && plan.total != null ? priceStep(plan.total - cost) : "";
+      this._say(`${option.dish} er sat på ${dateLabel(m.date).toLowerCase()}.${step ? ` Madplanen koster nu ${kr(plan.total)} (${step}).` : ""}${this._takenOff(was, plan)}`, before);
     } catch (err) {
       m.busy = null;
       m.error = dansk(err);

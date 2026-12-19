@@ -6,12 +6,14 @@ from unittest.mock import MagicMock
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.middagsro import planedit as pe
+from custom_components.middagsro import candidates as cd, planedit as pe
 from custom_components.middagsro.mealplan import recipe_factor
 from custom_components.middagsro.recipes import recipe_to_day
 from homeassistant.core import HomeAssistant
 
 from .conftest import make_plan
+from .test_make import products, storage_contents  # noqa: F401 - their week
+from .test_mealplan import FakeAI, _generate
 from .test_week45 import _search
 
 RECIPE = {
@@ -84,3 +86,19 @@ async def test_a_swapped_dish_does_not_keep_the_old_words(
     stored["days"][0].update(dish="Karbonader", ingredients=[{"name": "æg", "amount": "1 stk"}])
     plan = await pe.async_sync_plan(planner, "w")
     assert [line["name"] for line in plan["shopping"]] == ["Æg"]
+
+
+async def test_a_swap_price_is_said_as_about_when_items_are_shared(
+    hass: HomeAssistant, init_integration: MockConfigEntry, ai_task: str
+) -> None:
+    """The dinner's items are on lines other dinners use too: the step can't be told to the
+    krone (whole packages), so the option says "cirka"."""
+    planner = init_integration.runtime_data.planner
+    await _generate(planner, FakeAI({"days": [{"date": "2026-10-18", "id": "r1"}]}))
+    plan = planner.store.latest_plan
+    assert plan is not None
+    day = plan["days"][0]
+    for line in plan["shopping"]:
+        line["for"] = [[day["date"], 0], ["2026-10-19", 0]]
+    options = await cd.async_swap_options(planner, plan, day)
+    assert options and all(o["estimate"] for o in options if o["extra"] is not None)
