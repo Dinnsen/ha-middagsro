@@ -84,7 +84,7 @@ _SNACK = re.compile(
 )
 # A side on its own, when there is nothing in it to make it a dinner.
 _SIDE = re.compile(
-    r"^(?:rösti|råkost|coleslaw|kartoffelmos|mos\b|brød|salat|bagte?|ristede?|stegte?|sprøde?|syltede?|brunede|kogte"
+    r"^(?:r[öø]sti|råkost|coleslaw|kartoffelmos|mos\b|brød|salat|bagte?|ristede?|stegte?|sprøde?|syltede?|brunede|kogte"
     r"|grillede?|smørdampede?|hasselback|små|nye|cremet|sommer|grøn)\b",
 )
 

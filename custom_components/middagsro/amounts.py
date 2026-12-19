@@ -28,6 +28,7 @@ from .ingredients import (
     Spec,
     spec_for,
 )
+from .lexicon import parts
 from .words import _tokens
 
 _LOGGER = logging.getLogger(__name__)
@@ -105,9 +106,9 @@ _PIECE_WORDS = {
     "figner": 50, "blomme": 60, "blommer": 60, "melon": 1500, "vandmelon": 3000, "pomelo": 900,
     "grapefrugt": 300, "squash": 300, "hokkaido": 1200, "græskar": 1500, "knoldselleri": 700,
     "schnitzel": 130, "schnitzler": 130, "fiskefrikadeller": 60, "frikadeller": 60, "falafel": 25,
-    "rösti": 60, "croissant": 60, "croissanter": 60, "toastbrød": 30, "bolle": 60, "boller": 60,
+    "røsti": 60, "croissant": 60, "croissanter": 60, "toastbrød": 30, "bolle": 60, "boller": 60,
     "gyoza": 20, "gyozas": 20, "dumpling": 25, "dumplings": 25, "forårsrulle": 60, "forårsruller": 60,
-    "wonton": 15, "wontons": 15, "dimsum": 25,
+    "wonton": 15, "wontons": 15, "dimsum": 25, "vaniljestang": 2.5, "vaniljestænger": 2.5,
 }  # fmt: skip
 _PIECE_KEYS = {
     "svinekoteletter": 100, "nakkekoteletter": 130, "torsk": 100, "fiskefilet": 100, "laks": 100,
@@ -340,7 +341,9 @@ def share(
                 count += quantity
             continue
         if part in size and size[part] > 0:  # both in grams, both in pieces
-            count, slack = count + quantity / size[part], max(slack, 0.05)
+            # A whole duck "på ca. 3 kg" is one duck of 2.4 kg: animals aren't cut to weight.
+            loose = _WHOLE_SLACK if part == "g" and whole(name, underline) else 0.05
+            count, slack = count + quantity / size[part], max(slack, loose)
             continue
         if part == "stk" and not size:
             count += quantity / _in_a_bunch(name, underline)
@@ -352,6 +355,27 @@ def share(
         else:
             count, slack = count + found[0], max(slack, found[1])
     return count, slack, sure
+
+
+_WHOLE_KEYS = frozenset({"and", "gås", "hel kylling", "perlehøne", "kalkun", "hel kalkun"})
+_WHOLE_SLACK = 0.35  # how much lighter than the recipe's weight a whole one may be
+
+
+def whole(name: str, underline: str | None = None) -> bool:
+    """Is a thing a whole animal or fish, bought as one whatever it weighs?"""
+    words = set(_tokens(f"{name} {underline or ''}"))
+    if set(parts(name)) & {
+        "bryst",
+        "lår",
+        "filet",
+        "vinge",
+        "inderfilet",
+        "kød",
+        "overlår",
+        "underlår",
+    }:
+        return False
+    return bool(words & {"hel", "hele", "helt"}) or spec_for(name).key in _WHOLE_KEYS
 
 
 def _in_a_bunch(name: str, underline: str | None) -> float:

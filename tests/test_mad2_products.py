@@ -45,7 +45,9 @@ async def test_a_whole_cod_is_not_twelve_packs_of_fillets() -> None:
 
 
 async def test_the_ducks_own_juices_are_not_bought_as_vegetable_stock() -> None:
-    """ "3 dl fond fra anden" (what the duck gives in the oven) -> GRØNTSAGSBOUILLON, sure."""
-    line = await _line("3 dl fond fra anden")
+    """ "3 dl fond fra anden" (what the duck gives in the oven) -> GRØNTSAGSBOUILLON, sure.
+    fix-mad2: it is not bought at all, like "sky fra stegen"."""
+    assert recipe_line(read_ingredients(["3 dl fond fra anden"])[0]) is None
+    line = await _line("3 dl andefond")
     name = (line.get("product") or {}).get("name", "")
     assert not (line["confidence"] == "high" and "GRØNTSAG" in name), name

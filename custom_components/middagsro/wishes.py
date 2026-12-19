@@ -817,12 +817,8 @@ def _marks(text: str, days: list[date]) -> str:
     low = re.sub(r"[a-zæøå]+\.?", named, low)
     # "Juleaften er vi 8" is about the 24th, and no other day ("2. juledag" before "juledag").
     for pattern, number, month in _FEASTS:
-        low = pattern.sub(
-            lambda _, n=number, m=month: mark(
-                next((d for d in days if d.day == n and d.month == m), None)
-            ),
-            low,
-        )
+        feast = next((d for d in days if d.day == number and d.month == month), None)
+        low = pattern.sub(mark(feast), low)
 
     def group(wanted: Iterable[int]) -> str:
         return " ".join(mark(d) for d in days if d.weekday() in wanted) or f" {_DAY}x "

@@ -272,6 +272,8 @@ _CUT = _set(
     "skal hoved"
 )
 _COOKED = _set("kogt stegt ristet bagt rå")
+# Sold whole or in parts, and a recipe that says whole means it.
+_WHOLE = _FISH | _set("and gås kylling kalkun høne perlehøne")
 _SIZE = _set("lille stor ny bred tynd tyk lang fin grov")
 _LOAVES = _set(
     "brød rugbrød franskbrød toast madbrød fladbrød pita naan baguette ciabatta focaccia bolle"
@@ -664,6 +666,9 @@ def _needed(part: str, asked: Asked) -> bool:
     if part in asked.joined:  # one word is a name, not what to do: "stang" of "stangbønner"
         return True
     things = asked.parts
+    if part == "hel" and things & _WHOLE:
+        return True  # a whole cod, to boil with head and bones, is no fillet
+
     for strict_of, strict in _STRICT:
         if part in strict and things & strict_of:
             # A whole breast or tenderloin is cut at home; diced beef is bought diced.

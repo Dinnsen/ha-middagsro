@@ -669,6 +669,13 @@ _FORM_FRESH = {"frisk", "friske", "fersk", "ferske"}
 _FORM_DRIED = {"tørret", "tørrede", "stødt", "pulver", "krydderi"}
 _FORM_CANNED = {"dåse", "dåser", "konserves", "glas"}
 _BOUILLON = re.compile(r"bouil[li]on|fond\b")
+# What the dinner gives itself: "3 dl fond fra anden", "sky fra stegen", "lidt pastavand".
+_OWN_JUICES = re.compile(
+    r"^(?:\w+ )?(?:sky|skyen|fond|fonden|fedt|fedtet|\w*fedt|stegesky|stegefond|saft|saften|kogevand\w*|vand\w*|væde\w*|sovs\w*)"
+    r"(?: \w+)? fra (?:stegen|steg|anden|gåsen|kyllingen|kalkunen|fadet|panden|gryden|bradepanden|kødet|retten"
+    r"|kartoflerne|pastaen|risene|risen|grøntsagerne|fisken|flæsket|svinestegen|ribbenstegen)\b"
+    r"|^(?:lidt |noget )?(?:pastavand|pastavandet|kogevand|kogevandet|kartoffelvand|kartoffelvandet)\b"
+)
 
 
 @dataclass
@@ -717,6 +724,8 @@ def spec_for(
     cleaned = ingredient_name(raw)
     if is_tap_water(cleaned):
         return Spec(key="vand", kinds=frozenset(), form="any", skip="water")
+    if _OWN_JUICES.search(cleaned.lower()):
+        return Spec(key=_normal(cleaned), kinds=frozenset(), form="any", skip="from the dish")
     words = _tokens(cleaned)
     while len(words) > 1 and words[0] in _HEDGES:
         words = words[1:]
