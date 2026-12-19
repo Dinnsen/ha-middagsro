@@ -33,10 +33,7 @@ def _on_supervisor(hass: HomeAssistant) -> bool:
     try:
         from homeassistant.helpers.hassio import is_hassio  # noqa: PLC0415
     except ImportError:  # pragma: no cover - older Home Assistant
-        try:
-            from homeassistant.components.hassio import is_hassio  # noqa: PLC0415
-        except ImportError:
-            return False
+        return False
     return bool(is_hassio(hass))
 
 
