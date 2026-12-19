@@ -25,6 +25,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+import hashlib
+import json
 import logging
 import re
 from typing import TYPE_CHECKING, Any, Protocol
@@ -655,15 +657,21 @@ def dish_conflicts(dish: Mapping[str, Any], settings: Mapping[str, Any]) -> list
 _ENDINGS = ("erne", "ene", "en", "et", "ne", "er", "n", "r")
 
 
-def _named_by(name: str, word: str) -> bool:
+def _named_by(name: str, word: str, *, whole: bool = False) -> bool:
     """Is a word of a dish's texts an ingredient's name, or a shorter name for it ("fløden"
-    for "madlavningsfløde")?"""
+    for "madlavningsfløde")? ``whole``: only its own whole word ("kokosfløden" for
+    "kokosfløde", never "fløde")."""
     last = (tokens(word) or [""])[-1]
     forms = {
         last,
         *(last[: -len(e)] for e in _ENDINGS if last.endswith(e) and len(last) - len(e) > 2),
     }
-    return any(t.endswith(form) for t in tokens(name) for form in forms if len(form) > 2)
+    return any(
+        t == form if whole else t.endswith(form)
+        for t in tokens(name)
+        for form in forms
+        if len(form) > 2
+    )
 
 
 def _free_version(name: str, rule: str) -> bool:
@@ -674,11 +682,15 @@ def _free_version(name: str, rule: str) -> bool:
 
 def _covers(name: str, word: str, why: str, settings: Mapping[str, Any]) -> bool:
     """Is a word of a dish's texts this ingredient: named by it, and the ingredient is the
-    food that gives the same reason, or its free-from version?"""
+    food that gives the same reason (then it is told by itself), or its free-from version
+    named by its own whole word ("kokosfløden"; a bare "fløde", "revet ost" or "mælk" is the
+    real food, whatever else ends the same way)?"""
     if not _named_by(name, word):
         return False
+    if why in look({"name": name}, settings).why:
+        return True
     rule = next((r for r, label in FOOD_LABELS.items() if label == why), "")
-    return why in look({"name": name}, settings).why or bool(rule and _free_version(name, rule))
+    return bool(rule and _free_version(name, rule) and _named_by(name, word, whole=True))
 
 
 def dish_free_words(dish: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, list[str]]:
@@ -702,7 +714,9 @@ def dish_free_words(dish: Mapping[str, Any], settings: Mapping[str, Any]) -> dic
         )
         for word in finds(_dish_text(text), "gluten")
         if not any(
-            _named_by(name, word) and (has_food(name, "gluten") or _free_version(name, "gluten"))
+            _named_by(name, word)
+            and (has_food(name, "gluten") or _named_by(name, word, whole=True))
+            and (has_food(name, "gluten") or _free_version(name, "gluten"))
             for name in names
         )
     ]
@@ -981,64 +995,183 @@ def _is_chosen(line: Mapping[str, Any], settings: Mapping[str, Any]) -> bool:
     )
 
 
-def _mark_days(
-    plan: dict[str, Any],
-    settings: Mapping[str, Any],
-    declared: Mapping[str, str] | None,
-    today: str,
-    shop: str = REMA_SHOP,
-) -> None:
-    """Write on the dinners to come what doesn't suit the family: by what is bought for
-    them, and by their ingredients for what is in the house or isn't on the list."""
+def _lines_for(plan: Mapping[str, Any]) -> dict[tuple[str, int], dict[str, Any]]:
+    """A plan's lines by the ingredient they are bought for: (date, index)."""
     lines: dict[tuple[str, int], dict[str, Any]] = {}
     for line in plan.get("shopping") or []:
         if isinstance(line, dict):
             for ref in line.get("for") or []:
                 if isinstance(ref, (list, tuple)) and len(ref) == 2:
                     lines.setdefault((str(ref[0]), ref[1]), line)
-    for day in plan.get("days") or []:
-        if not isinstance(day, dict):
+    return lines
+
+
+def is_leftovers(day: Mapping[str, Any]) -> bool:
+    """Is a dinner the rest of another one?"""
+    return bool(day.get("uses_leftovers_from")) or day.get("type") == "rester"
+
+
+def days_of(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Every dinner of a plan, of every kind: to come and eaten, a freezer plan's dishes
+    (their dates mean nothing), leftovers, guests, the family's own words, a saved recipe,
+    and the days skipped, kept aside to be taken back."""
+    days = [day for day in plan.get("days") or [] if isinstance(day, dict)]
+    for aside in (plan.get("skipped_days") or {}).values():
+        if isinstance(aside, dict) and isinstance(aside.get("day"), dict):
+            days.append(aside["day"])
+    return days
+
+
+def made_of(
+    plan: Mapping[str, Any],
+    day: Mapping[str, Any],
+    others: Iterable[Mapping[str, Any]] = (),
+) -> list[tuple[Mapping[str, Any], Mapping[str, Any]]]:
+    """What a dinner is made of, as the dinners it is cooked as, each with its plan: the
+    day itself, and for leftovers (no ingredients of their own) the day they are the rest
+    of - in this plan or another (``others``); without one ("Rester fra ugen"), the dinners
+    before it that made leftovers."""
+    found: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = [(plan, day)]
+    seen = {id(day)}
+    at = 0
+    while at < len(found):
+        where, one = found[at]
+        at += 1
+        if not is_leftovers(one):
             continue
+        source = str(one.get("uses_leftovers_from") or "")
+        if source:
+            sources = [
+                (each, other)
+                for each in (where, *others)
+                for other in each.get("days") or []
+                if isinstance(other, dict)
+                and other.get("date") == source
+                and not (is_leftovers(other) and not other.get("uses_leftovers_from"))
+            ][:1]
+        else:
+            sources = [
+                (where, other)
+                for other in where.get("days") or []
+                if isinstance(other, dict)
+                and other.get("makes_leftovers")
+                and str(other.get("date") or "") < str(one.get("date") or "")
+            ]
+        for each, other in sources:
+            if id(other) not in seen:
+                seen.add(id(other))
+                found.append((each, other))
+    return found
+
+
+def side_texts(item: Mapping[str, Any]) -> list[str]:
+    """What a recipe's line says besides its name and product, read by the same judge:
+    its notes ("2 spsk olie (gerne sesamolie)") and the words of its amount ("1 ds
+    kokosmælk")."""
+    texts = [part.strip() for part in str(item.get("note") or "").split(";")]
+    amount = str(item.get("amount") or "")
+    texts += [amount] if re.search(r"[a-zæøå]{3}", clean(amount)) else []
+    return [text for text in texts if text]
+
+
+def dish_print(plan: Mapping[str, Any], day: Mapping[str, Any]) -> str:
+    """What a dinner is, as the family saw it when they said yes to it: its name, what
+    it is made of (``made_of``: the ingredients' names and notes, the steps and the tip).
+    The amounts aren't in it: the household follows them."""
+    said = [
+        [
+            str(one.get("dish") or ""),
+            [
+                [str(i.get("name") or ""), str(i.get("note") or "")]
+                for i in one.get("ingredients") or []
+                if isinstance(i, dict)
+            ],
+            [str(s.get("text") or "") for s in one.get("steps") or [] if isinstance(s, dict)],
+            str(one.get("tip") or ""),
+        ]
+        for _where, one in made_of(plan, day)
+    ]
+    return hashlib.sha1(json.dumps(said, ensure_ascii=False).encode()).hexdigest()[:12]
+
+
+def keep_day(plan: Mapping[str, Any], day: dict[str, Any], why: list[str]) -> None:
+    """The family has a dinner though it doesn't suit them, for the reasons they were shown:
+    for this dish as it is written now (``dish_print``). Another recipe of the same name
+    ("Skriv opskriften igen", a dish swapped back) is asked about again."""
+    day["unsafe_ok"] = {"dish": day.get("dish"), "why": why, "print": dish_print(plan, day)}
+
+
+def _day_yes(plan: Mapping[str, Any], day: Mapping[str, Any]) -> list[str]:
+    """The reasons a dinner has the family's yes for, as it is now."""
+    yes = day.get("unsafe_ok") or {}
+    if yes.get("dish") != day.get("dish"):
+        return []
+    if yes.get("print") and yes["print"] != dish_print(plan, day):
+        return []
+    return list(yes.get("why") or [])
+
+
+def _mark_days(
+    plan: dict[str, Any],
+    settings: Mapping[str, Any],
+    declared: Mapping[str, str] | None,
+    shop: str = REMA_SHOP,
+    others: Iterable[Mapping[str, Any]] = (),
+) -> None:
+    """Write on every dinner what doesn't suit the family (``days_of``: of every kind and
+    date), by what it is made of (``made_of``): what is bought for it, its ingredients'
+    names and every other word of them (``side_texts``) for what is in the house or isn't
+    on the list, and what the dish itself says."""
+    others = list(others)
+    lines = {id(plan): _lines_for(plan)}
+    names = {label: WHAT[rule] for rule, label in FOOD_LABELS.items()}
+    for day in days_of(plan):
         day.pop("unsafe", None)
         day.pop("may", None)
-        if str(day.get("date") or "") < today:
-            continue
         found: dict[str, list[str]] = {}
         maybe: dict[str, list[str]] = {}
-        for index, item in enumerate(day.get("ingredients") or []):
-            if not isinstance(item, dict) or not item.get("name"):
-                continue
-            line = lines.get((str(day.get("date")), index))
-            bought = line is not None and bool(_product_text(line)) and not line.get("have")
-            thing = {**(line or {}), "name": item["name"]} if bought else {"name": item["name"]}
-            yes = (line or {}).get("unsafe_ok") or {}
-            fine = (
-                yes.get("why") or []
-                if line is not None and yes.get("for") == product_key(line, shop)
-                else []
-            )
-            looked = look(thing, settings, declared)
-            for why in looked.why:
-                if why not in fine and not why.startswith("skal være"):
-                    found.setdefault(why, []).append(str(item["name"]))
-            for what in looked.may:
-                maybe.setdefault(what, []).append(str(item["name"]))
-        # The dish itself, as the recipe screen reads it: its name, steps and tip
-        # ("Rør peanutbutter i ..." isn't always among the ingredients).
-        for what, why in dish_conflicts(day, settings):
-            if what not in found.setdefault(why, []):
-                found[why].append(what)
-        for what, words in dish_free_words(day, settings).items():
-            maybe.setdefault(what, []).extend(words)
+        kept: set[str] = set()
+        for where, one in made_of(plan, day, others):
+            kept |= set(_day_yes(where, one))
+            if id(where) not in lines:
+                lines[id(where)] = _lines_for(where)
+            for index, item in enumerate(one.get("ingredients") or []):
+                if not isinstance(item, dict) or not item.get("name"):
+                    continue
+                line = lines[id(where)].get((str(one.get("date")), index))
+                bought = line is not None and bool(_product_text(line)) and not line.get("have")
+                thing = {**(line or {}), "name": item["name"]} if bought else {"name": item["name"]}
+                yes = (line or {}).get("unsafe_ok") or {}
+                fine = (
+                    yes.get("why") or []
+                    if line is not None and yes.get("for") == product_key(line, shop)
+                    else []
+                )
+                looked = look(thing, settings, declared)
+                for why in looked.why:
+                    if why not in fine and not why.startswith("skal være"):
+                        found.setdefault(why, []).append(str(item["name"]))
+                for what in looked.may:
+                    maybe.setdefault(what, []).append(str(item["name"]))
+                for text in side_texts(item):
+                    said = look({"name": text}, settings)
+                    for why in said.why:
+                        found.setdefault(why, []).append(f"{item['name']} ({text})")
+                    for what in said.may:
+                        maybe.setdefault(what, []).append(f"{item['name']} ({text})")
+            # The dish itself, as the recipe screen reads it: its name, steps and tip
+            # ("Rør peanutbutter i ..." isn't always among the ingredients).
+            for what, why in dish_conflicts(one, settings):
+                if what not in found.setdefault(why, []):
+                    found[why].append(what)
+            for what, words in dish_free_words(one, settings).items():
+                maybe.setdefault(what, []).extend(words)
         if maybe:
             day["may"] = [
                 {"what": what, "items": list(dict.fromkeys(items))[:4]}
                 for what, items in maybe.items()
             ]
-        yes = day.get("unsafe_ok") or {}
-        kept = yes.get("why") or [] if yes.get("dish") == day.get("dish") else []
-        names = {label: WHAT[rule] for rule, label in FOOD_LABELS.items()}
-        if left := {why: items for why, items in found.items() if why not in kept}:
+        if left := {why: items for why, items in found.items() if items and why not in kept}:
             day["unsafe"] = [
                 {"why": why, "what": names.get(why, why), "items": list(dict.fromkeys(items))[:4]}
                 for why, items in left.items()
@@ -1052,12 +1185,17 @@ def mark_plan(
     declared: Mapping[str, str] | None = None,
     today: str = "",
     shop: str = REMA_SHOP,
+    others: Iterable[Mapping[str, Any]] = (),
 ) -> None:
-    """Look at a whole plan: its lines (``mark_line``) and its dinners from ``today`` on."""
+    """Look at a whole plan: its lines (``mark_line``) and every dinner of it. ``others``:
+    the family's other plans, where a leftovers day's dinner may be. ``today`` is no
+    longer read: a dinner eaten, or a freezer dish dated by when it was planned, is told
+    too (the panel shows the marks of the days to come)."""
+    del today
     for line in plan.get("shopping") or []:
         if isinstance(line, dict):
             mark_line(line, settings, approved, declared, shop)
-    _mark_days(plan, settings, declared, today, shop)
+    _mark_days(plan, settings, declared, shop, others)
 
 
 class _Planner(Protocol):

@@ -862,9 +862,8 @@ class RemaPlanStore:
 
     def mark(self, plan: dict[str, Any]) -> None:
         """Look a plan through for what the family can't have (safety.py)."""
-        today = dt_util.now().date().isoformat()
         texts = self.declarations.texts
-        mark_plan(plan, self.settings, self.approved, texts, today, self.dealer)
+        mark_plan(plan, self.settings, self.approved, texts, shop=self.dealer, others=self.plans)
 
     async def async_save(self) -> None:
         """Write to disk."""

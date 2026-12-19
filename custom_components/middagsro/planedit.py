@@ -43,7 +43,7 @@ from .mealplan import (
 )
 from .needs import async_sync, cooked_day, follow_dinners, in_pantry, know_lines, line_of, take_off
 from .recipes import async_save_recipe, favorite_recipe, find_recipe, recipe_from_day
-from .safety import approve, as_shown, heard, shop_of, take_back, unheard
+from .safety import approve, as_shown, heard, keep_day, shop_of, take_back, unheard
 from .words import pantry_words
 
 _LOGGER = logging.getLogger(__name__)
@@ -529,7 +529,7 @@ async def async_keep_day(
         return plan
     else:
         _same_dish(day, dish)
-        day["unsafe_ok"] = {"dish": day.get("dish"), "why": why}
+        keep_day(plan, day, why)
     await planner.store.async_save()
     planner._notify()
     return plan
