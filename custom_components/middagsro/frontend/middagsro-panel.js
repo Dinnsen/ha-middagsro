@@ -1003,8 +1003,12 @@ class Rema1000Panel extends HTMLElement {
   // What the family can't have is saved at once: a tick that waits for "Gem" protects no one.
   _saveFood() {
     const form = this._form, base = this._formBase;
-    const changed = () => JSON.stringify(this._form) !== JSON.stringify(this._formBase);
-    if (FOOD_KEYS.every((key) => JSON.stringify(form[key]) === JSON.stringify(base[key]))) return;
+    const changed = () => this._formChanged();
+    if (FOOD_KEYS.every((key) => JSON.stringify(form[key]) === JSON.stringify(base[key]))) {
+      this._dirty = changed(); // written back as it was: nothing waits to be saved
+      this._updateSettingsSavebar();
+      return;
+    }
     const settings = { ...base, ...Object.fromEntries(FOOD_KEYS.map((key) => [key, form[key]])) };
     this._run(async () => {
       try {
@@ -1021,9 +1025,15 @@ class Rema1000Panel extends HTMLElement {
     });
   }
 
+  // Is anything in the form not saved?
+  _formChanged() {
+    const form = this._form || {}, base = this._formBase || {};
+    return [...new Set([...Object.keys(form), ...Object.keys(base)])].some((key) => JSON.stringify(form[key]) !== JSON.stringify(base[key]));
+  }
+
   // What Middagsro makes of the family's own words, as they write them.
   _readFoodSoon() {
-    this._dirty = true;
+    this._dirty = this._formChanged();
     this._updateSettingsSavebar();
     clearTimeout(this._toldTimer);
     this._toldTimer = setTimeout(async () => {
@@ -9333,7 +9343,7 @@ Object.assign(V3_METHODS, {
         ${over ? '<div class="banner warn">Planen er over budget. Prøv at lave en ny, eller ret budgettet i indstillingerne.</div>' : ""}
         ${broken.length ? `<div class="banner warn">Planen holder ikke alt, I har bedt om:<ul class="checklist">${broken.map((c) => `<li class="bad">✗ ${esc(c.requirement)}</li>`).join("")}</ul>Tryk på retten for at skifte den ud, eller lav en ny madplan.</div>` : ""}
         ${waiting.length ? `<div class="banner warn">${waiting.length === 1 ? "1 ny ret venter" : `${waiting.length} nye retter venter`} på godkendelse: ${waiting.map((d) => esc(d.dish)).join(", ")}. Listen sendes først, når de er godkendt eller skiftet ud – tryk på retten.</div>` : ""}
-        ${latest ? planNotes(plan) : ""}${latest ? this._foodChecked(plan) : ""}
+        ${latest ? planNotes(plan) : ""}${this._foodChecked(plan)}
         ${this._planHelp ? '<p class="sub help-text">Tryk på en ret for at se opskriften, skifte den ud eller flytte den. 👍, 👎 og ♥ gemmer retten i opskriftsamlingen – tryk igen for at fortryde.</p>' : ""}
         ${latest ? this._inventoryUsage(plan) : ""}
         ${dragging ? `<p class="dnd-hint"><span class="dnd-ic"><svg viewBox="0 0 12 20" aria-hidden="true"><g fill="currentColor"><circle cx="3" cy="3" r="1.6"/><circle cx="9" cy="3" r="1.6"/><circle cx="3" cy="10" r="1.6"/><circle cx="9" cy="10" r="1.6"/><circle cx="3" cy="17" r="1.6"/><circle cx="9" cy="17" r="1.6"/></g></svg></span>Træk i håndtaget til venstre for at flytte en ret til en anden dag – de andre retter rykker med.</p>` : ""}
@@ -10624,13 +10634,13 @@ const SL_METHODS = {
     const swap = i.kind === "line" && !i.at && this._hasPrices() ? `<button class="sl-btn w" data-action="sl-swap" data-arg="${esc(i.key)}" ${busy}>Skift til en anden vare</button>` : "";
     const food = i.line || i.came, stops = i.line ? this._unsafe(i.line) : [];
     const note = stops.length
-      ? `<div class="banner error"><div><b>Passer ikke til: ${esc(stops.join(", "))}.</b> Den sendes ikke, før I siger ja. ${foodReads(this._state?.safety, i.line)}<div class="row wrap"><button class="btn small" data-action="sl-keep" data-arg="${esc(i.key)}" ${busy}>Køb den alligevel</button></div></div></div>`
+      ? `<div class="banner error"><div><b>Passer ikke til: ${esc(stops.join(", "))}.</b> Den sendes ikke, før I siger ja. ${foodReads(this._state?.safety, i.line)}<button class="sl-btn s w" data-action="sl-keep" data-arg="${esc(i.key)}" ${busy}>Køb den alligevel</button></div></div>`
       : this._foodNote(food) ? `<p>${this._foodNote(food)}${i.line?.unsafe_ok && !i.at ? ` <button class="link" data-action="review-unkeep" data-arg="${esc(`${i.plan}|${i.line.id}`)}" ${busy}>Fortryd</button>` : ""}</p>` : "";
     return this._slSheet(i.name, `<div class="sl-big"><span class="sl-im">${V3.pic(i.img, i.g)}</span><div>${i.sub ? `<p>${esc(i.sub)}</p>` : ""}<p class="sl-sum sl-num">${each ? `${i.about ? "ca. " : ""}${kr(each * qty)}` : "Pris kendes ikke"}</p><p class="sl-sm">${esc(about)}${i.at === "shop" ? ". Ret også antallet dér" : ""}</p></div></div>${note}
       ${fixed ? "" : `<div class="sl-step"><button data-action="sl-qty" data-arg="-1" aria-label="Færre" ${qty <= 1 ? "disabled" : ""}>−</button><b class="sl-num">${qty}</b><button data-action="sl-qty" data-arg="1" aria-label="Flere" ${qty >= 99 ? "disabled" : ""}>+</button></div>`}${swap}
+      ${this._slOwnProduct(i) ? this._contentsHtml(this._slOwnProduct(i)) : ""}
       ${fixed ? "" : `<p class="sl-lbl">Køb varen i</p><div class="sl-chips wrap">${this._slOrder([]).filter(Boolean).map((id) => `<button class="sl-chip" data-action="sl-switch" data-arg="${esc(i.key)}|${esc(id)}" aria-pressed="${id === i.shop}" ${busy}>${this._slLogo(id)}${esc(this._slShop(id))}${hit?.dealer_id === id ? ` <i>−${kr(hit.saving)}</i>` : ""}</button>`).join("")}</div>
-      <button class="sl-btn d w" data-action="sl-del" data-arg="${esc(i.key)}" ${busy}>Slet varen</button>`}
-      ${this._slOwnProduct(i) ? this._contentsHtml(this._slOwnProduct(i)) : ""}`);
+      <button class="sl-btn d w" data-action="sl-del" data-arg="${esc(i.key)}" ${busy}>Slet varen</button>`}`);
   },
 
   // The REMA product an item on Lister is, when it is bought at REMA (only REMA shows ingredients).
