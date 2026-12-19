@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import os
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -241,6 +242,7 @@ async def _restart(w: fs.World, hass_storage: Any, snap: Any) -> None:
     await hass.async_block_till_done()
     if isinstance(w.rema, fs.LocalList):
         w.rema.client = w.entry.runtime_data.client  # the list kept here: the new one's
+    w.planner.chains.async_offers = AsyncMock(return_value=[])  # as the world has it
 
 
 @pytest.mark.parametrize("state", list(z.STATES) if FULL else list(POWER))

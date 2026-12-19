@@ -118,7 +118,9 @@ class Tap:
         self, owner: Any, name: str, write: bool | None, error: type[Exception], pre: str = ""
     ) -> None:
         real = getattr(owner, name)
-        real = getattr(real, "tap_real", real)  # wrapped by an earlier Tap: the real one
+        real = (
+            vars(real).get("tap_real", real) if hasattr(real, "__dict__") else real
+        )  # wrapped before: the real one
 
         async def call(*args: Any, **kw: Any) -> Any:
             writes = args[0] != "GET" if write is None else write
