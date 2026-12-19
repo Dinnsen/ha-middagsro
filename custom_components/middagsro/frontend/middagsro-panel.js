@@ -5556,7 +5556,7 @@ class Rema1000Panel extends HTMLElement {
     }).join("");
     const head = stopped
       ? `${stopped === unsure.length ? "" : `${unsure.length - stopped} ${unsure.length - stopped === 1 ? "vare" : "varer"} bør tjekkes. `}${stopped === 1 ? "1 vare passer" : `${stopped} varer passer`} ikke til jer og sendes ikke, før I siger ja.`
-      : `Er det den rigtige vare? ${mode === "review" ? "Listen sendes, når I har svaret." : mode === "skip" ? "Ellers sendes den ikke med." : "Ellers sendes den som valgt."}`;
+      : `${unsure.some((l) => l.product) ? "Er det den rigtige vare?" : "Middagsro fandt ingen sikker vare. Find en, eller tryk Har det."} ${mode === "review" ? "Listen sendes, når I har svaret." : mode === "skip" ? "Ellers sendes den ikke med." : "Ellers sendes den som valgt."}`;
     const body = `<p class="rv-head">${bare ? "" : `<b>${unsure.length === 1 ? "1 vare bør tjekkes" : `${unsure.length} varer bør tjekkes`}.</b> `}${esc(head)}</p>
       <ul class="review">${items}</ul>
       ${unsure.length > 1 && unsure.some((l) => l.product && !this._unsafe(l).length) ? `<button class="btn small" data-action="review-keep-all" ${busy}>Alle er rigtige</button>` : ""}`;
@@ -12037,6 +12037,10 @@ const V3_STYLE = `
   .sl { --ok: color-mix(in srgb, var(--success-color, #2f9e55) 78%, var(--primary-text-color)); --okbg: color-mix(in srgb, var(--success-color, #2f9e55) 16%, transparent); font-size: 15px; line-height: 1.4; color: var(--primary-text-color); }
   .sl *, .sl *::before { box-sizing: border-box; }
   .sl button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; min-width: 0; touch-action: manipulation; }
+  /* The answers to "Tjek en vare" in a sheet are buttons, and look it. */
+  .sl .review-banner .btn { border: 1px solid var(--divider-color); background: var(--rema-card); border-radius: 10px; padding: 0 14px; font-weight: 600; }
+  .sl .review-banner .alt { background: var(--rema-subtle); border: 1px solid var(--divider-color); border-radius: 12px; padding: 6px 10px 6px 6px; }
+  .sl .review-banner .btn.primary { background: var(--rema-fill, var(--rema-accent)); border-color: transparent; color: var(--rema-on-accent, #fff); }
   .sl button:disabled { opacity: .55; cursor: default; }
   .sl button:focus-visible, .sl input:focus-visible { outline: 3px solid var(--rema-accent); outline-offset: 2px; }
   .sl h2, .sl h3, .sl p { margin: 0; }
