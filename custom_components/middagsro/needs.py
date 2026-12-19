@@ -1184,9 +1184,19 @@ def is_followed(plan: dict[str, Any]) -> bool:
     return any("for" in line for line in plan["shopping"])
 
 
-def know_lines(plan: dict[str, Any], settings: dict[str, Any]) -> None:
-    """Before a plan is changed: what every line of an older one is for, as it is now."""
-    if all("for" in line or not _from_dinner(line) for line in plan["shopping"]):
+def know_lines(plan: dict[str, Any], settings: dict[str, Any], fresh: Collection[str] = ()) -> None:
+    """Before a plan is changed: what every line of an older one is for, as it is now.
+
+    A plan from before 3.2 doesn't say what the family deleted from its list: what its
+    dinners use and the list doesn't have counts as taken off (``fresh``: the days that
+    just got a dish, which count as new), so nothing comes back by itself."""
+    first = (
+        not plan.get("followed")
+        and not is_followed(plan)
+        and any(_from_dinner(line) for line in plan["shopping"])
+    )
+    plan["followed"] = True
+    if not first and all("for" in line or not _from_dinner(line) for line in plan["shopping"]):
         return
     parts = _parts(plan, settings, ())
     things = _things([p for p in parts if not p.home])
@@ -1194,6 +1204,11 @@ def know_lines(plan: dict[str, Any], settings: dict[str, Any]) -> None:
     for thing in things:
         for line in thing.lines:
             line.setdefault("for", [p.ref for p in thing.parts])
+        dishes = sorted({p.dish for p in thing.parts if p.day["date"] not in fresh})
+        if first and not thing.lines and dishes and not _taken_off(plan, thing):
+            plan.setdefault("taken_off", []).append(
+                {"name": thing.names[0], "key": None, "dishes": dishes, "beside": {}}
+            )
 
 
 # ------------------------------------------------------------------ the one sync
@@ -1213,8 +1228,14 @@ async def async_sync(
         return []
     settings = planner.store.settings
     fresh = set(new_days or ())
+    know_lines(plan, settings, fresh)
+    await planner.async_settle_sending(plan)
+    retry = []
     for line in plan["shopping"]:
-        line.pop("stuck", None)
+        if line.pop("stuck", None) and line.get("skipped") and line.get("sent"):
+            retry.append(line)  # "Har det" on a sent item, when the shop didn't answer
+    if again := [x for x in plan["shopping"] if x.pop("put_again", None) and not x.get("sent")]:
+        await planner.async_put_again(plan, again)
     follow_dinners(plan, settings)
     left: dict[int, dict[str, Any]] = {}
     learn_holds(planner.store, plan)
@@ -1230,7 +1251,8 @@ async def async_sync(
             left |= {id(line): line for line in change.left}
         for line in plan["shopping"]:
             left.pop(id(line), None)
-        if not await _async_take_back(planner, plan, list(left.values()), change.lower):
+        gone, retry = [*left.values(), *retry], []
+        if not await _async_take_back(planner, plan, gone, change.lower):
             break
     _drop_at_home(plan)
     _update_total(plan)
@@ -1373,7 +1395,11 @@ async def _async_take_back(
     lower: list[tuple[dict[str, Any], int, dict[str, float]]],
 ) -> bool:
     """Take what was sent and isn't needed off the shop's list. What is bought there, or
-    can't be reached, is back on the plan as it was. True when the plan must be looked at again."""
+    can't be reached, is back on the plan as it was. True when the plan must be looked at again.
+
+    Each row is noted on the plan (``taking``: how many should be left on the list) and
+    saved before the shop is written to, so a lost answer or a power cut is looked up on
+    the list the next time instead of taken off twice."""
     from .etilbud import etilbud_list  # noqa: PLC0415
     from .mealplan import list_entry  # noqa: PLC0415
 
@@ -1385,6 +1411,9 @@ async def _async_take_back(
         *lower,
     ]
     for line, count, need in jobs:
+        if line.get("sending"):
+            changed |= _put_back(plan, line)  # not known yet whether it got there
+            continue
         if not line.get("sent") or line.get("buy_at"):
             line.pop("etilbud", None)  # off that list too, by itself (etilbud.py)
             continue
@@ -1401,39 +1430,60 @@ async def _async_take_back(
         entry = list_entry(line)
         if count is not None and "product_id" in entry:
             entry["amount"] = int(line["packages"]) - count
+        if line.get("taking") is not None:
+            entry["until"] = line["taking"]
         rows.append((line, count, need, entry))
-    if not rows:
+    if not rows or planner._take_items is None:
         return changed
-    if planner._take_items is None:
-        return changed
+    away = [line for line, count, _need, _entry in rows if count is None and _off_plan(plan, line)]
+
+    async def noted(_items: list[dict[str, Any]]) -> None:
+        for line, _count, _need, entry in rows:
+            line["taking"] = entry.get("until")
+        for line in away:  # on the plan until it is known to be off the list
+            _put_back(plan, line)
+        await planner.store.async_save()
+
     try:
-        await planner._take_items([entry for *_row, entry in rows])
+        await planner._take_items([entry for *_row, entry in rows], noted)
     except (RemaError, HomeAssistantError) as err:
         _LOGGER.warning("Could not take the items off the list again: %s", err)
-        for line, *_rest in rows:
-            changed |= _put_back(plan, line)
-        return changed
     again = []
     for line, count, need, entry in rows:
         state = entry.get("state")
+        if state is None:
+            changed |= _put_back(plan, line)  # not taken off: tried again after the next change
+            continue
+        line.pop("taking", None)
         if state == "bought":
             line["bought"] = True
             changed |= _put_back(plan, line)
         elif count is None:
             line.pop("sent", None)
+            line.pop("stuck", None)
+            line["resent"] = int(line.get("resent") or 0) + 1  # sent again: a new transfer
+            if any(line is x for x in away):
+                plan["shopping"] = [x for x in plan["shopping"] if x is not line]
         elif state == "gone":
             line["sized"] = False  # the family changed that list itself: left as it is
         else:
             _lowered(line, count, need)
             if "product_id" not in entry:
                 again.append(line)  # only a name with its amount: written again with the new
-    for line in again:
-        try:
-            await planner._add_items([list_entry(line)])
-        except (RemaError, HomeAssistantError) as err:
-            _LOGGER.warning("Could not put %s back on the list: %s", line["name"], err)
-            line.pop("sent", None)  # in the basket again, to be sent
+    if again:
+        await planner.async_put_again(plan, again)
     return changed
+
+
+async def take_back(
+    planner: MealPlanner, plan: dict[str, Any], lines: list[dict[str, Any]]
+) -> None:
+    """Take sent lines that left the plan, or are left out, off the shop's list now."""
+    await _async_take_back(planner, plan, lines, [])
+
+
+def _off_plan(plan: dict[str, Any], line: dict[str, Any]) -> bool:
+    return not any(line is x for x in plan["shopping"])
 
 
 def _lowered(line: dict[str, Any], count: int, need: dict[str, float]) -> None:

@@ -363,12 +363,14 @@ async def test_move_with_a_webshops_basket(
     added: list[dict[str, Any]] = []
     taken: list[dict[str, Any]] = []
 
-    async def add(items: list[dict[str, Any]], on_added: Any) -> None:
+    async def add(items: list[dict[str, Any]], on_added: Any, before_write: Any = None) -> None:
         for item in items:
             added.append(item)
             on_added(item)
 
-    async def take(items: list[dict[str, Any]]) -> None:
+    async def take(items: list[dict[str, Any]], before_write: Any = None) -> None:
+        for item in items:
+            item["state"] = "off"
         taken.extend(items)
 
     bilka = SimpleNamespace(
@@ -396,7 +398,7 @@ async def test_move_with_a_webshops_basket(
     )
     assert back["moved"] == 1 and "Letmælk" in site.names()
     assert "cart" not in milk and milk["etilbud"]["on"] is True
-    assert taken == [{"product_id": 5, "name": "Letmælk", "amount": 1}]
+    assert taken == [{"product_id": 5, "name": "Letmælk", "amount": 1, "state": "off"}]
 
 
 async def test_own_product_is_remembered(
@@ -616,7 +618,8 @@ async def test_a_product_on_offer_keeps_its_link(
         patch.object(planner.chains, "async_offers", AsyncMock(return_value=found)),
         patch.object(planner.client, "async_get_offer_products", side_effect=products),
     ):
-        assert await shared.async_bring(planner, LIDL, [(None, r) for r in rows], [1] * 3) == [
+        rows_in = [(None, r) for r in rows]
+        assert await shared.async_bring(planner, LIDL, rows_in, [1] * 3, ["a", "b", "c"]) == [
             0,
             1,
             2,

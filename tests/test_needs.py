@@ -591,7 +591,9 @@ async def sent_plan(init_integration: MockConfigEntry) -> tuple[Any, dict[str, A
 
 
 def _shop(state: str) -> AsyncMock:
-    async def take(items: list[dict[str, Any]]) -> int:
+    async def take(items: list[dict[str, Any]], before_write: Any = None) -> int:
+        if before_write is not None:
+            await before_write(items)
         for one in items:
             one["state"] = state
         return len(items)

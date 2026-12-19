@@ -545,6 +545,17 @@ class ShoppingList:
             2,
         )
 
+    def held(self, item: dict[str, Any]) -> int:
+        """How many of an item ({product_id|name}) are on the list, not bought."""
+        product_id = item.get("product_id")
+        name = str(item.get("name") or "").strip().lower()
+        return sum(
+            int(row.amount or 0)
+            for row in self.items
+            if not row.bought
+            and (row.product_id == product_id if product_id else row.name.strip().lower() == name)
+        )
+
     def find(self, *, product_id: int | None, name: str | None) -> ShoppingListItem | None:
         """Find an existing item the way REMA's own web code does."""
         wanted = name.strip().lower() if name else None

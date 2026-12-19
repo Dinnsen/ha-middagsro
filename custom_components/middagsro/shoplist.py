@@ -20,7 +20,6 @@ from datetime import timedelta
 import logging
 import re
 from typing import TYPE_CHECKING, Any
-import uuid
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -591,10 +590,17 @@ async def _async_from_shared(
     matcher = ShopMatcher(planner, data.client) if data.client.has_prices else None
     moves: list[tuple[str, dict[str, Any], dict[str, Any] | None]] = []
     missing: list[str] = []
+    # Noted before the first write (how many the shop's list should have then), so a new
+    # try after a lost answer, or one whose last step failed, doesn't put them on twice.
+    returning: dict[str, Any] = shared.data.setdefault("returning", {})
+    there: list[str] = []
+    known = None
+    if any(item["client_id"] in returning for item in items):
+        known = await data.client.async_get_primary_list()
     for item in items:
         line = came.get(item["client_id"])
         name = item["name"].split(NOTE_SEP)[0]
-        put: dict[str, Any] = {"amount": item["count"], "transfer_id": f"move:{uuid.uuid4()}"}
+        put: dict[str, Any] = {"amount": item["count"], "transfer_id": f"move:{item['client_id']}"}
         product = None
         if line is not None and not line.get("buy_at") and target is entry:
             put = {**list_entry(line), **put}
@@ -618,14 +624,24 @@ async def _async_from_shared(
         if cart and not put.get("product_id"):
             missing.append(name)
             continue
+        note = returning.get(item["client_id"])
+        if note is not None and known is not None and known.held(put) >= int(note):
+            there.append(item["client_id"])  # it got there the last time
+            continue
         moves.append((item["client_id"], put, line))
-    there: list[str] = []
     ids = {id(put): client_id for client_id, put, _line in moves}
+
+    async def noted(puts: list[dict[str, Any]]) -> None:
+        for put in puts:
+            returning[ids[id(put)]] = put["want"]
+        await shared.async_save()
+
     try:
         if moves:
             await data.shopping_list.async_add_items(
                 [put for _client_id, put, _line in moves],
                 lambda put: there.append(ids[id(put)]),
+                noted,
             )
     finally:
         stamp = dt_util.now().isoformat()
@@ -635,6 +651,9 @@ async def _async_from_shared(
                 if put.get("product_id"):
                     line["chain_product_id"] = put["product_id"]
         await shared.async_take(there)
+        for client_id in there:
+            returning.pop(client_id, None)
+        await shared.async_save()
     return {"moved": len(there), "missing": missing}
 
 
@@ -652,6 +671,7 @@ async def _async_to_shared(
     here = data.shopping_list.data.items if data.shopping_list.data else []
     rows: list[tuple[dict[str, Any] | None, dict[str, Any]]] = []
     takes: list[dict[str, Any]] = []
+    keys: list[str] = []  # each row as the shop has it: the same in a new try
     if target is entry:
         items = [item for item in here if item.id in item_ids and not item.bought]
         came = _lines_of(planner, here)
@@ -663,6 +683,7 @@ async def _async_to_shared(
                     rows.append((its_plan, one))
                     count = int(one.get("packages") or 1) + (rest if n == 0 else 0)
                     takes.append({"id": item.id, "amount": max(1, count)})
+                    keys.append(f"{dealer_id}:{item.id}:{n}")
             else:
                 name = item.name.capitalize() if item.name.isupper() else item.name
                 line = {
@@ -676,6 +697,7 @@ async def _async_to_shared(
                 }
                 rows.append((None, line))
                 takes.append({"id": item.id, "amount": item.amount})
+                keys.append(f"{dealer_id}:{item.id}:0")
     else:
         for plan in planner.store.plans:
             for line in plan.get("shopping") or []:
@@ -688,11 +710,11 @@ async def _async_to_shared(
                             "amount": int(line.get("packages") or 1),
                         }
                     )
+                    keys.append(f"{dealer_id}:line:{line['id']}")
     if not rows:
         raise HomeAssistantError("Varerne er ikke længere på listen.")
-    there = await etilbud_list(hass).async_bring(
-        planner, dealer_id, rows, [take["amount"] for take in takes]
-    )
+    shared = etilbud_list(hass)
+    there = await shared.async_bring(planner, dealer_id, rows, [t["amount"] for t in takes], keys)
     if target is entry:
         # An item two lines share goes when both are there.
         waits = {take["id"] for n, take in enumerate(takes) if n not in there}
@@ -702,10 +724,27 @@ async def _async_to_shared(
             left = item.amount - sum(takes[n]["amount"] for n in there if takes[n]["id"] == item.id)
             await data.shopping_list.async_change_item(item.id, amount=max(1, left))
     else:
-        for n in there:
-            rows[n][1].pop("cart", None)
-        await planner.store.async_save()
-        await data.shopping_list.async_take_items([takes[n] for n in there])
+        # Out of the basket. Noted first, so a new try after a lost answer doesn't take
+        # them out twice (coordinator.py).
+        picked = [(rows[n][1], takes[n]) for n in there]
+        for line, take in picked:
+            if line.get("taking") is not None:
+                take["until"] = line["taking"]
+
+        async def noted(_items: list[dict[str, Any]]) -> None:
+            for line, take in picked:
+                line["taking"] = take.get("until")
+            await planner.store.async_save()
+
+        try:
+            await data.shopping_list.async_take_items([take for _line, take in picked], noted)
+        finally:
+            for line, take in picked:
+                if take.get("state"):
+                    line.pop("cart", None)
+                    line.pop("taking", None)
+            await planner.store.async_save()
+    await shared.async_brought(keys[n] for n in there)
     return {"moved": len(there), "missing": []}
 
 

@@ -430,6 +430,9 @@
     },
     "receipt_login_failed": {
       "message": "Kunne ikke hente kvitteringer: {error}"
+    },
+    "list_unread": {
+      "message": "{shop} svarer ikke, så det kan ikke ses, hvad der kom på listen sidst. Prøv igen om lidt."
     }
   },
   "issues": {

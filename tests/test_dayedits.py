@@ -147,30 +147,44 @@ async def test_written_day(
 async def test_unlisting(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock
 ) -> None:
-    """Only lines that were sent, also from a webshop's basket; REMA not answering leaves
-    the plan changed all the same."""
+    """Only lines that were sent, also from a webshop's basket. What REMA doesn't take off
+    stays sent on the plan, and is tried again at the next change."""
     planner = init_integration.runtime_data.planner
-    take = AsyncMock(return_value=1)
+
+    async def off(items: list[dict[str, Any]], before_write: Any = None) -> int:
+        for item in items:
+            item["state"] = "off"
+        return len(items)
+
+    take = AsyncMock(side_effect=off)
     planner._take_items = take
-    assert await planner.async_unlist([{"name": "x", "packages": 1}]) == 0
-    assert await planner.async_unlist([{"name": "x", "sent": SENT, "must_have": True}]) == 0
-    assert await planner.async_unlist([{"name": "x", "sent": SENT, "buy_at": "93f13"}]) == 0
+    plan = planner.store.get_plan("p")
+    await planner.async_unlist([{"name": "x", "packages": 1}], plan)
+    await planner.async_unlist([{"name": "x", "sent": SENT, "must_have": True}], plan)
+    await planner.async_unlist([{"name": "x", "sent": SENT, "buy_at": "93f13"}], plan)
     assert not take.called
     line = {"name": "Salt", "amount": 1, "unit": "pk", "packages": 1, "sent": SENT}
-    assert await planner.async_unlist([line]) == 1
-    take.assert_awaited_once_with([{"name": "Salt", "amount": 1}])
+    plan["shopping"].append(line)
+    await planner.async_unlist([line], plan)
+    take.assert_awaited_once()
+    assert take.call_args.args[0] == [{"name": "Salt", "amount": 1, "state": "off"}]
     assert "sent" not in line and line["resent"] == 1  # sent again, it is a new transfer
     take.side_effect = RemaError("nede")
-    assert await planner.async_unlist([{**line, "sent": SENT}]) == 0
+    line["sent"] = SENT
+    await planner.async_unlist([line], plan)
+    assert line["sent"] and line["stuck"]  # still on REMA's list: tried again
+    gone = {**line, "id": "gone", "sent": SENT}
+    await planner.async_unlist([gone], plan)
+    assert gone in plan["shopping"] and gone["stuck"]  # deleted here, not there: back
     planner._take_items = None
-    assert await planner.async_unlist([{**line, "sent": SENT}]) == 0
+    await planner.async_unlist([{**line, "sent": SENT}], plan)
     planner._take_items = take
     shop = planner.client
     planner.client = MagicMock(cart=object())
     take.reset_mock()
-    take.side_effect = None
-    assert await planner.async_unlist([{**line, "sent": SENT}]) == 1
-    assert take.called
+    take.side_effect = off
+    await planner.async_unlist([line], plan)
+    assert take.called and "sent" not in line
     planner.client = shop
 
 
@@ -179,13 +193,19 @@ async def test_review_and_delete_take_off_the_list(
 ) -> None:
     """Har det, Forkert vare and deleting a sent line take it off REMA's list too."""
     planner = init_integration.runtime_data.planner
-    take = AsyncMock(return_value=1)
+
+    async def off(items: list[dict[str, Any]], before_write: Any = None) -> int:
+        for item in items:
+            item["state"] = "off"  # as the list tells (coordinator.py)
+        return len(items)
+
+    take = AsyncMock(side_effect=off)
     planner._take_items = take
     await pe.async_review_line(planner, "p", "l0", "have")
     await pe.async_edit_line(planner, "p", "l2", delete=True)
     assert [c.args[0] for c in take.await_args_list] == [
-        [{"product_id": 30001, "amount": 1}],
-        [{"name": "Spaghetti", "amount": 1}],
+        [{"product_id": 30001, "amount": 1, "state": "off"}],
+        [{"name": "Spaghetti", "amount": 1, "state": "off"}],
     ]
 
 

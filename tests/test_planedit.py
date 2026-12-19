@@ -308,6 +308,7 @@ async def test_sync_shopping_follows_the_plan(
     tuesday["ingredients"] = [{"name": "hakket oksekød", "amount": "300 g"}]
     plan["shopping"].append({"name": "Gammel vare", "amount": 1, "unit": "pk", "search": "x",
                              "category": "Andet", "sent": "2026-10-18T10:00"})  # fmt: skip
+    plan["followed"] = True  # made by 3.2 (an older plan's missing items count as deleted)
     removed = await needs.async_sync(planner, plan)
     names = [line["name"] for line in plan["shopping"]]
     assert [line["name"] for line in removed] == ["Persille"]

@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from collections.abc import Iterable, Iterator
-from contextlib import suppress
+from contextlib import AsyncExitStack, suppress
 from datetime import UTC, datetime, timedelta
 import json
 import logging
@@ -68,6 +68,7 @@ DEBOUNCE = 2.0
 NOTE_SEP = " · "
 MAX_NAME = 250
 MAX_COUNT = 99
+_KEEP_MOVES = 200  # moves to eTilbudsavis remembered, for a new try
 MAX_LOOKUPS = 20  # offers whose products are looked up for one item
 _KEY = f"{DOMAIN}_etilbud"
 
@@ -653,9 +654,21 @@ class EtilbudList:
             return
         if not force and self._read_at and time.monotonic() - self._read_at < FRESH_SECONDS:
             return
-        async with self._lock:
-            if self.ready:
-                await self._async_guard(self._async_sync())
+        async with AsyncExitStack() as stack:
+            await self._async_lock_plans(stack)
+            async with self._lock:
+                if self.ready:
+                    await self._async_guard(self._async_sync())
+
+    async def _async_lock_plans(self, stack: AsyncExitStack) -> None:
+        """Following the list changes plans: not while a command changes them (lock.py).
+        In the shops' one order; a command that refreshes holds its own already."""
+        entries: list[RemaConfigEntry] = self.hass.config_entries.async_loaded_entries(DOMAIN)
+        locks = [entry.runtime_data.planner._send_lock for entry in entries]
+        if any(lock.held_here() for lock in locks):
+            return
+        for entry in sorted(entries, key=lambda entry: entry.entry_id):
+            await stack.enter_async_context(entry.runtime_data.planner._send_lock)
 
     async def _async_guard(self, job: Any) -> None:
         """Run a job; remember what went wrong, and a login that has run out."""
@@ -908,23 +921,37 @@ class EtilbudList:
         dealer_id: str,
         rows: list[tuple[dict[str, Any] | None, dict[str, Any]]],
         counts: list[int],
+        keys: list[str],
     ) -> list[int]:
         """Put items from a shop's own list on this one: (the plan, its line or an own item).
 
+        ``keys``: what each row is in the shop, the same in a new try. The items' ids are
+        saved under them before the first is written, so a try after a lost answer (or
+        one whose last step failed) finds them instead of putting them on twice; they
+        are forgotten with ``async_brought`` once the move is done.
         Returns the numbers of the rows that can be read back from the list.
         """
         if not self.ready:
             raise EtilbudError("Forbind først eTilbudsavis under Indstillinger.")
         there: list[int] = []
+        bringing: dict[str, str] = self.data.setdefault("bringing", {})
+        for key in keys:
+            bringing[key] = bringing.get(key) or str(uuid.uuid4())
+        for key in list(bringing)[: max(0, len(bringing) - _KEEP_MOVES)]:
+            del bringing[key]
         new = [
-            {**line, "packages": count, "etilbud": {"id": str(uuid.uuid4())}}
-            for (_plan, line), count in zip(rows, counts, strict=True)
+            {**line, "packages": count, "etilbud": {"id": bringing[key]}}
+            for (_plan, line), count, key in zip(rows, counts, keys, strict=True)
         ]
+        await self._store.async_save(self.data)
 
         async def bring() -> None:
             offers = await self._async_offers(planner, new)
             failure: EtilbudError | None = None
+            already = await self._async_read()
             for line in new:
+                if line["etilbud"]["id"] in already:
+                    continue  # it got there the last time
                 offer = await self._async_offer_of(planner, line, offers)
                 try:
                     await self._async_add(line_item(line, dealer_id, offer))
@@ -955,6 +982,16 @@ class EtilbudList:
         async with self._lock:
             await self._async_guard(bring())
         return there
+
+    async def async_save(self) -> None:
+        """Save what is kept about the list (``data``)."""
+        await self._store.async_save(self.data)
+
+    async def async_brought(self, keys: Iterable[str]) -> None:
+        """A move (``async_bring``) is done: its rows are forgotten."""
+        bringing = self.data.get("bringing") or {}
+        if any(bringing.pop(key, None) for key in keys):
+            await self._store.async_save(self.data)
 
     async def async_empty(
         self,
