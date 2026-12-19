@@ -234,7 +234,9 @@ def forget_calls(world: fs.World) -> None:
     """The mocks under the world note every call with what it was given: each save of the
     whole store (pytest-homeassistant's ``_async_write_data``) and every call to a shop's
     mocked client. A sweep makes hundreds of thousands, kept until the test ends: gigabytes
-    in a full sweep. Nothing reads them, so they are forgotten between runs."""
+    in a full sweep. eTilbudsavis' fake site notes every request too (``site.calls``).
+    Nothing reads them here, so they are forgotten between runs."""
+    world.site.calls.clear()
     write = vars(Store).get("_async_write_data")
     offers = getattr(world.planner.chains, "async_offers", None)
     for mocked in (getattr(write, "mock", write), world.planner.client, offers):

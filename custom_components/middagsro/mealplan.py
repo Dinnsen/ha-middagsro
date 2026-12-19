@@ -2311,9 +2311,12 @@ class MealPlanner(ProductMatcher):
                 # Counted first: a try that fails in any way still counts.
                 tries = int(plan.get("list_tries", 0) or 0) + 1
                 plan["list_tries"] = tries
+                try:
+                    await self.async_settle_etilbud(plan)  # eTilbudsavis: answers by itself
+                except Exception:
+                    _LOGGER.exception("eTilbudsavis is looked at again later")
                 if answers:
                     try:
-                        await self.async_settle_etilbud(plan)
                         if plan.get("follow"):
                             await self.async_follow([plan])  # a power cut came between
                         else:
