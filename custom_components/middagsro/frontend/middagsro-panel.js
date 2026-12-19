@@ -4770,8 +4770,7 @@ class Rema1000Panel extends HTMLElement {
       const food = m.mode === "source" && m.food ? plan?.days.find((d) => d.date === m.food) : null;
       const options = (m.options || []).map((o, i) => {
         const tags = [o.type === "vegetar" ? '<span class="badge eco">Vegetar</span>' : "", o.on_offer ? '<span class="badge offer">Tilbud</span>' : "",
-          o.mealie ? '<span class="badge mealie">Mealie</span>' : "", o.source === "ai" ? '<span class="badge">AI-opskrift</span>' : "",
-          o.feast ? `<span class="badge">${esc(o.feast)}</span>` : ""].join("");
+          o.mealie ? '<span class="badge mealie">Mealie</span>' : "", o.source === "ai" ? '<span class="badge">AI-opskrift</span>' : ""].join("");
         const facts = [o.total_minutes ? `${o.total_minutes} min` : "", priceStep(o.extra) ? `${priceStep(o.extra)}${o.estimate ? " (cirka)" : ""}` : ""].filter(Boolean).join(" · ");
         return `<button class="option" data-action="swap-pick" data-arg="${i}" ${dis}>
           <span class="option-dish"><b>${esc(o.dish)}</b>${tags}</span>
@@ -4789,7 +4788,7 @@ class Rema1000Panel extends HTMLElement {
         ${error}
         ${m.busy === "back" ? `<p class="muted">${spin("Gør dagen klar …")}</p>` : ""}
         <div class="options" aria-live="polite">${options || (m.busy === "options" ? `<p class="muted">${spin("Finder tre retter …")}</p>` : "")}</div>
-        ${FEAST_IDEAS[feast] && m.options && !m.options.some((o) => o.feast) ? `<p class="muted small feast-idea">Idé til ${esc(feast.toLowerCase())}: ${esc(FEAST_IDEAS[feast])}. Find en under Vælg i opskrifter, eller skriv den selv.</p>` : ""}
+        ${FEAST_IDEAS[feast] && m.busy !== "options" && !(m.options || []).some((o) => o.feast) ? `<p class="muted small feast-idea">Idé til ${esc(feast.toLowerCase())}: ${esc(FEAST_IDEAS[feast])}. Find en under Vælg i opskrifter${this._state?.ai_ready ? ", eller skriv den selv" : ""}.</p>` : ""}
         <div class="row wrap day-more">
           <button class="btn" data-action="swap-options" ${dis}>${aiLabel(m.options ? "Tre andre" : "Tre forslag")}</button>
           <label class="check"><input type="checkbox" data-action="day-veg" ${m.vegetarian ? "checked" : ""} ${dis}> Kun vegetar</label>
@@ -9360,10 +9359,10 @@ Object.assign(V3_METHODS, {
     const sites = (this._state.recipe_sites || []).filter((x) => chosen.includes(x.id)).map((x) => x.name);
     const noAi = !this._state.ai_ready || /ikke valgt en AI/i.test(made.why || "");
     const how = made.by !== "rules" ? ""
-      : noAi ? "Lavet uden AI: retterne er valgt blandt jeres opskrifter."
-        : `AI'en kunne ikke bruges${made.why ? ` (${esc(made.why)})` : ""}, så retterne er valgt blandt jeres opskrifter.`;
+      : noAi ? "Lavet uden AI: retterne er valgt blandt opskrifterne."
+        : `AI'en kunne ikke bruges${made.why ? ` (${esc(made.why)})` : ""}, så retterne er valgt blandt opskrifterne.`;
     const few = !made.few ? ""
-      : `Kun ${made.few === 1 ? "1 opskrift" : `${made.few} opskrifter`}${sites.length ? ` fra ${esc(slAnd(sites))}` : ""} passede, så nogle retter går igen.`;
+      : `Kun ${made.few === 1 ? "1 opskrift" : `${made.few} opskrifter`}${sites.length > 2 ? ` fra jeres ${sites.length} madsider` : sites.length ? ` fra ${esc(slAnd(sites))}` : ""} passede, så nogle retter går igen.`;
     return `<div class="banner info"><div>${how}${how && few ? " " : ""}${few}
       ${made.few ? `<div class="row wrap"><button class="btn small" data-action="recipes-find" ${busy}>Find flere opskrifter</button></div>` : ""}</div></div>`;
   },
@@ -9416,7 +9415,7 @@ Object.assign(V3_METHODS, {
     // Where the dishes come from, as it is: the shop's own recipes, the AI, or only the sites.
     const from = own ? `${genitive(this._shopName())} egne opskrifter er altid med.`
       : ai ? "Retterne kommer fra madsiderne, I vælger, og AI'en finder resten."
-        : "Retterne kommer fra de madsider, I vælger. Vælg mindst én.";
+        : `Uden en AI kommer retterne fra de madsider, I vælger${f.sites.size ? "" : ". Vælg mindst én"}.`;
     const stuck = !own && !ai && !f.sites.size;
     return `<div class="card first">
       <h2>Lav jeres første madplan</h2>
