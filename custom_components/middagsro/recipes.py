@@ -520,6 +520,10 @@ def recipe_to_day(recipe: dict[str, Any], day: dict[str, Any], factor: float = 1
         {
             **{k: v for k, v in i.items() if k not in ("link", "note")},
             "amount": scale_amount(i.get("amount") or "", factor),
+            # Rounded up ("4 stk" for 3 is 3, for 2.6 it is 3): the recipe's own amount and
+            # the factor, so more at the table later is counted from them, not from the
+            # rounded amount (needs.follow_leftovers).
+            **({"from_recipe": [i["amount"], round(factor, 4)]} if _rounded(i, factor) else {}),
             **({"note": note} if (note := _day_note(i.get("note") or "", scaled)) else {}),
             **({"trusted": True} if i.get("product") and is_trusted(i, recipe) else {}),
         }
@@ -543,6 +547,17 @@ def recipe_to_day(recipe: dict[str, Any], day: dict[str, Any], factor: float = 1
             day.pop(key, None)
     if scaled and recipe.get("servings"):
         day["servings"] = max(1, round(recipe["servings"] * factor))
+
+
+def _rounded(ingredient: dict[str, Any], factor: float) -> bool:
+    """Did scaling the ingredient's amount round it?"""
+    from .mealplan import parse_amount  # noqa: PLC0415
+
+    text = str(ingredient.get("amount") or "")
+    if abs(factor - 1) < 0.05 or not (parsed := parse_amount(text)):
+        return False
+    shown = parse_amount(scale_amount(text, factor))
+    return shown is not None and abs(shown[0] - parsed[0] * factor) > 0.001
 
 
 def is_trusted(ingredient: dict[str, Any], recipe: dict[str, Any]) -> bool:

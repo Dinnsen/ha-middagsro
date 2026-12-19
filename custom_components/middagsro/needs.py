@@ -215,7 +215,7 @@ def follow_leftovers(
             # From the amounts as written, so nothing is rounded twice.
             factor = meals / was
             day["ingredients"] = [
-                {**item, "amount": scale_amount(text, factor)}
+                {**item, "amount": _rescaled(item, text, factor)}
                 for item, text in zip(day.get("ingredients") or [], first["amounts"], strict=True)
             ]
             if day.get("recipe_id") and first["servings"]:
@@ -229,6 +229,15 @@ def follow_leftovers(
             day["cooked_for"]["first"] = first
         if eats := known.get("portions") or portions:
             day["cooked_for"]["portions"] = eats
+
+
+def _rescaled(item: dict[str, Any], text: str, factor: float) -> str:
+    """An amount for more (or fewer) at the table: from the recipe's own amount while the
+    amount is still the recipe's, so "4 stk" for 4 is 8 for 8, not 9 from a rounded 5."""
+    own = item.get("from_recipe")
+    if isinstance(own, list) and len(own) == 2 and scale_amount(str(own[0]), own[1]) == text:
+        return scale_amount(str(own[0]), float(own[1]) * factor)
+    return scale_amount(text, factor)
 
 
 def _guests(day: dict[str, Any], home: float | None) -> float:
@@ -947,6 +956,7 @@ def _settle(
             _write_packages(line, count)
             line["sized"] = True
             _judge(line, sure and known and not _unsaid(line, open_parts, missing))
+            _no_old_words(line, parts)
             _ask_for_product(line, thing, parts, change)
     if known and not wanted:
         _lower(need, fixed, name, piece_g, change, idle=all(p.stocked for p in parts))
@@ -1089,6 +1099,21 @@ def _new_line(
         line["buy_from"] = late
     change.match.append((line, part))
     return line
+
+
+def _no_old_words(line: dict[str, Any], parts: list[_Part]) -> None:
+    """A dinner swapped since: the line says nothing no dinner says now ("Æg til pensling"
+    for karbonader), when every dinner calls it the same and the family didn't name it."""
+    if any(line.get(key) for key in _OWN) or not parts or any(p.ingredient is None for p in parts):
+        return
+    names = {ingredient_name(p.name) for p in parts}
+    if len(names) != 1:
+        return
+    old = str(line["name"])
+    now = set().union(*(distinguishing_words(p.name, _spec(p.name)) for p in parts))
+    if set(distinguishing_words(old, _spec(old))) - now:
+        name = names.pop()
+        line["name"] = name[:1].upper() + name[1:]
 
 
 def _ask_for_product(

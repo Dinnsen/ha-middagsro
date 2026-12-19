@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from datetime import date
-
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.middagsro import candidates as cd
+from custom_components.middagsro.errors import _failed
+from custom_components.middagsro.websocket import _async_danish
 from homeassistant.core import HomeAssistant
 
 from .test_make import products, storage_contents  # noqa: F401 - their week
@@ -33,7 +34,9 @@ async def test_skift_does_not_leave_the_plan_generating(
     ask = AsyncMock(return_value={"options": []})
     with (
         patch.object(planner, "_async_ask_ai", ask),
-        patch("custom_components.middagsro.mealplan.async_site_recipes", AsyncMock(return_value=[])),
+        patch(
+            "custom_components.middagsro.mealplan.async_site_recipes", AsyncMock(return_value=[])
+        ),
     ):
         await cd.async_swap_options(planner, plan, plan["days"][0])
     assert not planner.generating
@@ -45,9 +48,6 @@ async def test_ai_busy_on_an_own_dish_is_said_in_danish(
 ) -> None:
     """ "Skriv selv en ret" while the AI is busy: the red line said
     "Retten kunne ikke skiftes: The AI at Assistent is too busy right now. Try again in a moment"."""
-    from custom_components.middagsro.errors import _failed
-    from custom_components.middagsro.websocket import _async_danish
-
     planner = init_integration.runtime_data.planner
     await hass.config.async_update(language="da")
     day = {"date": "2026-10-18", "dish": "Mormors frikadeller", "type": "normal"}
