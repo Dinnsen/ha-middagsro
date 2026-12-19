@@ -6990,6 +6990,9 @@ const STYLE_BASE = `
     --rema-card: var(--ha-card-background, var(--card-background-color));
     --rema-subtle: var(--secondary-background-color);
     --rema-tint: color-mix(in srgb, var(--rema-accent) 12%, transparent);
+    /* The accent under white text, and as text on a light card: dark enough to read (4.5:1). */
+    --rema-fill: var(--rema-accent);
+    --rema-ink: var(--rema-accent);
     /* Bars that stay on screen while content scrolls under them: the card colour on the
        page background, so see-through (glass) themes don't show text behind them. */
     --rema-solid-card: linear-gradient(var(--card-background-color), var(--card-background-color)) var(--primary-background-color); }
@@ -12621,6 +12624,12 @@ const V3_STYLE = `
   .v3 .fs-age select { min-height: 40px; }
   .v3 .card.first .chips.wrap { display: flex; flex-wrap: wrap; gap: 6px; }
   .v3 .card.first .chip { min-height: 40px; }
+
+  /* Contrast: the theme's blue is darkened where white text sits on it, or it is text itself. */
+  :host(:not([dark])) { --rema-fill: color-mix(in srgb, var(--rema-accent) 72%, #000); --rema-ink: color-mix(in srgb, var(--rema-accent) 70%, #000); }
+  .btn.primary, .chip.active, .sl-btn.p { background: var(--rema-fill); border-color: var(--rema-fill); }
+  .v3 .pr-add, .help-q, a { color: var(--rema-ink); }
+  @media (prefers-reduced-motion: reduce) { .day-hero .dlg-art, .v3 .prow, .v3 .pr-art { animation: none !important; transition: none !important; } }
 
 `;
 const STYLE = STYLE_BASE + V3_STYLE;
