@@ -588,7 +588,9 @@ def list_origins(planner: MealPlanner, items: list[ShoppingListItem]) -> dict[in
 
 def waits(line: dict[str, Any]) -> bool:
     """Is a line waiting for the shop to answer (stuck, taking, put_again, sending)?"""
-    return any(line.get(key) not in (None, False) for key in ("stuck", "taking", "put_again", "sending"))
+    return any(
+        line.get(key) not in (None, False) for key in ("stuck", "taking", "put_again", "sending")
+    )
 
 
 async def async_move(

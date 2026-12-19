@@ -667,22 +667,20 @@ class EtilbudList:
             return
         for _ in range(3):
             async with self._lock:
-                if not self.ready:
-                    return
+                if not self._seen()[1]:
+                    return  # logged out, or the list taken out, meanwhile
                 remote = await self._async_guard(self._async_read())
                 seen = self._seen()
             async with AsyncExitStack() as stack:
                 await self._async_lock_plans(stack)
                 async with self._lock:
-                    if not self.ready:
-                        return
-                    if self._seen() == seen:
+                    if self._seen() == seen and self.ready:
                         await self._async_guard(self._async_apply(remote))
                         return
 
     def _seen(self) -> tuple[Any, ...]:
         """What tells whether the list was used, or another one chosen, since a read."""
-        return (self._jobs, self.data.get("list_id"), self.data.get("email"))
+        return (self._jobs, self.ready and self.data["list_id"], self.data.get("email"))
 
     async def _async_lock_plans(self, stack: AsyncExitStack) -> None:
         """Following the list changes plans: not while a command changes them (lock.py).

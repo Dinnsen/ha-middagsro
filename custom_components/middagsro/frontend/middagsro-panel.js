@@ -2435,11 +2435,6 @@ class Rema1000Panel extends HTMLElement {
           this._isRema() ? "Tilbudsvarerne er fundet igen med REMA's varer og priser lige nu." : "Tilbudsvarerne er opdateret."
         ),
       "pantry-add": () => this._pantryAdd(arg),
-      "send-restore": () =>
-        this._editPlan(
-          () => this._ws("middagsro/send/restore", { plan_id: this._plan?.id }),
-          "Den seneste kurv er lagt tilbage – send den igen, når du er klar."
-        ),
       "line-remove": () =>
         this._editPlan(() => this._ws("middagsro/plan/remove", { plan_id: this._plan.id, line_id: arg }), "Varen er fjernet."),
     };

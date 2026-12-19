@@ -326,9 +326,6 @@
     "rema_recipes_failed": {
       "message": "REMA 1000's recipes could not be read: {error}"
     },
-    "nothing_to_restore": {
-      "message": "There is no sent basket to put back."
-    },
     "watch_item_required": {
       "message": "Pick a product or write what to watch."
     },

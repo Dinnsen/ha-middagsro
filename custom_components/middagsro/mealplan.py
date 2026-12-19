@@ -2219,28 +2219,6 @@ class MealPlanner(ProductMatcher):
                 keep.append((line, item))
         return keep
 
-    async def async_restore_sent(self, plan_id: str | None = None) -> dict[str, Any]:
-        """Put the lines sent last back on the family's list (e.g. the REMA list was lost)."""
-        plan = self.store.get_plan(plan_id) if plan_id else self.store.latest_plan
-        if plan is None:
-            raise _invalid("no_plan" if not plan_id else "plan_not_found")
-        last = plan.pop("last_sent", None) or {}
-        ids = set(last.get("ids") or [])
-        if not ids:
-            raise _invalid("nothing_to_restore")
-        plan["transfer_revision"] = int(plan.get("transfer_revision", 0)) + 1
-        for line in plan["shopping"]:
-            if line.get("id") in ids:
-                line.pop("sent", None)
-                line.pop("on_list", None)
-                line.pop("etilbud", None)  # taken off the list in eTilbudsavis (etilbud.py)
-                line["listed"] = line.get("listed") or dt_util.now().isoformat()
-        # What was bought apart because this was sent is one line with it again.
-        await needs.async_sync(self, plan)
-        await self.store.async_save()
-        self._notify()
-        return plan
-
     async def _async_resolve_avis_item(self, line: dict[str, Any]) -> None:
         """An avis item REMA didn't have when the plan was made: REMA's product now.
 

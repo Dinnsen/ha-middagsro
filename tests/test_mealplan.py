@@ -792,10 +792,6 @@ async def test_send_parts(
     mock_client.async_add_to_list.reset_mock()
     await planner.async_send("parts", "all")
     assert sent() == []
-    # The last basket put back (the late one) is sent again.
-    await planner.async_restore_sent("parts")
-    await planner.async_send("parts", "all")
-    assert sent() == ["Spaghetti (glutenfri)"]
 
     # Nothing to send: nothing is added.
     plan["shopping"] = [line for line in plan["shopping"] if not line.get("buy_from")]
@@ -1114,7 +1110,7 @@ async def test_candidates_edge_cases(
 async def test_send_empties_the_basket(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock
 ) -> None:
-    """Sent items leave the family's list; only new ones are sent next; the last can be put back."""
+    """Sent items leave the family's list; only new ones are sent next."""
     store = init_integration.runtime_data.store
     planner = init_integration.runtime_data.planner
     plan = make_plan("basket", start="2026-10-18")
@@ -1133,20 +1129,6 @@ async def test_send_empties_the_basket(
         "Basilikum (1 bundt)"
     ]
     assert plan["last_sent"]["ids"] == ["extra"]
-
-    await planner.async_restore_sent("basket")
-    assert [line["id"] for line in plan["shopping"] if not line.get("sent")] == ["extra"]
-    assert "last_sent" not in plan
-    with pytest.raises(ServiceValidationError) as err:
-        await planner.async_restore_sent("basket")
-    assert err.value.translation_key == "nothing_to_restore"
-    with pytest.raises(ServiceValidationError) as err:
-        await planner.async_restore_sent("findes-ikke")
-    assert err.value.translation_key == "plan_not_found"
-    store.plans.clear()
-    with pytest.raises(ServiceValidationError) as err:
-        await planner.async_restore_sent()
-    assert err.value.translation_key == "no_plan"
 
 
 async def test_send_without_plan(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
@@ -1511,8 +1493,9 @@ async def test_send_must_haves_once(
         "Kage til Anna",
     ]
     assert all(line.get("sent") for line in plan["shopping"])
-    await planner.async_restore_sent("on")
-    assert not any(line.get("on_list") for line in plan["shopping"])
+    for line in plan["shopping"]:  # the same basket once more
+        line.pop("sent")
+        line.pop("on_list", None)
 
     # The REMA list can't be read: everything is sent.
     mock_client.async_add_to_list.reset_mock()

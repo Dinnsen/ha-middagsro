@@ -901,7 +901,8 @@ class World:
             await self.call("send", plan_id=plan["id"], part="all")
 
     async def do_unsend(self, a: int, b: int) -> None:
-        """The last send is put back in Middagsro: the family says REMA's list was lost."""
+        """REMA's list was lost: the family takes the last send off it in the app. Middagsro
+        isn't told (its "put back" is gone, 3.1.2b1): those items are the family's now."""
         plan = self.plan()
         if not plan or not plan.get("last_sent"):
             return
@@ -914,7 +915,6 @@ class World:
                 if found:
                     self.rema.take(found)
                     self.dirty.add(str(found.product_id or found.name.strip().lower()))
-        await self.call("send/restore", plan_id=plan["id"])
 
     async def do_esend(self, a: int, b: int) -> None:
         if self.plan():
