@@ -78,3 +78,20 @@ def test_the_same_holidays_as_the_planner() -> None:
             settings = {"fixed_days": []}
         mine = run(f"{isos}.map((d) => feastKind(d, {{kind: '{kind}', text: ''}}).kind)")
         assert mine == [plan_day_kinds(settings, [d])[d.isoformat()]["kind"] for d in days]
+
+
+def test_days_said_as_one_says_them() -> None:
+    """Near days by their word, the week's days by name, farther ones with the date."""
+    today = "2026-12-21"  # a Monday
+    asked = ["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-24", "2026-12-27", "2026-12-28", "2027-01-02"]
+    assert run(f"{json.dumps(asked)}.map((d) => dayWord(d, '{today}'))") == [
+        "i går", "i dag", "i morgen", "torsdag", "søndag", "mandag 28/12", "lørdag 2/1",
+    ]  # fmt: skip
+
+
+def test_leftovers_say_how_many_evenings() -> None:
+    """Amounts doubled for leftovers say so, with the days: never "i morgen" for two days on."""
+    one = run("restNote('2026-12-21', ['2026-12-22'], '2026-12-21')")
+    assert one == "Mængderne er til 2 aftener: i dag og i morgen."
+    two = run("restNote('2026-12-23', ['2026-12-25', '2026-12-26'], '2026-12-21')")
+    assert two == "Mængderne er til 3 aftener: onsdag, fredag og lørdag."
