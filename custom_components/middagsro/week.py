@@ -411,7 +411,9 @@ class Solver:
         # Twice a week; more only when the family eats so few kinds that it must be.
         self.cap = max(2, math.ceil(meaty / max(1, len(meats))))
         if week.update:
+            # The family's own plan put right: taste is no reason to change their dinners.
             self.VARIETY = self.OFFER = 100
+            self.LONG = self.NO_FISH = self.STARCH3 = self.NO_REHEAT = 100
         self._static: dict[tuple[int, int], float] = {}
         self._fits: dict[tuple[int, int], float] = {}
         first = self.slots[0].day if self.slots else date.min
