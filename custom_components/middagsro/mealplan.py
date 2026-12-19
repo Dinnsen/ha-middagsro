@@ -888,7 +888,7 @@ LIST_TRIES = 72
 
 def waits_for_shop(plan: dict[str, Any]) -> bool:
     """Is something of a plan waiting for its shop's list to answer?"""
-    return bool(plan.get("unlisting")) or any(
+    return bool(plan.get("unlisting") or plan.get("follow")) or any(
         line.get(key) is not None and line.get(key) is not False
         for line in plan["shopping"]
         for key in _RETRIED
@@ -2021,6 +2021,7 @@ class MealPlanner(ProductMatcher):
         if plan.get("kind") == "freezer":
             plan["portions_locked"] = True
             await self.store.async_save()
+        await self.async_follow([plan])  # a household saved before a power cut
         if not await self.async_settle_sending(plan):
             raise _failed("list_unread", shop=self.shop)  # what got there last time is unknown
         lines = [
@@ -2145,6 +2146,16 @@ class MealPlanner(ProductMatcher):
         self._notify()
         return plan
 
+    async def async_follow(self, plans: list[dict[str, Any]] | None = None) -> None:
+        """Plans marked to follow a new household (``follow``, saved with the settings,
+        storage.py) follow it now: when it is saved, at the start, and before a send."""
+        marked = [plan for plan in plans or self.store.plans if plan.get("follow")]
+        for plan in marked:
+            gone = await needs.async_sync(self, plan)
+            await self.async_unlist(gone, plan)
+        if marked:
+            await self.store.async_save()
+
     async def async_unlist(
         self, lines: list[dict[str, Any]], plan: dict[str, Any] | None = None
     ) -> None:
@@ -2258,7 +2269,10 @@ class MealPlanner(ProductMatcher):
                     continue
                 if answers:
                     try:
-                        await needs.async_sync(self, plan)
+                        if plan.get("follow"):
+                            await self.async_follow([plan])  # a power cut came between
+                        else:
+                            await needs.async_sync(self, plan)
                     except (RemaError, HomeAssistantError) as err:
                         _LOGGER.debug("The list is tried again later: %s", err)
                 tries = int(plan.pop("list_tries", 0) or 0) + 1

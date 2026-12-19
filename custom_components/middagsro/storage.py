@@ -482,6 +482,11 @@ def _left_mark(line: dict[str, Any]) -> bool:
     return bool(line.get("etilbud_left")) and not line.get("etilbud")
 
 
+def eaters(settings: dict[str, Any]) -> Any:
+    """What decides how much is cooked: who eats, and how much each eats."""
+    return [settings.get(key) for key in sorted(settings) if "household" in key or "portion" in key]
+
+
 def written(plan: dict[str, Any]) -> dict[str, Any]:
     """A plan as it is written to disk. A line whose item is the family's own now carries
     an empty eTilbudsavis mark there: 3.1.x doesn't know ``etilbud_left``, and so never
@@ -970,6 +975,13 @@ class RemaPlanStore:
         was = self.settings
         self.settings = clean_settings(raw)
         note_new_rules(was, self.settings, self.plans)
+        if eaters(self.settings) != eaters(was):
+            # Saved with the household: the plans not over yet follow it (needs.async_sync),
+            # also after a power cut before they did (MealPlanner.async_follow).
+            today = dt_util.now().date().isoformat()
+            for plan in self.plans:
+                if str(plan.get("end_date") or "") >= today:
+                    plan["follow"] = True
         if not self.set_up:  # a new family has nothing to read about what was before
             self.set_up, self.seen = True, [*self.seen, *NOTICES]
         self._adopt_dislikes()

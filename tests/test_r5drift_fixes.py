@@ -63,3 +63,32 @@ def test_in_etilbud() -> None:
     assert mp.in_etilbud({"put_again": "etilbud"})
     assert mp.in_etilbud({"etilbud": {"id": "a"}})
     assert not mp.in_etilbud({"put_again": True})
+
+
+def _people_day(plan: dict) -> list:
+    return [
+        [(i["name"], i["amount"]) for i in d["ingredients"]]
+        for d in plan["days"]
+        if d.get("people")
+    ]
+
+
+@pytest.mark.parametrize("world", ["rema", "lidl"], indirect=True)
+async def test_household_mark_followed_by_the_retry(world: fs.World) -> None:
+    """The power goes right after the household is saved: the plans' mark was saved with it,
+    and the retry soon after the start makes them follow (no edit, no send needed)."""
+    world.household = fs.HOUSEHOLDS["family"]
+    await world.reset()
+    for action in [("gen", 728, 776), ("people", 788, 8)]:
+        await world.act(action)
+    plan = world.store.latest_plan
+    home = world.store.settings
+    await z.call(world, "settings", settings={**home, "household": fs.HOUSEHOLDS["big"]})
+    want = _people_day(plan)
+    await z.call(world, "settings", settings={**home, "household": fs.HOUSEHOLDS["family"]})
+    assert _people_day(plan) != want
+    await world.store.async_set_settings({**home, "household": fs.HOUSEHOLDS["big"]})
+    assert plan.get("follow")  # saved with the household; the power went before the rest
+    await world.planner.async_retry_lists()
+    assert not plan.get("follow")
+    assert _people_day(plan) == want

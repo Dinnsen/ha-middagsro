@@ -1279,6 +1279,7 @@ async def async_sync(
     list too. Returns the lines that left. Saving the plan is the caller's.
     """
     if not plan.get("days"):
+        plan.pop("follow", None)
         return []
     settings = planner.store.settings
     fresh = set(new_days or ())
@@ -1314,6 +1315,7 @@ async def async_sync(
     _drop_at_home(plan)
     _update_total(plan)
     tell_week(plan, settings)
+    plan.pop("follow", None)  # it is for the household as it is now (storage.py)
     return list(left.values())
 
 
