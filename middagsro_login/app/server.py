@@ -14,7 +14,7 @@ import time
 from urllib.parse import urlsplit
 
 from aiohttp import web
-from playwright.async_api import Browser, Page, Playwright, async_playwright
+from playwright.async_api import Browser, Error as PlaywrightError, Page, Playwright, async_playwright
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 LOG = logging.getLogger("middagsro_login")
@@ -116,7 +116,11 @@ async def login(email: str, password: str, site: str) -> dict[str, str]:
             if cookies.get("access_token"):
                 LOG.info("Logged in (%d cookies for %s)", len(cookies), site)
                 return cookies
-            text = (await page.content()).lower()
+            try:
+                text = (await page.content()).lower()
+            except PlaywrightError:  # the page is moving on (the login goes through)
+                await asyncio.sleep(1)
+                continue
             if "captcha" in text and "awswaf" not in text:
                 raise LoginFailed(f"REMA 1000 asks for a picture check at {where(page)}")
             if re.search(r"forkert (e-?mail|adgangskode)|wrong (e-?mail|password)", text):
@@ -146,7 +150,8 @@ async def handle_login(request: web.Request) -> web.Response:
             LOG.warning("The login did not work: %s", err)
             return web.json_response({"error": str(err)}, status=502)
         except Exception as err:
-            LOG.warning("The login stopped: %s", type(err).__name__)
+            # the message without addresses' queries (they can hold codes)
+            LOG.warning("The login stopped: %s", re.sub(r"\?\S*", "", str(err))[:300])
             return web.json_response(
                 {"error": f"the browser stopped ({type(err).__name__})"}, status=502
             )
