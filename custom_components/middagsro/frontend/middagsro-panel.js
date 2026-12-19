@@ -3095,7 +3095,7 @@ class Rema1000Panel extends HTMLElement {
     const join = (old) => (old && !/\s$/.test(old) ? `${old} ${text}` : `${old || ""}${text}`);
     if (target === "newrule") this._newRule = join(this._newRule);
     else if (target === "editrule" && this._editRule) this._editRule.text = join(this._editRule.text);
-    else if (target === "note") this._noteDraft = join(this._noteDraft);
+    else if (target === "note") this._noteKept = this._noteDraft = join(this._noteDraft);
     const field = this.shadowRoot.querySelector(`[data-bind="${target}"]`);
     if (field) field.value = target === "note" ? this._noteDraft : target === "newrule" ? this._newRule : this._editRule?.text || "";
   }
@@ -12678,4 +12678,4 @@ const STYLE = STYLE_BASE + V3_STYLE;
 if (!customElements.get("middagsro-panel")) customElements.define("middagsro-panel", Rema1000Panel);
 
 // For the dashboard cards (middagsro-cards.js), which use the panel's own drawing.
-export { Rema1000Panel, STYLE, TAB_ICONS, TYPE_LABELS, WEEKDAYS, esc, kr, kr0, dateLabel, shortDate, sentWhen, localToday };
+export { Rema1000Panel, STYLE, TAB_ICONS, TYPE_LABELS, WEEKDAYS, esc, kr, kr0, dateLabel, shortDate, sentWhen, localToday, dansk };
