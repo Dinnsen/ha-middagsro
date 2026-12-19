@@ -42,7 +42,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .amounts import to_base
-from .api import parse_time
+from .api import RemaError, parse_time
 from .chains import SHOPS, ChainError, as_offer, query_words, runs_on, text_has
 from .const import DOMAIN
 from .errors import _invalid
@@ -697,7 +697,7 @@ class EtilbudList:
     async def _async_sync(self) -> None:
         remote = await self._async_read()
         # Taken off before, and only the answer was lost.
-        changed = self._let_go({c for c in self.data.get("removing") or [] if c not in remote})
+        changed = self._let_go({c for c in self.data.get("removing") or {} if c not in remote})
         changed |= await self._async_settle(remote)
         await self._async_take_orphans(remote)
         await self._async_saved(changed)
@@ -772,10 +772,12 @@ class EtilbudList:
                 del refs[client_id]
 
     async def _async_saved(self, changed: dict[str, MealPlanner]) -> None:
-        await self._store.async_save(self.data)
+        # The plans first: what this list still notes (``removing``) is found again after a
+        # power cut between the two.
         for planner in changed.values():
             await planner.store.async_save()
             planner._notify()
+        await self._store.async_save(self.data)
 
     # -------------------------------------------------------------- one item, and emptying
 
@@ -835,15 +837,17 @@ class EtilbudList:
             item["count"] = count
             await self._async_saved(await self._async_settle(remote))
 
-    async def _async_take(self, items: list[dict[str, Any]]) -> None:
-        """Take items off the list, and let go of the lines they came from."""
+    async def _async_take(self, items: list[dict[str, Any]], why: str = "taken") -> None:
+        """Take items off the list, and let go of the lines they came from. ``why`` "off":
+        the lines leave the list here too (async_off)."""
         gone: set[str] = set()
         if not items:
             return
         # Noted first: if the answers are lost (or the power goes), the next read of the
         # list tells which of them went (_async_sync).
-        removing = self.data.setdefault("removing", [])
-        removing += [item["client_id"] for item in items if item["client_id"] not in removing]
+        removing: dict[str, str] = self.data.setdefault("removing", {})
+        for item in items:
+            removing.setdefault(item["client_id"], why)
         await self._store.async_save(self.data)
         try:
             for item in items:
@@ -860,18 +864,20 @@ class EtilbudList:
 
     def _let_go(self, gone: set[str]) -> dict[str, MealPlanner]:
         """Items that are off the list: their lines let go of them."""
-        if "removing" in self.data:
-            self.data["removing"] = [c for c in self.data["removing"] if c not in gone]
+        removing: dict[str, str] = self.data.get("removing") or {}
         self.items = [item for item in self.items if item["client_id"] not in gone]
         changed = {}
         for planner, _plan, line in list(self._lines()):
-            if line["etilbud"]["id"] in gone:
-                if line.pop("etilbud").get("off") and not line.get("buy_at"):
+            if (ref := line["etilbud"])["id"] in gone:
+                del line["etilbud"]
+                off = ref.get("off") or removing.get(ref["id"]) == "off"
+                if off and not line.get("buy_at"):
                     line.pop("sent", None)  # as async_off does
                 changed[planner.entry_id] = planner
         for client_id in gone:
             (self.data.get("refs") or {}).pop(client_id, None)
             (self.data.get("products") or {}).pop(client_id, None)
+            removing.pop(client_id, None)
         return changed
 
     def product_of(self, client_id: str, dealer_id: str) -> int | None:
@@ -911,7 +917,7 @@ class EtilbudList:
             if item is not None and item["ticked"]:
                 state = "bought"
             elif item is not None:
-                await self._async_take([item])
+                await self._async_take([item], "off")
 
         if not self.ready:
             return "stuck"
@@ -939,7 +945,7 @@ class EtilbudList:
         try:
             async with self._lock:
                 await self._async_guard(self._async_send(planner, plan, [line["id"]]))
-        except HomeAssistantError as err:
+        except (HomeAssistantError, RemaError) as err:
             _LOGGER.warning("Could not put %s on the list again: %s", line["name"], err)
             done = bool((line.get("etilbud") or {}).get("on"))
         if last is not None:

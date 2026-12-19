@@ -2041,6 +2041,7 @@ class MealPlanner(ProductMatcher):
             note = line.pop("sending")
             if shopping_list.held(list_entry(line)) >= int(note.get("want") or 0):
                 line["sent"] = note.get("at") or dt_util.now().isoformat()
+                line.pop("put_again", None)
         await self.store.async_save()
         return True
 
@@ -2063,6 +2064,7 @@ class MealPlanner(ProductMatcher):
             line = by_item[id(item)]
             line["sent"] = stamp
             line.pop("sending", None)
+            line.pop("put_again", None)
             sent.append(line["id"])
             if line.get("product") and not item.get("product_id"):
                 # The shop no longer takes the product: it was put on by its name.
@@ -2072,10 +2074,16 @@ class MealPlanner(ProductMatcher):
         for line, _item in pairs:  # all there
             line["sent"] = line.get("sent") or stamp
             line.pop("sending", None)
+            line.pop("put_again", None)
 
     async def async_put_again(self, plan: dict[str, Any], lines: list[dict[str, Any]]) -> None:
         """Put lines on the shop's list again (a name with a new amount). What doesn't get
         there is tried again after the next change."""
+        if not await self.async_settle_sending(plan, lines):
+            for line in lines:
+                line["put_again"] = True
+            return
+        lines = [line for line in lines if not line.get("sending")]
         for line in lines:
             line.pop("sent", None)
         try:
@@ -2085,8 +2093,8 @@ class MealPlanner(ProductMatcher):
         except (RemaError, HomeAssistantError) as err:
             _LOGGER.warning("Could not put %s back on the list: %s", lines[0]["name"], err)
             for line in lines:
-                if not line.get("sent") and not line.get("sending"):
-                    line["put_again"] = True
+                if not line.get("sent"):
+                    line["put_again"] = True  # unless it is found there (sending)
 
     async def _async_skip_listed(
         self, pairs: list[tuple[dict[str, Any], dict[str, Any]]]

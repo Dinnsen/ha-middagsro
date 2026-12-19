@@ -433,6 +433,9 @@
     },
     "list_unread": {
       "message": "{shop} svarer ikke, så det kan ikke ses, hvad der kom på listen sidst. Prøv igen om lidt."
+    },
+    "not_saved": {
+      "message": "Middagsro kunne ikke gemme ændringen på Home Assistants disk ({error}). Er disken fuld? Ændringen er væk efter en genstart"
     }
   },
   "issues": {

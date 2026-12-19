@@ -18,6 +18,7 @@ from .chains import SHOPS
 from .const import DOMAIN, SITE_IDS
 from .declarations import Declarations
 from .dishes import DAY_TEXTS, dish_key, fixed_kind, matches_any
+from .disk import TellingStore
 from .safety import mark_plan
 
 _LOGGER = logging.getLogger(__name__)
@@ -554,9 +555,7 @@ class RemaPlanStore:
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         """Initialize the store."""
-        self._store: Store[dict[str, Any]] = Store(
-            hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans"
-        )
+        self._store = TellingStore(hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans")
         self.settings: dict[str, Any] = copy.deepcopy(DEFAULT_SETTINGS)
         self.plans: list[dict[str, Any]] = []
         self.freezer_plans: list[dict[str, Any]] = []
@@ -818,6 +817,7 @@ class RemaPlanStore:
                 "holds": self.holds,
             }
         )
+        self._store.check()  # a full disk: the family is told, not "OK"
         await self._async_note()
 
     # ------------------------------------------------------------- the family's choices

@@ -1232,7 +1232,8 @@ async def async_sync(
     await planner.async_settle_sending(plan)
     retry = []
     for line in plan["shopping"]:
-        if line.pop("stuck", None) and line.get("skipped") and line.get("sent"):
+        stuck = line.pop("stuck", None) or line.get("taking") is not None
+        if stuck and line.get("skipped") and line.get("sent"):
             retry.append(line)  # "Har det" on a sent item, when the shop didn't answer
     await _async_unlist_waiting(planner, plan)
     follow_dinners(plan, settings)
@@ -1418,20 +1419,21 @@ async def _async_take_back(
             line.pop("etilbud", None)  # off that list too, by itself (etilbud.py)
             continue
         if line.get("etilbud"):
+            if count is not None:
+                line["put_again"] = "etilbud"  # with the new amount, also after a power cut
+                await planner.store.async_save()
             there = await shared.async_off(line)
             if there == "bought":
                 line["bought"] = True
             if there == "bought":
+                line.pop("put_again", None)
                 changed |= _put_back(plan, line)
             elif there == "stuck":
-                changed |= _not_off(plan, line)
-                if count is not None:
-                    line["put_again"] = "etilbud"  # once it is off, with the new amount
+                changed |= _not_off(plan, line)  # put_again: once it is off
             elif count is not None:
                 _lowered(line, count, need)
-                line.pop("put_again", None)
-                if not await shared.async_again(planner, plan, line):
-                    line["put_again"] = "etilbud"  # tried again after the next change
+                if await shared.async_again(planner, plan, line):
+                    line.pop("put_again", None)
             continue
         entry = list_entry(line)
         if count is not None and "product_id" in entry:
@@ -1444,8 +1446,10 @@ async def _async_take_back(
     away = [line for line, count, _need, _entry in rows if count is None and _off_plan(plan, line)]
 
     async def noted(_items: list[dict[str, Any]]) -> None:
-        for line, _count, _need, entry in rows:
+        for line, count, _need, entry in rows:
             line["taking"] = entry.get("until")
+            if count is not None and "product_id" not in entry:
+                line["put_again"] = True  # a name: on again with the new amount, after this
         waiting = plan.setdefault("unlisting", [])
         waiting += [line for line in away if not any(line is x for x in waiting)]
         await planner.store.async_save()
@@ -1516,6 +1520,8 @@ async def _async_put_again(planner: MealPlanner, plan: dict[str, Any]) -> None:
     from .etilbud import etilbud_list  # noqa: PLC0415
 
     again = [x for x in plan["shopping"] if x.get("put_again") and not x.get("sent")]
+    await planner.async_settle_sending(plan, again)
+    again = [x for x in again if not x.get("sent") and not x.get("sending")]
     if shop := [x for x in again if x["put_again"] != "etilbud"]:
         for line in shop:
             del line["put_again"]
