@@ -117,7 +117,8 @@ def judge(
         for other in [d["dish"] for d in cooked[:index]] + earlier:
             if day["dish"] == other or same_dish(day["dish"], other):
                 told = any(
-                    c["requirement"].startswith(on_day(day)) and "I " in c["requirement"]
+                    (c["requirement"].startswith(on_day(day)) and "I " in c["requirement"])
+                    or "har I fået for nylig" in c["requirement"]  # said once, for the week
                     for c in plan["checklist"]
                 )
                 wrong("repeat, told" if told else "repeat", f"{day['dish']} = {other}")

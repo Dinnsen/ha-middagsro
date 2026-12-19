@@ -453,9 +453,14 @@ class Solver:
             if want.kind == "slow" and want.on(day):
                 cost = min(cost, 0 if want.day == day else self.LONG / 3)
             elif (
-                want.kind == "dish" and want.day == day and named_dish(want) and self.fits(want, dish) == 1
+                want.kind == "dish"
+                and want.day == day
+                and named_dish(want)
+                and self.fits(want, dish) == 1
             ):
-                cost = 0  # "flæskesteg onsdag"; "kylling torsdag" asks for no afternoon in the kitchen
+                cost = (
+                    0  # "flæskesteg onsdag"; "kylling torsdag" asks for no afternoon in the kitchen
+                )
         return cost
 
     def _worth(self, slot: Slot, index: int, dish: Dish) -> float:

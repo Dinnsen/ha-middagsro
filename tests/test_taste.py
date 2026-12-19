@@ -171,3 +171,17 @@ def test_two_weeks_in_a_row() -> None:
         (SUNDAY - timedelta(days=1), "kartofler", None),
     ]
     assert _solve([SUNDAY], [potatoes, rice], before=before) == ["Kylling med ris"]
+
+
+def test_too_few_recipes_is_said_once() -> None:
+    """planer1: one red line per repeated dish plus one; now one line that counts them."""
+    from custom_components.middagsro.dish_words import search_words  # noqa: PLC0415
+    from custom_components.middagsro.make import few_recipes  # noqa: PLC0415
+
+    assert few_recipes(9, 3) == (
+        "Kun 9 nye opskrifter passer til planen, så 3 retter har I fået for nylig. "
+        "Vælg madsider under Indstillinger, eller gem flere opskrifter, så bliver den næste bedre"
+    )
+    # The sites are searched with the family's diet too, not only the avis.
+    words = search_words(["Laks", "Hakket oksekød"], {"allergies": ["gluten"], "avoid": []}, SUNDAY)
+    assert words[0] == "glutenfri"

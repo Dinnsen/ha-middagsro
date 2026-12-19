@@ -670,6 +670,7 @@ async def async_candidates(
     most: int = 12,
     alone: bool = False,
     new_pages: bool = True,
+    wished: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
     """The family's recipe sites' dinners for a plan from ``start``, ready to be used like
     REMA's: read as a cook would, checked against what the family can't have, their sure
@@ -687,7 +688,9 @@ async def async_candidates(
     if not settings.get("recipe_sites") or not (alone or settings.get("recipe_sites_in_plan")):
         return []
     try:
-        return await _async_candidates(planner, start, avis, list(avoid), most, alone, new_pages)
+        return await _async_candidates(
+            planner, start, avis, list(avoid), most, alone, new_pages, list(wished)
+        )
     except Exception:
         _LOGGER.exception("The recipe sites could not be used for the plan")
         return []
@@ -701,6 +704,7 @@ async def _async_candidates(
     most: int,
     alone: bool,
     new_pages: bool = True,
+    wished: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     from .candidates import offer_kinds  # noqa: PLC0415
 
@@ -718,7 +722,8 @@ async def _async_candidates(
         )
 
     headings = [o.heading for o in offers]
-    words = search_words(headings, settings, start)
+    # What the family asked for by name ("lasagne onsdag") is looked for first.
+    words = list(dict.fromkeys([*(wished or [])[:3], *search_words(headings, settings, start)]))
     try:
         async with asyncio.timeout(PLAN_SECONDS):
             recipes = await planner.sites.async_candidates(

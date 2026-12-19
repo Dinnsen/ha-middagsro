@@ -794,7 +794,9 @@ def _marks(text: str, days: list[date]) -> str:
         first, last = int(found[1]), int(found[2])
         # "Fra fredag til søndag" on a plan from sunday: friday, saturday, and a sunday after it.
         end = last if first <= last else len(days) - 1
-        return " ".join(f"{_NTH}{n}" for n in range(first, end + 1)) + (" " if first <= last else f" {_DAY}x ")
+        return " ".join(f"{_NTH}{n}" for n in range(first, end + 1)) + (
+            " " if first <= last else f" {_DAY}x "
+        )
 
     low = re.sub(rf"(?:fra +)?{_NTH}(\d+) *(?:til|-|–) *{_NTH}(\d+)", span, low)
     # "Fredag den 23." is one day said twice.
@@ -963,7 +965,14 @@ def read_note(note: str, days: list[date], names: Collection[str] = ()) -> list[
     # "Noget nemt og hurtigt" is one wish said twice.
     out: dict[tuple[object, ...], Want] = {}
     for want in wants:
-        key: tuple[object, ...] = (want.kind, want.words, want.day, want.before, want.after, want.number)
+        key: tuple[object, ...] = (
+            want.kind,
+            want.words,
+            want.day,
+            want.before,
+            want.after,
+            want.number,
+        )
         if want.words or want.kind in ("remark", "off"):
             key = (*key, want.text)
         if (same := out.get(key)) is not None and want.text not in same.text:
@@ -1237,7 +1246,9 @@ def is_food(word: str, name: str) -> bool:
 def _is_food(word: str, text: str) -> bool:
     if word in ("fløde", "piskefløde"):  # not kokosfløde, havrefløde or flødeost
         return bool(
-            re.search(r"(?<!kokos)(?<!plante)(?<!havre)\b(?:piske|madlavnings|kaffe|øko)?fløde\b", text)
+            re.search(
+                r"(?<!kokos)(?<!plante)(?<!havre)\b(?:piske|madlavnings|kaffe|øko)?fløde\b", text
+            )
         )
     kind, other = kind_of(word), kind_of(text)
     if kind and kind == other and _form(word, text):
@@ -1390,7 +1401,9 @@ def wish_reheats(want: Want) -> bool:
     parts = [part for word in want.words for part in word.split("/") if part]
     return not any(
         _CATEGORY.get(part) in ("fisk", "skaldyr", "salat", "wok", "nudler")
-        or (part not in _CATEGORY and (protein_of(part) in ("fisk", "skaldyr") or poor_heated(part)))
+        or (
+            part not in _CATEGORY and (protein_of(part) in ("fisk", "skaldyr") or poor_heated(part))
+        )
         for part in parts
     )
 

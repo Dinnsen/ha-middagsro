@@ -264,8 +264,9 @@ async def test_generate_tells_what_it_could_not_fix(
     assert plan is not None
     assert sorted(d["dish"] for d in plan["days"]) == ["Laks med spinatpasta", "Lasagne med salat"]
     told = [c["requirement"] for c in plan["checklist"] if not c["ok"]]
-    assert any('"Laks med spinatpasta" ligner "Ovnbagt laks med pasta"' in t for t in told)
-    assert any("Kun 1 ny opskrift passer" in t for t in told)
+    # Too few recipes: the repeat is said once, in the line that says why (planer1).
+    assert any("Kun 1 ny opskrift passer til planen, så 1 ret har I fået for nylig" in t for t in told)
+    assert not any("ligner" in t for t in told)
     assert plan["made"]["by"] == "rules" and "kunne ikke bruges" in plan["made"]["why"]
 
 
@@ -361,7 +362,7 @@ async def test_recipe_product_looked_up(
     mock_client.async_get_products.return_value = []
     await planner._async_match(line)
     assert line["product"] is None
-    assert "fritekst" in line["note"]
+    assert line["note"] == "Ikke fundet hos REMA 1000" and line["not_sold"]
 
 
 def test_dish_identity_is_about_the_main_dish() -> None:

@@ -329,7 +329,9 @@ class _Maker:
         asked += [f["text"] for f in due]
         base_days = [d for d in (frame.base or {}).get("days", []) if is_cooked(d)]
         # The plan being updated, and drafts for the same days, are no repeats.
-        web = await planner._async_web(self.settings, frame.start, frame.offers)
+        web = await planner._async_web(
+            self.settings, frame.start, frame.offers, wished=[a for a in asked[:3] if len(a) > 3]
+        )
         offers = frame.offers + chain_as_offers(frame.chain_offers)
         self.dishes, left_out = await cd.async_pool(
             planner,
@@ -977,8 +979,14 @@ class _Maker:
         fit = [
             d for d in self.dishes if d.source != "ai" and d.again is None and id(d) not in self.out
         ]
-        if len(fit) < FEW_PER_DAY * max(1, len(chosen)):
-            problems.append(few_recipes(len(fit)))
+        few = len(fit) < FEW_PER_DAY * max(1, len(chosen))
+        if few:
+            # Said once: so few recipes that some come again, not one red line for each.
+            again = [
+                p for p in problems if "har fået for nylig" in p or "inden for de seneste uger" in p
+            ]
+            problems = [p for p in problems if p not in again]
+            problems.append(few_recipes(len(fit), len(again)))
         if frame.catalog is not None and not frame.offers:
             problems.append(NO_OFFERS)
         problems += self.notes
@@ -994,6 +1002,8 @@ class _Maker:
             "dishes": len(self.dishes),
             "asked": made.asked,
             "changed": made.changed,
+            # For "Find flere": how many recipes fit, when too few did.
+            "few": len(fit) if few else None,
         }
         plan["summary"] = needs.summary(plan)
         plan["check_home"] = needs.needs_at_home(plan, s)
@@ -1060,11 +1070,12 @@ def needs_a_side(dish: Dish) -> bool:
     )
 
 
-def few_recipes(count: int) -> str:
-    """Said plainly when the family has too little to choose from."""
+def few_recipes(count: int, again: int = 0) -> str:
+    """Said plainly, once, when the family has too little to choose from."""
     return (
-        f"Kun {count_of(count, 'ny opskrift', 'nye opskrifter')} passer til planen. Vælg madsider under Indstillinger, "
-        "eller gem flere opskrifter, så bliver den næste bedre"
+        f"Kun {count_of(count, 'ny opskrift', 'nye opskrifter')} passer til planen"
+        + (f", så {count_of(again, 'ret', 'retter')} har I fået for nylig" if again else "")
+        + ". Vælg madsider under Indstillinger, eller gem flere opskrifter, så bliver den næste bedre"
     )
 
 

@@ -125,7 +125,9 @@ async def _async_choose(
         [Slot(today + timedelta(days=i)) for i in range(min(count, len(dishes)))],
         max_veg=count if not settings["max_vegetarian"] else max(1, settings["max_vegetarian"]),
         wants=[
-            w for w in read_note(note, [], [d.name for d in dishes]) if w.kind in ("dish", "not", "use")
+            w
+            for w in read_note(note, [], [d.name for d in dishes])
+            if w.kind in ("dish", "not", "use")
         ],
         seed=f"frys{today.isoformat()}",
     )

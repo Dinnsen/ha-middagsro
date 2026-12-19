@@ -1366,19 +1366,26 @@ class MealPlanner(ProductMatcher):
         return mealie_dish(await self.mealie.async_recipe(slug), slug)
 
     async def _async_web(
-        self, settings: dict[str, Any], start: date, offers: list[Offer], *, new_pages: bool = True
+        self,
+        settings: dict[str, Any],
+        start: date,
+        offers: list[Offer],
+        *,
+        new_pages: bool = True,
+        wished: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """The recipes a plan can use besides the collection's and REMA's: the family's
-        sites' for the week's main offers, and their own in Mealie. What can't be read is
-        left out; it never stops a plan. ``new_pages``: False for *Skift ret*, which uses
-        the pages read for the plan and reads no new ones on every press."""
+        sites' for the week's main offers and the dishes they named, and their own in
+        Mealie. What can't be read is left out; it never stops a plan. ``new_pages``: False
+        for *Skift ret*, which uses the pages read for the plan and reads no new ones on
+        every press."""
         found: list[dict[str, Any]] = []
         # The switch is about the sites beside REMA's own recipes: another shop has none, so
         # its plans use the sites the family chose whatever it says.
         rema = self.shop == "REMA 1000"
         if settings["recipe_sites"] and (settings["recipe_sites_in_plan"] or not rema):
             found += await self._async_site_recipes(
-                settings["recipe_sites"], start, offers, new_pages=new_pages
+                settings["recipe_sites"], start, offers, new_pages=new_pages, wished=wished
             )
         if settings["mealie_recipes"] and self.mealie.available:
             self._set_status("generating", "Henter jeres opskrifter fra Mealie …")
@@ -1391,7 +1398,13 @@ class MealPlanner(ProductMatcher):
         return found
 
     async def _async_site_recipes(
-        self, site_ids: list[str], start: date, offers: list[Offer], *, new_pages: bool = True
+        self,
+        site_ids: list[str],
+        start: date,
+        offers: list[Offer],
+        *,
+        new_pages: bool = True,
+        wished: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Recipes from the family's sites (sites.py): read, checked, linked and priced.
         More of them where REMA's recipes are not at hand: then they are nearly all there is."""
@@ -1406,6 +1419,7 @@ class MealPlanner(ProductMatcher):
             most=36 if alone else 12,
             alone=alone,
             new_pages=new_pages,
+            wished=wished or [],
         )
 
     async def _async_keep(self, recipe: dict[str, Any]) -> dict[str, Any]:
