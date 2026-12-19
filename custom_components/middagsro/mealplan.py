@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 import copy
 from datetime import date, datetime, timedelta
+import hashlib
 import json
 import logging
 import math
@@ -13,6 +14,7 @@ import re
 from typing import TYPE_CHECKING, Any, Protocol
 import uuid
 
+from homeassistant.components import persistent_notification
 from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
@@ -1947,6 +1949,9 @@ class MealPlanner(ProductMatcher):
             name = sent_name({"name": name, "added": True}, settings)
             await self._add_items([{"name": name, "amount": amount}])
             added = f"{amount} × {name}" if amount > 1 else name
+        if looked.has:
+            # Typed on a to-do list or in a field: no screen of Middagsro shows it.
+            await self.async_warn(f"{added} er sat på listen", f"{note}.")
         return {
             "text": text,
             "added": added,
@@ -2567,6 +2572,28 @@ class MealPlanner(ProductMatcher):
                 )
         else:
             plan.pop("send_tries", None)
+            await self._async_tell_held(plan, part)
+
+    async def _async_tell_held(self, plan: dict[str, Any], part: str) -> None:
+        """What an automatic send left out because it waits for the family's yes is said:
+        nobody was there to see it stay behind."""
+        waiting = [
+            line
+            for line in plan["shopping"]
+            if is_unsafe(line)
+            and not line.get("sent")
+            and not line.get("skipped")
+            and (part == "all" or bool(line.get("buy_from")) == (part == "late"))
+        ]
+        if not waiting:
+            return
+        names = [f"{line['name']} ({', '.join(line['unsafe'])})" for line in waiting]
+        more = f" og {len(names) - 3} mere" if len(names) > 3 else ""
+        await self.async_warn(
+            f"Ikke sendt til {self.shop}: venter på jeres ja",
+            f"{', '.join(names[:3])}{more} passer ikke til jeres allergier eller fravalg. "
+            "Skift varen, eller sig ja til den under Indkøb i Middagsro.",
+        )
 
     @staticmethod
     def _send_day(plan: dict[str, Any], part: str) -> date:
@@ -2576,6 +2603,18 @@ class MealPlanner(ProductMatcher):
             if days:
                 return date.fromisoformat(days[0])
         return date.fromisoformat(plan["start_date"])
+
+    async def async_warn(self, title: str, message: str) -> None:
+        """Something the family can't have, where nobody may be looking (an automation, a
+        to-do list, the automatic send): said in Home Assistant's notifications, in the log,
+        and on the phone where they chose to be told."""
+        _LOGGER.warning("%s: %s", title, message)
+        key = hashlib.sha1(f"{title}|{message}".encode()).hexdigest()[:10]
+        persistent_notification.async_create(
+            self.hass, message, title, notification_id=f"{DOMAIN}_food_{key}"
+        )
+        if self.store.settings.get("watch_notify") != "persistent_notification":
+            await self._async_tell(title, message)
 
     async def _async_tell(self, title: str, message: str) -> None:
         """Tell the family on the phone, where they chose to be told things (phone.py)."""

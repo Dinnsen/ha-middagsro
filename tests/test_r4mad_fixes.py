@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
+
+import pytest
 
 from custom_components.middagsro import safety
 from custom_components.middagsro.storage import RemaPlanStore
 from homeassistant.core import HomeAssistant
 
-from .conftest import make_plan, store_data
+from .conftest import make_plan, make_product, store_data
 
 BILKA = "93f13"  # a made-up id on Tjek for another shop
 
@@ -143,3 +146,145 @@ def test_every_route_by_name_keeps_the_free_from_word() -> None:
     assert all("(glutenfri)" in name for name in written.values()), written
     # What the family picked in that shop is called as the shop calls it.
     assert _by_name(planner, refused, {}) == "SPAGHETTI 500 G"  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------------------ S1: a choice before an allergy
+
+from unittest.mock import AsyncMock, MagicMock, patch  # noqa: E402
+
+from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
+
+from custom_components.middagsro.planedit import async_review_line  # noqa: E402
+
+BAR_TEXT = "Havregryn 40%, honning, <b>hasselnødder</b> 12%, glukosesirup, salt."
+MUST = {"name": "Müslibarer", "product_id": 7, "amount": 1}
+
+
+def _bar(**more: Any) -> dict[str, Any]:
+    return {"id": "bar", "name": "Müslibarer", "must_have": True, "product_id": 7,
+            "product": {"id": 7, "name": "MÜSLIBAR HONNING"}, "packages": 1, **more}  # fmt: skip
+
+
+def test_a_choice_waits_only_for_an_allergy_told_after_it() -> None:
+    """S1: told after it was chosen: it waits. Chosen after it was told, or the allergy
+    taken off again, or a taste (lactose, what they avoid): told, not stopped."""
+    texts = {"7": BAR_TEXT}
+    before: dict[str, Any] = {"allergies": [], "avoid": [], "must_haves": [dict(MUST)]}
+    after: dict[str, Any] = {**before, "allergies": ["nuts"], "must_haves": [dict(MUST)]}
+    safety.note_new_rules(before, after, [])
+    assert after["must_haves"][0]["new_rules"] == ["nuts", "peanuts"]
+    line = _bar()
+    safety.mark_line(line, after, {}, texts)
+    assert line["unsafe"] == ["nøddeallergi"]
+    # Chosen now, with the allergy known: their choice, told.
+    other = {**MUST, "product_id": 8}
+    fresh: dict[str, Any] = {**after, "must_haves": [dict(after["must_haves"][0]), other]}
+    safety.note_new_rules(after, fresh, [])
+    assert "new_rules" not in fresh["must_haves"][1]
+    assert fresh["must_haves"][0]["new_rules"] == ["nuts", "peanuts"]  # still the same choice
+    line = _bar(product_id=8, product={"id": 8, "name": "MÜSLIBAR NØDDER"})
+    safety.mark_line(line, fresh, {}, {"8": BAR_TEXT})
+    assert not line.get("unsafe") and line["has"] == ["nødder"]
+    # Taken off again: nothing waits.
+    off: dict[str, Any] = {**before, "must_haves": [dict(after["must_haves"][0])]}
+    safety.note_new_rules(after, off, [])
+    assert "new_rules" not in off["must_haves"][0]
+    # Lactose and avoid are about taste: a choice stands by them.
+    taste: dict[str, Any] = {**before, "allergies": ["lactose"], "avoid": ["pork"]}
+    taste["must_haves"] = [dict(MUST)]
+    safety.note_new_rules(before, taste, [])
+    assert "new_rules" not in taste["must_haves"][0]
+
+
+def test_a_product_put_on_a_plan_before_the_allergy_waits_too() -> None:
+    """S1: a product the family put on a plan's list themselves (not sent yet)."""
+    plan = {"shopping": [{"id": "a", "name": "PEANUTBUTTER", "added": True}]}
+    sent = {"id": "b", "name": "Nougat", "added": True, "sent": "2026-10-14"}
+    plan["shopping"].append(sent)
+    before: dict[str, Any] = {"allergies": [], "avoid": []}
+    after: dict[str, Any] = {"allergies": ["peanuts"], "avoid": []}
+    safety.note_new_rules(before, after, [plan])
+    assert plan["shopping"][0]["new_rules"] == ["peanuts"] and "new_rules" not in sent
+    safety.mark_plan(plan, after)
+    assert plan["shopping"][0]["unsafe"] == ["jordnøddeallergi"]
+
+
+@pytest.fixture
+def storage_contents() -> dict[str, Any]:
+    plan = make_plan("plan-1", start="2026-10-18")
+    plan["shopping"].append({**_bar(), "amount": 1, "unit": "pk", "search": "müslibarer",
+                             "category": "Morgenmad", "cost": 22.0})  # fmt: skip
+    return {"plans": [plan], "settings": {"must_haves": [dict(MUST)]}}
+
+
+async def test_a_yes_lets_the_must_have_go_from_then_on(
+    init_integration: MockConfigEntry, mock_client: MagicMock
+) -> None:
+    """S1: until a yes - then the must-have is theirs again, also on the next plans; a yes
+    taken back makes it wait again."""
+    planner = init_integration.runtime_data.planner
+    mock_client.async_get_declarations.return_value = {7: BAR_TEXT}
+    await planner.store.async_set_settings({**planner.store.settings, "allergies": ["nuts"]})
+    plan = planner.store.get_plan("plan-1")
+    await planner.async_read_plan(plan)
+    await planner.store.async_save()
+    line = next(x for x in plan["shopping"] if x["id"] == "bar")
+    assert line["unsafe"] == ["nøddeallergi"]
+    shown = {"for": "7", "why": ["nøddeallergi"]}
+    await async_review_line(planner, "plan-1", "bar", "keep", shown=shown)
+    assert "new_rules" not in planner.store.settings["must_haves"][0]
+    next_week = _bar(id="bar2")
+    safety.mark_line(next_week, planner.store.settings, {}, {"7": BAR_TEXT})
+    assert not next_week.get("unsafe") and next_week["has"] == ["nødder"]
+    await async_review_line(planner, "plan-1", "bar", "unkeep")
+    assert planner.store.settings["must_haves"][0]["new_rules"] == ["nuts", "peanuts"]
+    assert line["unsafe"] == ["nøddeallergi"]
+
+
+async def test_the_automatic_send_says_what_it_left_out(
+    init_integration: MockConfigEntry, mock_client: MagicMock
+) -> None:
+    """S1: the 06:00 send goes without what waits for a yes, and says so (log,
+    notification, phone)."""
+    planner = init_integration.runtime_data.planner
+    mock_client.async_get_declarations.return_value = {7: BAR_TEXT}
+    mock_client.async_get_products.return_value = [make_product(7, "MÜSLIBAR HONNING", 22.0)]
+    await planner.store.async_set_settings({**planner.store.settings, "allergies": ["nuts"]})
+    told: list[Any] = []
+    with (
+        patch.object(planner, "_async_tell", AsyncMock(side_effect=lambda *a: told.append(a))),
+        patch.object(planner, "_send_day", return_value=date(2026, 10, 18)),
+    ):
+        await planner._async_send_due_now("plan-1", "main")
+    added = [c.kwargs.get("product_id") for c in mock_client.async_add_to_list.call_args_list]
+    assert 7 not in added
+    assert told and "Müslibarer (nøddeallergi)" in told[0][1], told
+
+
+async def test_an_automation_gets_the_note_back(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock
+) -> None:
+    """S1: middagsro.add_items answers what it was told (and still tells it)."""
+    planner = init_integration.runtime_data.planner
+    await planner.store.async_set_settings({**planner.store.settings, "allergies": ["nuts"]})
+    mock_client.async_get_products.return_value = [make_product(7, "MÜSLIBAR HONNING", 22.0)]
+    mock_client.async_get_declarations.return_value = {7: BAR_TEXT}
+    with patch.object(planner, "async_warn", AsyncMock()) as warn:
+        answer = await hass.services.async_call(
+            "middagsro", "add_items", {"items": [{"product_id": 7, "amount": 1}]},
+            blocking=True, return_response=True,
+        )  # fmt: skip
+    assert answer == {"note": "MÜSLIBAR HONNING har nødder i"}
+    assert warn.await_args.args[1] == "MÜSLIBAR HONNING har nødder i."
+
+
+async def test_quick_add_on_a_to_do_list_is_told(
+    init_integration: MockConfigEntry, mock_client: MagicMock
+) -> None:
+    """S1: typed on the to-do list or the text field: no screen of Middagsro shows it."""
+    planner = init_integration.runtime_data.planner
+    await planner.store.async_set_settings({**planner.store.settings, "allergies": ["peanuts"]})
+    with patch.object(planner, "async_warn", AsyncMock()) as warn:
+        said = await planner.async_quick_add("peanutbutter")
+    assert said["note"] and warn.await_count == 1, said
+    assert "jordnødder" in warn.await_args.args[1]

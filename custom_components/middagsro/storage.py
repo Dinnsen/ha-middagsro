@@ -20,7 +20,7 @@ from .const import DOMAIN, SITE_IDS
 from .declarations import Declarations
 from .dishes import DAY_TEXTS, dish_key, fixed_kind, matches_any
 from .disk import TellingStore
-from .safety import REMA_SHOP, is_bare_key, mark_plan
+from .safety import REMA_SHOP, is_bare_key, mark_plan, note_new_rules
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -257,7 +257,10 @@ def clean_must_have(item: dict[str, Any]) -> dict[str, Any]:
     use = _amount(item.get("use"), 100000)
     if mode != "packs" and not use:
         mode = "packs"  # a use without an amount: as many packages as before
+    # Allergies told after it was chosen (safety.note_new_rules): it waits for a yes.
+    later = [str(key)[:100] for key in item.get("new_rules") or [] if isinstance(key, str)]
     return {
+        **({"new_rules": later[:30]} if later else {}),
         "name": str(item.get("name") or "").strip()[:200],
         "product_id": int(item["product_id"]) if item.get("product_id") else None,
         "amount": _clamp(item.get("amount"), 1, 99, 1),
@@ -964,7 +967,9 @@ class RemaPlanStore:
         since = self.settings.get("budget_since")
         book_since = self.settings.get("book_receipts_since")
         old = {key: self.settings.get(key) for key in PLAN_SETTINGS}
+        was = self.settings
         self.settings = clean_settings(raw)
+        note_new_rules(was, self.settings, self.plans)
         if not self.set_up:  # a new family has nothing to read about what was before
             self.set_up, self.seen = True, [*self.seen, *NOTICES]
         self._adopt_dislikes()

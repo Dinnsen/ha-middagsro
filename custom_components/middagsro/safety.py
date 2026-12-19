@@ -716,13 +716,112 @@ def mark_line(
     found = look(line, settings, declared, product_only=own)
     why = list(found.why)
     chosen = own and _is_chosen(line, settings)
+    # Their own choice is told, not stopped - unless an allergy came after they chose it:
+    # then they didn't know, and it waits for their yes like anything else.
+    later = new_rules_of(line, settings) if own else []
+    held = list(look(line, only_rules(later, settings), declared).why) if later else []
     key = product_key(line, shop)
     yes = line.get("unsafe_ok") or {}
     fine = {*((approved or {}).get(key) or []), *(yes["why"] if yes.get("for") == key else [])}
-    left = [] if gone or chosen else [reason for reason in why if reason not in fine]
+    asked = dict.fromkeys([*([] if chosen else why), *held])
+    left = [] if gone else [reason for reason in asked if reason not in fine]
     _put(line, "unsafe", left)
     _put(line, "has", () if left or line.get("done") else found.has)
     _put(line, "may", () if line.get("done") else found.may)
+
+
+def allergy_keys(settings: Mapping[str, Any]) -> list[str]:
+    """The family's allergies, as a choice made before one of them is told by: the ticked
+    ones (with peanuts when they come with the nuts) and their own words ("own:kiwi").
+    Lactose and what they avoid are about comfort and taste: a choice stands by them."""
+    allergic = own_of(settings)[0]
+    ticked = [*(settings.get("allergies") or []), *allergic.rules]
+    ticked += ["peanuts"] if peanuts_too(settings) else []
+    rules = [rule for rule in dict.fromkeys(ticked) if rule in FOOD_LABELS and rule != "lactose"]
+    return [*rules, *(f"own:{word}" for word in dict.fromkeys((*allergic.foods, *allergic.words)))]
+
+
+def only_rules(keys: Iterable[str], settings: Mapping[str, Any]) -> dict[str, Any]:
+    """Settings with just these allergies (``allergy_keys``)."""
+    keys = list(keys)
+    return {
+        **settings,
+        "allergies": [key for key in keys if key in FOOD_LABELS],
+        "allergies_other": ", ".join(key[4:] for key in keys if key.startswith("own:")),
+        "avoid": [],
+        "avoid_other": "",
+        "peanuts_ok": True,  # told as its own key when it is one
+    }
+
+
+def note_new_rules(
+    before: Mapping[str, Any], after: dict[str, Any], plans: Iterable[dict[str, Any]]
+) -> None:
+    """Allergies were told: what the family chose before (their must-haves, the products
+    they put on a plan's list) was chosen without them. It is written on each choice
+    (``new_rules``) until they say yes to it; an allergy taken off again is forgotten."""
+    old, now = set(allergy_keys(before)), allergy_keys(after)
+    new = [key for key in now if key not in old]
+    kept = {
+        (item.get("product_id"), str(item.get("name") or "").lower()): item.get("new_rules") or []
+        for item in before.get("must_haves") or []
+        if isinstance(item, dict)
+    }
+    for item in after.get("must_haves") or []:
+        which = (item.get("product_id"), str(item.get("name") or "").lower())
+        if which not in kept:
+            continue  # chosen now, knowing what they know
+        said = [*kept[which], *(item.get("new_rules") or []), *new]
+        _put(item, "new_rules", [key for key in dict.fromkeys(said) if key in now])
+    for plan in plans:
+        for line in plan.get("shopping") or []:
+            if isinstance(line, dict) and line.get("added") and not line.get("sent"):
+                said = [*(line.get("new_rules") or []), *new]
+                _put(line, "new_rules", [key for key in dict.fromkeys(said) if key in now])
+
+
+def new_rules_of(line: Mapping[str, Any], settings: Mapping[str, Any]) -> list[str]:
+    """The allergies told after the family chose a line's product themselves."""
+    item = _must_have_of(line, settings) or {}
+    said = [*(line.get("new_rules") or []), *(item.get("new_rules") or [])]
+    now = allergy_keys(settings)
+    return [key for key in dict.fromkeys(said) if key in now]
+
+
+def heard(line: dict[str, Any], settings: dict[str, Any]) -> list[str]:
+    """The family said yes to a choice of theirs: it is chosen knowing every allergy now.
+    Returns what was forgotten (``unheard`` puts it back)."""
+    said = new_rules_of(line, settings)
+    line.pop("new_rules", None)
+    if (item := _must_have_of(line, settings)) is not None:
+        item.pop("new_rules", None)
+    return said
+
+
+def unheard(line: dict[str, Any], settings: dict[str, Any], said: Iterable[str]) -> None:
+    """The yes was a slip: the choice waits again for what it was chosen without."""
+    if said := list(said):
+        where = _must_have_of(line, settings)
+        where = line if where is None else where
+        where["new_rules"] = list(dict.fromkeys([*(where.get("new_rules") or []), *said]))
+
+
+def _must_have_of(line: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The family's must-have a line is: by its product, or by its name (None: not one)."""
+    if not line.get("must_have"):
+        return None
+    ids = {(line.get("product") or {}).get("id"), line.get("product_id")} - {None}
+    name = " ".join(str(line.get("name") or "").lower().split())
+    for item in settings.get("must_haves") or []:
+        if not isinstance(item, dict):
+            continue
+        if (
+            item.get("product_id") in ids
+            if item.get("product_id")
+            else (" ".join(str(item.get("name") or "").lower().split()) == name)
+        ):
+            return item
+    return None
 
 
 def _is_chosen(line: Mapping[str, Any], settings: Mapping[str, Any]) -> bool:

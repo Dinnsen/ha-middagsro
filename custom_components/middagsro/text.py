@@ -54,6 +54,7 @@ class RemaQuickAddText(RemaEntity[RemaShoppingListCoordinator], TextEntity):
             "last_added": self._last["added"],
             "free_text": self._last["free_text"],
             "product_id": self._last["product_id"],
+            "note": self._last.get("note"),
         }
 
     async def async_set_value(self, value: str) -> None:

@@ -817,6 +817,54 @@ class Rema1000Panel extends HTMLElement {
     return this._hass.callWS({ type, ...entry, ...data });
   }
 
+  // The ways the family puts something on a list themselves. What Middagsro says about it
+  // ("PESTO har nødder i") is shown where they tapped it: in the toast after the action.
+  _listAdd(data) {
+    return this._ws("middagsro/list/add", data).then((r) => this._heed(r?.note, r));
+  }
+
+  _remaAdd(data) {
+    return this._ws("middagsro/chains/rema_add", data).then((r) => this._heed(r?.note, r));
+  }
+
+  _planAdd(data) {
+    return this._ws("middagsro/plan/add", data).then((line) => this._heed(this._lineNote(line), line));
+  }
+
+  // What a line the family just put on the plan's list has in it that they can't have.
+  _lineNote(line) {
+    const what = line?.product?.name || line?.name || "Varen";
+    if (line?.unsafe?.length) return `${what} passer ikke til: ${line.unsafe.join(", ")}. Den sendes ikke, før I siger ja`;
+    return line?.has?.length ? `${what} har ${slAnd(line.has)} i` : "";
+  }
+
+  _heed(note, answer) {
+    if (note) {
+      (this._heard ||= []).push(note);
+      if (!this._busy && this._sayHeard()) {
+        // Not inside an action: shown now, for as long as after one.
+        clearTimeout(this._toastTimer);
+        this._toastTimer = setTimeout(() => {
+          this._toast = null;
+          this._toastWarn = false;
+          this._renderToast();
+        }, 10000);
+      }
+    }
+    return answer;
+  }
+
+  // The notes heard during an action, after its own message, for longer than a plain toast.
+  _sayHeard() {
+    const heard = this._heard || [];
+    this._heard = [];
+    if (!heard.length) return false;
+    this._toast = [this._toast, ...heard.map((n) => `Bemærk: ${n}.`)].filter(Boolean).join(" ");
+    this._toastWarn = true;
+    this._renderToast();
+    return true;
+  }
+
   async _load(silent = false, refresh = false) {
     const before = this._signature();
     try {
@@ -897,7 +945,7 @@ class Rema1000Panel extends HTMLElement {
   _addToRemaList(productId, name) {
     const todo = this._quickTodo();
     if (todo) return this._addToTodo(todo, name);
-    this._run(() => this._ws("middagsro/list/add", { product_id: Number(productId), name, amount: 1 }), `${name} er sat på ${this._listName()}.`);
+    this._run(() => this._listAdd({ product_id: Number(productId), name, amount: 1 }), `${name} er sat på ${this._listName()}.`);
   }
 
   // Something typed straight on the shop's own list. A webshop's basket only takes products.
@@ -908,7 +956,7 @@ class Rema1000Panel extends HTMLElement {
   _addTextToList(name, amount = 1) {
     const todo = this._quickTodo();
     if (todo) return this._addToTodo(todo, amount > 1 ? `${amount}× ${name}` : name);
-    return this._run(() => this._ws("middagsro/list/add", { name, amount }), `${name} er sat på ${this._listName()}.`);
+    return this._run(() => this._listAdd({ name, amount }), `${name} er sat på ${this._listName()}.`);
   }
 
   // Added to the meal plan's items. In a shop without a login they are on the list once sent.
@@ -1024,7 +1072,7 @@ class Rema1000Panel extends HTMLElement {
   _renderToast() {
     const node = this.shadowRoot.querySelector("#toast");
     const a = this._toast ? this._toastAction : null;
-    if (node) node.innerHTML = this._toast ? `<div class="toast"><span>${esc(this._toast)}</span>${a ? `<button class="toast-btn" data-action="${esc(a.action)}" data-arg="${esc(a.arg)}">${esc(a.label)}</button>` : ""}</div>` : "";
+    if (node) node.innerHTML = this._toast ? `<div class="toast${this._toastWarn ? " warn" : ""}" role="${this._toastWarn ? "alert" : "status"}"><span>${esc(this._toast)}</span>${a ? `<button class="toast-btn" data-action="${esc(a.action)}" data-arg="${esc(a.arg)}">${esc(a.label)}</button>` : ""}</div>` : "";
   }
 
   _renderBusy() {
@@ -1055,6 +1103,8 @@ class Rema1000Panel extends HTMLElement {
 
   async _runNow(fn, okMessage) {
     this._toastAction = null;
+    this._toastWarn = false;
+    this._heard = [];
     this._busy = true;
     this._renderBusy();
     const before = this._undoNow();
@@ -1073,15 +1123,17 @@ class Rema1000Panel extends HTMLElement {
       if (ok && typeof okMessage === "function") this._toast = okMessage();
       if (!ok) this._toastAction = null;
       else this._offerUndo(before);
-      this._renderToast();
+      if (!ok) this._heard = [];
+      if (!this._sayHeard()) this._renderToast();
       // A sheet that shows the plan follows it (an answer given in it, a send).
       if (["sl-ship", "sl-send", "day"].includes(this._modal?.kind) && !this._modal.busy) this._renderModal();
       clearTimeout(this._toastTimer);
       this._toastTimer = setTimeout(() => {
         this._toast = null;
         this._toastAction = null;
+        this._toastWarn = false;
         this._renderToast();
-      }, this._toastAction ? 8000 : 3500);
+      }, this._toastWarn ? 10000 : this._toastAction ? 8000 : 3500);
     }
   }
 
@@ -1422,7 +1474,7 @@ class Rema1000Panel extends HTMLElement {
       },
       "fav-add": () =>
         this._run(
-          () => this._ws("middagsro/list/add", { product_id: Number(arg), amount: 1 }),
+          () => this._listAdd({ product_id: Number(arg), amount: 1 }),
           `Tilføjet til ${this._listName()}.`
         ),
       generate: () => this._run(() => this._generate(), GENERATING_MESSAGE),
@@ -1943,7 +1995,7 @@ class Rema1000Panel extends HTMLElement {
         const plan = this._state?.latest_plan;
         if (!product || !plan) return;
         this._editPlan(
-          () => this._ws("middagsro/plan/add", { plan_id: plan.id, product_id: product.id, part: "main" }),
+          () => this._planAdd({ plan_id: plan.id, product_id: product.id, part: "main" }),
           `${product.name} er sat på indkøbslisten.`
         );
       },
@@ -2448,7 +2500,7 @@ class Rema1000Panel extends HTMLElement {
         if (!offer || !this._plan) return;
         this._shopSearch.main = { query: "", results: [], offers: [], loading: false };
         this._editPlan(
-          () => this._ws("middagsro/chains/rema_add", { offer, plan_id: this._plan.id }),
+          () => this._remaAdd({ offer, plan_id: this._plan.id }),
           this._planAdded(offer.heading)
         );
       },
@@ -2458,7 +2510,7 @@ class Rema1000Panel extends HTMLElement {
         if (!name || !this._plan) return;
         this._shopSearch[arg] = { query: "", results: [], offers: [], loading: false };
         this._editPlan(
-          () => this._ws("middagsro/plan/add", { plan_id: this._plan.id, name, part: arg }),
+          () => this._planAdd({ plan_id: this._plan.id, name, part: arg }),
           this._planAdded(name)
         );
       },
@@ -2468,7 +2520,7 @@ class Rema1000Panel extends HTMLElement {
         if (!product || !this._plan) return;
         this._shopSearch[part] = { query: "", results: [], loading: false };
         this._editPlan(
-          () => this._ws("middagsro/plan/add", { plan_id: this._plan.id, product_id: product.id, part }),
+          () => this._planAdd({ plan_id: this._plan.id, product_id: product.id, part }),
           `${product.name} er lagt på madplanens liste.`
         );
       },
@@ -3136,7 +3188,7 @@ class Rema1000Panel extends HTMLElement {
     m.busy = name;
     this._renderModal();
     try {
-      const line = await this._ws("middagsro/plan/add", { plan_id: this._plan.id, pantry: name });
+      const line = await this._planAdd({ plan_id: this._plan.id, pantry: name });
       if (!this._viewingLatest) this._plan = await this._ws("middagsro/plan", { plan_id: this._plan.id });
       await this._load();
       this._say(line.product ? `${line.product.name} er tilføjet til indkøbslisten.` : `${line.name} er skrevet på indkøbslisten.`);
@@ -5696,13 +5748,13 @@ class Rema1000Panel extends HTMLElement {
     if (deal.source === "rema") {
       return this._editPlan(
         () => (plan
-          ? this._ws("middagsro/plan/add", { plan_id: plan.id, product_id: deal.product_id, part: "main" })
-          : this._ws("middagsro/list/add", { product_id: deal.product_id, amount: 1 })),
+          ? this._planAdd({ plan_id: plan.id, product_id: deal.product_id, part: "main" })
+          : this._listAdd({ product_id: deal.product_id, amount: 1 })),
         `${deal.heading} er lagt på ${plan ? "madplanens liste" : "listen"}.`
       );
     }
     if (deal.source === "rema_avis") {
-      return this._editPlan(() => this._ws("middagsro/chains/rema_add", { offer: deal.offer, plan_id: plan?.id || null }), `${deal.heading} er lagt på ${plan ? "madplanens liste" : "listen"}.`);
+      return this._editPlan(() => this._remaAdd({ offer: deal.offer, plan_id: plan?.id || null }), `${deal.heading} er lagt på ${plan ? "madplanens liste" : "listen"}.`);
     }
     if (!plan) return this._say("Lav en madplan først – så får hver butik sin egen indkøbsliste.");
     return this._editPlan(
@@ -7440,6 +7492,7 @@ const STYLE_BASE = `
   ul.purchases li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.15)); }
   ul.purchases .what { flex: 1; display: flex; flex-direction: column; }
   button.what.plain { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+  .toast.warn { background: var(--error-color, #b3261e); color: #fff; font-weight: 500; }
   .toast-btn { flex: none; margin: -8px -8px -8px 0; min-height: 44px; min-width: 44px; background: none; border: 0; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 4px 8px; }
   .timer-chip { font-variant-numeric: tabular-nums; font-size: 14px; padding: 2px 8px; border-radius: 12px; cursor: pointer; }
   .timer-chip:not(:empty) { background: var(--rema-sale, #d33); color: #fff; margin-right: 6px; }
@@ -9047,7 +9100,7 @@ Object.assign(V3_METHODS, {
     s.q = ""; s.hits = []; s.hitsQ = "";
     if (this._textDirect()) return this._addTextToList(name);
     const target = this._quickPlan();
-    this._editPlan(() => this._ws("middagsro/plan/add", { plan_id: target.id, name, part: "main" }), this._planAdded(name, target));
+    this._editPlan(() => this._planAdd({ plan_id: target.id, name, part: "main" }), this._planAdded(name, target));
   },
 
   // The plan the family is looking at (Forside's week, or the week on Madplan), not just the newest.
@@ -9936,7 +9989,7 @@ Object.assign(V3_METHODS, {
     for (let i = 0; i < qty; i++) k.added.push(label);
     this._v3QkDone("check");
     if (todo) return this._run(() => this._hass.callService("todo", "add_item", { item: qty > 1 ? `${qty}× ${product.name}` : product.name }, { entity_id: todo.id }), "");
-    return this._run(() => this._ws("middagsro/list/add", { product_id: Number(product.id), name: product.name, amount: qty }), "");
+    return this._run(() => this._listAdd({ product_id: Number(product.id), name: product.name, amount: qty }), "");
   },
 
   _v3QkPick(i) {
@@ -9961,7 +10014,7 @@ Object.assign(V3_METHODS, {
     const name = p.qty > 1 ? `${p.qty} ${p.name}` : p.name;
     k.added.push(p.name);
     this._v3QkDone("check");
-    this._editPlan(() => this._ws("middagsro/plan/add", { plan_id: this._plan.id, name, part: "main" }), "");
+    this._editPlan(() => this._planAdd({ plan_id: this._plan.id, name, part: "main" }), "");
     this._v3QkReset();
   },
 
@@ -10517,9 +10570,9 @@ const SL_METHODS = {
       try {
         if (same) return await this._ws(r.product ? "middagsro/plan/line" : "middagsro/chains/line", { plan_id: same.came.plan_id, line_id: same.id, packages: Math.min(99, (same.packages || 1) + 1) });
         if (r.product) {
-          if (!plan) return await this._ws("middagsro/list/add", { product_id: Number(r.product.id), name: r.product.name, amount: 1 });
-          undo = `line|${(await this._ws("middagsro/plan/add", { plan_id: plan.id, product_id: r.product.id, part: "main", listed: true }))?.id || ""}`;
-        } else if (r.own) await this._ws("middagsro/chains/rema_add", { offer: r.own, plan_id: plan?.id || null, listed: true });
+          if (!plan) return await this._listAdd({ product_id: Number(r.product.id), name: r.product.name, amount: 1 });
+          undo = `line|${(await this._planAdd({ plan_id: plan.id, product_id: r.product.id, part: "main", listed: true }))?.id || ""}`;
+        } else if (r.own) await this._remaAdd({ offer: r.own, plan_id: plan?.id || null, listed: true });
         else if (plan) undo = `chain|${(await this._ws("middagsro/chains/add", { plan_id: plan.id, offer: r.chain }))?.shopping?.at(-1)?.id || ""}`;
         else await this._ws("middagsro/etilbud/add", { name, dealer_id: r.shop, offer: r.chain });
       } catch (err) { s.added.delete(r.key); throw err; }
@@ -10537,8 +10590,8 @@ const SL_METHODS = {
     this._slClearSearch();
     this._editPlan(async () => {
       if (!shop || (!main && !plan)) await this._ws("middagsro/etilbud/add", { name, dealer_id: shop || null });
-      else if (main && !plan) await this._ws("middagsro/list/add", { name, amount: 1 });
-      else if (main) undo = `line|${(await this._ws("middagsro/plan/add", { plan_id: plan.id, name, part: "main", listed: true }))?.id || ""}`;
+      else if (main && !plan) await this._listAdd({ name, amount: 1 });
+      else if (main) undo = `line|${(await this._planAdd({ plan_id: plan.id, name, part: "main", listed: true }))?.id || ""}`;
       else undo = `chain|${(await this._ws("middagsro/chains/add", { plan_id: plan.id, offer: { dealer_id: shop, heading: name } }))?.shopping?.at(-1)?.id || ""}`;
     }, () => {
       if (undo && !undo.endsWith("|")) this._toastAction = { label: "Fortryd", action: "sl-unadd", arg: undo };
