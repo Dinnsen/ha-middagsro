@@ -10185,14 +10185,14 @@ const SL_METHODS = {
     const opt = (id, name, text, price) => `<button class="sl-op" role="radio" data-action="sl-shipsel" data-arg="${esc(id)}" aria-checked="${m.to === id}" ${m.busy ? "disabled" : ""}><i></i><span><b>${name}</b><span class="sl-sm">${text}</span></span><span class="r sl-num">${price}</span></button>`;
     const options = [];
     if (saving > 0.5) options.push(opt("best", `Hvor det er billigst <span class="sl-tag">−${kr(saving)}</span>`, split.map(([id, n]) => `${esc(this._slShop(id))} ${n}`).join(" · "), kr(sum(best))));
-    options.push(opt(main, esc(this._slShop(main)), `Alle ${slVarer(all.length)}`, prices ? kr(sum(this._slPicks(all, main))) : ""));
+    options.push(opt(main, esc(this._slShop(main)), (all.length === 1 ? "1 vare" : `Alle ${slVarer(all.length)}`), prices ? kr(sum(this._slPicks(all, main))) : ""));
     for (const id of this._slOrder([]).filter((x) => x && x !== main)) {
       const store = this._slStore(id);
       if (!store) { options.push(opt(id, esc(this._slShop(id)), "Kender kun tilbudspriser", "")); continue; }
       const got = this._slShopPrices(id), picks = got ? this._slPicks(all, id) : [];
       const lack = all.filter((l) => !picks.some((x) => x.line_id === l.id)).map((l) => l.name);
       options.push(opt(id, esc(this._slShop(id)), !got ? '<span class="spinner small"></span> Finder priserne …' : got.failed ? "Svarer ikke lige nu" : lack.length
-        ? `${picks.length} af ${slVarer(all.length)}. ${esc(slAnd(lack.slice(0, 2)))}${lack.length > 2 ? " m.fl." : ""} bliver her` : `Alle ${slVarer(all.length)}`, picks.length ? kr(sum(picks)) : ""));
+        ? `${picks.length} af ${slVarer(all.length)}. ${esc(slAnd(lack.slice(0, 2)))}${lack.length > 2 ? " m.fl." : ""} bliver her` : (all.length === 1 ? "1 vare" : `Alle ${slVarer(all.length)}`), picks.length ? kr(sum(picks)) : ""));
     }
     const picks = this._slPicks(all, m.to), week = this._state.budget?.week, over = week && prices ? Math.round(sum(picks) - week.remaining) : 0;
     const now = plan.start_date <= localToday();
