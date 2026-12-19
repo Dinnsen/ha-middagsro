@@ -102,7 +102,10 @@ async def test_guard_the_same_dinner_with_peanuts_listed_is_marked(
     So it is only what the dish's name and steps say that the plan's dinners never read."""
     planner = lidl.runtime_data.planner
     await planner.store.async_set_settings({**planner.store.settings, "allergies": ["peanuts"]})
-    listed = {**SATAY, "ingredients": [*SATAY["ingredients"], {"name": "peanuts", "amount": "50 g"}]}
+    listed = {
+        **SATAY,
+        "ingredients": [*SATAY["ingredients"], {"name": "peanuts", "amount": "50 g"}],
+    }
     recipe = await async_save_recipe(planner.store, listed)
     plan = planner.store.get_plan("p")
     day = plan["days"][2]["date"]

@@ -451,6 +451,45 @@ _FAMILIES: dict[str, tuple[str, str]] = {
         """,
     ),
 }
+# r4mad: each name missed, with its kin (the same thing by other names, in other languages).
+_FAMILIES |= {
+    "egg": (
+        "",
+        """
+        eggedosis* æggedosis* æggetoddy* pavlova* *pavlova* marengsbund* paska *paska kulich* kulitj*
+        zabaglione* zabaione* sabayon* flan *flan creme_caramel* crème_caramel* karamelrand* æggekage*
+        *æggekage shakshuka* chakchouka* tamagoyaki* tamago omurice* egg_fried_rice* challah* hallah*
+        """,
+    ),
+    "peanuts": (
+        "erdnuss* *erdnuss* erdnüss* *erdnüsse cacahuete* cacahuète* cacahuate* arachide* groundnut*",
+        "pindakaas* pinda* kacang* sambal_kacang* mafé maafe* satesauce* satésauce*",
+    ),
+    "fish": (
+        """
+        kipper* *kippers bloater* buckling* bokkels* lutefisk* lutfisk* rakfisk* surströmming* surstrømming*
+        rollmops* boquerones* anjovis* gravlax* *gravlax baccalà baccala* bacalhau* stockfish* bottarga*
+        botarga* pollock* whitebait* sprotte* katsuobushi* gefilte*
+        """,
+        "colatura* garum* brandade* taramasalata* fiskeboller*",
+    ),
+    "shellfish": (
+        """
+        gambas *gambas gamba gamberi* gamberett* gambero* langostino* langoustine* camaron* camarão*
+        camarao* crevette* ebi ebiten* krabbeklo* krabbeklør* hummerhal* king_crab* kingcrab* snow_crab*
+        taskekrabbe* kongekrabbe*
+        """,
+        "",
+    ),
+    "gluten": (
+        "",
+        """
+        fregola* *fregola ptitim* risoni* stelline* acini_di_pepe* kritharaki* fideo* fideua*
+        fideuà* tarhana* trahana* nokedli* pelmeni* varenik* manti khachapuri* börek* burek* borek*
+        lahmacun* pide simit* matzo* matzah* matza* roti paratha* parotta* bhatura* kulcha*
+        """,
+    ),
+}
 for _rule, (_is, _has) in _FAMILIES.items():
     _was = _TABLE[_rule]
     _TABLE[_rule] = (f"{_was[0]} {_is}", f"{_was[1]} {_has}", *_was[2:])

@@ -288,3 +288,47 @@ async def test_quick_add_on_a_to_do_list_is_told(
         said = await planner.async_quick_add("peanutbutter")
     assert said["note"] and warn.await_count == 1, said
     assert "jordnødder" in warn.await_args.args[1]
+
+
+# ------------------------------------------------------------------ the 9 names, and their kin
+
+KIN = [
+    ("peanuts", "ERDNÜSSE GERÖSTET"), ("peanuts", "PINDAKAAS"), ("peanuts", "SAMBAL KACANG"),
+    ("egg", "ÆGGETODDY"), ("egg", "PAVLOVA MED BÆR"), ("egg", "KULICH"), ("egg", "ZABAGLIONE"),
+    ("egg", "CREME CARAMEL"), ("egg", "SHAKSHUKA"), ("egg", "CHALLAH"),
+    ("fish", "BUCKLING"), ("fish", "ROLLMOPS"), ("fish", "LUTEFISK"), ("fish", "BACALHAU"),
+    ("fish", "KATSUOBUSHI"), ("shellfish", "LANGOSTINOS"), ("shellfish", "GAMBERI"),
+    ("shellfish", "CREVETTES"), ("shellfish", "KONGEKRABBE"), ("gluten", "RISONI"),
+    ("gluten", "PTITIM"), ("gluten", "PELMENI"), ("gluten", "BÖREK"), ("gluten", "LAHMACUN"),
+    ("gluten", "PARATHA"), ("gluten", "MATZAH"),
+]  # fmt: skip
+NOT_KIN = [
+    ("egg", "FLANKESTEAK"), ("gluten", "PASTINAK"), ("gluten", "ROTISSERIE KYLLING"),
+    ("fish", "SKIPPER LABSKOVS"), ("peanuts", "PANDA LAKRIDS"), ("shellfish", "SAMBA RIS"),
+    ("gluten", "MAZDA"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("rule", "name"), KIN)
+def test_the_kin_of_a_missed_name(rule: str, name: str) -> None:
+    line = {"name": name.lower(), "product": {"id": 1, "name": name}}
+    safety.mark_line(line, {"allergies": [rule], "avoid": []})
+    assert line.get("unsafe"), line
+
+
+@pytest.mark.parametrize(("rule", "name"), NOT_KIN)
+def test_what_only_looks_like_the_kin(rule: str, name: str) -> None:
+    line = {"name": name.lower(), "product": {"id": 1, "name": name}}
+    safety.mark_line(line, {"allergies": [rule], "avoid": []})
+    assert not line.get("unsafe"), line
+
+
+@pytest.mark.parametrize(
+    ("word", "name"),
+    [("kokos", "RAFFAELLO"), ("kokos", "LAMINGTON"), ("peberfrugt", "PIMIENTOS DE PADRÓN"),
+     ("peberfrugt", "PIQUILLO PEBRE"), ("peberfrugt", "MUHAMMARA"), ("peberfrugt", "PAPRIKA GUL")],
+)  # fmt: skip
+def test_the_kin_of_an_own_word(word: str, name: str) -> None:
+    line = {"name": "noget", "product": {"id": 1, "name": name}}
+    safety.mark_line(line, {"allergies": [], "avoid": [], "allergies_other": word})
+    assert line.get("unsafe"), line

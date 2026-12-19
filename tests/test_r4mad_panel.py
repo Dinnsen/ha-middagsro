@@ -11,7 +11,11 @@ from pathlib import Path
 import re
 
 PANEL = (
-    Path(__file__).parent.parent / "custom_components" / "middagsro" / "frontend" / "middagsro-panel.js"
+    Path(__file__).parent.parent
+    / "custom_components"
+    / "middagsro"
+    / "frontend"
+    / "middagsro-panel.js"
 ).read_text("utf-8")
 
 
