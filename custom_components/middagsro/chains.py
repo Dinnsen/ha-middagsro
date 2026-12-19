@@ -779,6 +779,7 @@ async def async_put_in_shop(
         here = packages
     packages = line["packages"] = here
     line.pop("etilbud", None)  # another shop: the item there is no longer right (etilbud.py)
+    line.pop("put_again", None)  # nor goes back on the list it waited for: one list a line
     if dealer_id:
         for key in _AT_CHAIN:
             line.pop(key, None)

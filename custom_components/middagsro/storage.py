@@ -650,8 +650,15 @@ class RemaPlanStore:
     def settings(self, new: dict[str, Any]) -> None:
         """New settings, by whatever way they come (the settings page, a shop switched to
         with the family's allergies): what the family chose before an allergy was told
-        waits for their yes (safety.note_new_rules)."""
+        waits for their yes (safety.note_new_rules). A new household is followed by the
+        plans not over yet (``follow``, saved with the settings; needs.async_sync), also
+        after a power cut before they did (MealPlanner.async_follow)."""
         note_new_rules(self._settings, new, [*self.plans, *self.freezer_plans])
+        if eaters(new) != eaters(self._settings):
+            today = dt_util.now().date().isoformat()
+            for plan in self.plans:
+                if str(plan.get("end_date") or "") >= today:
+                    plan["follow"] = True
         self._settings = new
 
     async def async_load(self) -> None:
@@ -991,15 +998,8 @@ class RemaPlanStore:
         since = self.settings.get("budget_since")
         book_since = self.settings.get("book_receipts_since")
         old = {key: self.settings.get(key) for key in PLAN_SETTINGS}
-        was = self.settings
-        self.settings = clean_settings(raw)  # the setter keeps holds (note_new_rules)
-        if eaters(self.settings) != eaters(was):
-            # Saved with the household: the plans not over yet follow it (needs.async_sync),
-            # also after a power cut before they did (MealPlanner.async_follow).
-            today = dt_util.now().date().isoformat()
-            for plan in self.plans:
-                if str(plan.get("end_date") or "") >= today:
-                    plan["follow"] = True
+        # The setter keeps holds (note_new_rules) and marks the plans that follow.
+        self.settings = clean_settings(raw)
         if not self.set_up:  # a new family has nothing to read about what was before
             self.set_up, self.seen = True, [*self.seen, *NOTICES]
         self._adopt_dislikes()

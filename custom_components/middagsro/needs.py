@@ -1658,20 +1658,32 @@ async def _async_settle_taking(planner: MealPlanner, plan: dict[str, Any]) -> No
 def give_up_waiting(plan: dict[str, Any]) -> list[str]:
     """The shop hasn't answered for a day: what waits for it is let go, and named for the
     family (``list_gave_up``, shown in the panel). What was on its way there counts as
-    sent, so it is never bought twice; what was to be put on again is left unsent."""
+    sent, so it is never bought twice; what was to be put on again is left unsent, as is
+    what was on its way to eTilbudsavis. Following a new household is let go too
+    (``follow``). The names told before stay, so nothing the family should look at is
+    wiped by a later day with nothing new."""
+    from .mealplan import on_way_to_etilbud  # noqa: PLC0415
+
     names = [str(line["name"]) for line in plan.pop("unlisting", None) or []]
+    plan.pop("follow", None)
     stamp = dt_util.now().isoformat()
     for line in plan["shopping"]:
         waited = False
         for key in ("stuck", "put_again", "taking", "taking_to"):
-            waited |= line.pop(key, None) not in (None, False)
+            value = line.pop(key, None)
+            waited |= value is not None and value is not False  # ``taking`` 0: all of it
         if note := line.pop("sending", None):
             line["sent"] = line.get("sent") or note.get("at") or stamp
+            waited = True
+        if on_way_to_etilbud(line):
+            del line["etilbud"]  # maybe there: named, and in the basket here
             waited = True
         if waited:
             names.append(str(line["name"]))
     names = list(dict.fromkeys(names))
-    plan["list_gave_up"] = {"at": stamp, "names": names}
+    if names:
+        before = (plan.get("list_gave_up") or {}).get("names") or []
+        plan["list_gave_up"] = {"at": stamp, "names": list(dict.fromkeys([*before, *names]))}
     return names
 
 
@@ -1703,6 +1715,9 @@ async def _async_put_again(planner: MealPlanner, plan: dict[str, Any]) -> None:
     """Lines that were lowered, and couldn't be put on the list again with the new amount."""
     from .etilbud import etilbud_list  # noqa: PLC0415
 
+    for line in plan["shopping"]:
+        if line.get("buy_at"):
+            line.pop("put_again", None)  # bought in another shop now: that list has it
     again = [x for x in plan["shopping"] if x.get("put_again") and not x.get("sent")]
     await planner.async_settle_sending(plan, again)
     again = [x for x in again if not x.get("sent") and not x.get("sending")]

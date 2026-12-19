@@ -852,8 +852,15 @@ def name_label(line: dict[str, Any], free: bool = True) -> str:
 def in_etilbud(line: dict[str, Any]) -> bool:
     """Is a line's item on eTilbudsavis, on its way there, or waiting to go back on there
     with a new amount (etilbud.py)? Then it is never put on the shop's own list: the next
-    try puts it on eTilbudsavis."""
+    try puts it on eTilbudsavis. One on its way there (``on_way_to_etilbud``) is looked up
+    before a send; one that never got there has no mark."""
     return line.get("put_again") == "etilbud" or bool(line.get("etilbud"))
+
+
+def on_way_to_etilbud(line: dict[str, Any]) -> bool:
+    """Was a line's item on its way to eTilbudsavis when the answer (or the power) was
+    lost? Until the list there is read, nobody knows whether it is there."""
+    return bool(line.get("etilbud")) and not line["etilbud"].get("on")
 
 
 def is_there(line: dict[str, Any]) -> bool:
@@ -891,9 +898,9 @@ LIST_TRIES = 72
 def waits_for_shop(plan: dict[str, Any]) -> bool:
     """Is something of a plan waiting for its shop's list to answer?"""
     return bool(plan.get("unlisting") or plan.get("follow")) or any(
-        line.get(key) is not None and line.get(key) is not False
+        on_way_to_etilbud(line)
+        or any(line.get(key) is not None and line.get(key) is not False for key in _RETRIED)
         for line in plan["shopping"]
-        for key in _RETRIED
     )
 
 
@@ -2026,6 +2033,8 @@ class MealPlanner(ProductMatcher):
         await self.async_follow([plan])  # a household saved before a power cut
         if not await self.async_settle_sending(plan):
             raise _failed("list_unread", shop=self.shop)  # what got there last time is unknown
+        if not await self.async_settle_etilbud(plan):
+            raise _failed("list_unread", shop="eTilbudsavis")  # the same, there
         lines = [
             line
             for line in plan["shopping"]
@@ -2198,6 +2207,28 @@ class MealPlanner(ProductMatcher):
 
     # ------------------------------------------------------------- the shop's list
 
+    async def async_settle_etilbud(self, plan: dict[str, Any]) -> bool:
+        """Lines that were on their way to eTilbudsavis when the answer was lost: on it, if
+        the list there has them; else in the basket, for any list. False when the list
+        couldn't be read (they wait). Without eTilbudsavis they are in the basket."""
+        from .etilbud import EtilbudError, etilbud_list  # noqa: PLC0415
+
+        if not any(on_way_to_etilbud(line) for line in plan["shopping"]):
+            return True
+        shared = etilbud_list(self.hass)
+        if shared.ready:
+            try:
+                await shared.async_refresh(force=True)
+            except EtilbudError as err:
+                _LOGGER.debug("Could not read eTilbudsavis to see what got there: %s", err)
+                return False
+            return not any(on_way_to_etilbud(line) for line in plan["shopping"])
+        for line in plan["shopping"]:
+            if on_way_to_etilbud(line):
+                del line["etilbud"]
+        await self.store.async_save()
+        return True
+
     async def async_settle_sending(
         self, plan: dict[str, Any], lines: list[dict[str, Any]] | None = None
     ) -> bool:
@@ -2277,18 +2308,24 @@ class MealPlanner(ProductMatcher):
             async with self._send_lock:
                 if self.store.get_plan(plan["id"]) is not plan:
                     continue
+                # Counted first: a try that fails in any way still counts.
+                tries = int(plan.get("list_tries", 0) or 0) + 1
+                plan["list_tries"] = tries
                 if answers:
                     try:
+                        await self.async_settle_etilbud(plan)
                         if plan.get("follow"):
                             await self.async_follow([plan])  # a power cut came between
                         else:
                             await needs.async_sync(self, plan)
                     except (RemaError, HomeAssistantError) as err:
                         _LOGGER.debug("The list is tried again later: %s", err)
-                tries = int(plan.pop("list_tries", 0) or 0) + 1
-                if waits_for_shop(plan) and tries < LIST_TRIES:
-                    plan["list_tries"] = tries
-                elif waits_for_shop(plan):
+                    except Exception:
+                        _LOGGER.exception("The list is tried again later")
+                if not waits_for_shop(plan):
+                    plan.pop("list_tries", None)
+                elif tries >= LIST_TRIES:
+                    plan.pop("list_tries", None)
                     given_up = needs.give_up_waiting(plan)
                 await self.store.async_save()
                 self._notify()
