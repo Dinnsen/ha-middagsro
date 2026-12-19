@@ -74,6 +74,7 @@ from .mealplan import (
 )
 from .messages import async_danish
 from .recipes import disliked_names, favorite_recipe, mark_planned, recipe_to_day
+from .safety import look
 from .storage import ensure_line_ids
 from .taste import cold, starches
 from .week import (
@@ -102,6 +103,8 @@ from .wishes import (
 from .words import pantry_words
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from .mealplan import MealPlanner
 
 _LOGGER = logging.getLogger(__name__)
@@ -985,7 +988,7 @@ class _Maker:
             disliked=disliked_names(self.store),
         )
         problems += list_problems(plan, s, frame.offers)
-        wishes = told(frame.asked, chosen, plan, by_ai=made.by == "ai")
+        wishes = told(frame.asked, chosen, plan, by_ai=made.by == "ai", settings=s)
         if empty := [day["weekday"] for day in plan["days"] if day["type"] == "tom"]:
             problems.append(
                 f"{', '.join(empty)}: ingen af opskrifterne passer til "
@@ -1106,10 +1109,16 @@ def _weekday(day: date) -> str:
 
 
 def told(
-    wants: list[Want], chosen: dict[date, Dish | None], plan: dict[str, Any], *, by_ai: bool
+    wants: list[Want],
+    chosen: dict[date, Dish | None],
+    plan: dict[str, Any],
+    *,
+    by_ai: bool,
+    settings: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """A line for each thing the family wrote: kept (ok) or not, and why. Nothing they
-    wrote is lost without a word; what only the AI could read is said once."""
+    wrote is lost without a word; what only the AI could read is said once. ``settings``:
+    the family's rules, the real reason when a wish is food they don't eat."""
     out: dict[str, dict[str, Any]] = {}
     days = {date.fromisoformat(str(d["date"])): d for d in plan["days"]}
     cooked = [(day, dish) for day, dish in sorted(chosen.items()) if dish is not None]
@@ -1135,6 +1144,16 @@ def told(
             elif hits and hits[0][0] > 0:
                 _f, day, dish = hits[0]
                 say(f"Ønsket {quoted} er kun delvist med: {_weekday(day)} {dish.name}", False)
+            elif want.day is not None and want.day in days and not days[want.day].get("dish"):
+                say(f"Ønsket {quoted} kunne ikke opfyldes: der er ingen aftensmad den dag", False)
+            elif settings and (
+                why := [w for word in want.words for w in look({"name": word}, settings).why]
+            ):
+                say(
+                    f"Ønsket {quoted} kunne ikke opfyldes: det er {' og '.join(dict.fromkeys(why))}, "
+                    "som er på jeres liste over det, I ikke spiser",
+                    False,
+                )
             else:
                 say(f"Ønsket {quoted} kunne ikke opfyldes med de opskrifter, der er", False)
         elif want.kind == "not":
@@ -1197,7 +1216,17 @@ def told(
             )
         elif want.kind in ("people", "guests") and want.day is not None and want.day in days:
             people = days[want.day].get("people")
-            say(f"{_weekday(want.day).capitalize()}: mad til {people} ({want.text})", bool(people))
+            if not days[want.day].get("dish"):
+                say(
+                    f"{_weekday(want.day).capitalize()}: der er ingen aftensmad i planen, "
+                    f"så {quoted} er ikke regnet med",
+                    False,
+                )
+            else:
+                say(
+                    f"{_weekday(want.day).capitalize()}: mad til {people} ({want.text})",
+                    bool(people),
+                )
         elif want.kind in ("slow", "cheap"):
             say(f"Læst: {quoted}", True)
         elif want.kind == "off":

@@ -385,6 +385,15 @@ _QUICK = re.compile(
 )
 _MINUTES = re.compile(
     r"\b(?:højst|maks\w*|max\w*|under|på|ca|cirka|mindre end)\.? (\d{1,3}) ?min\w*|\b(\d{1,3}) ?min\w* (?:max|maks|højst)"
+    r"|\b(?:ikke|ingen(?: \w+)?|aldrig) (?:over|mere end|længere end) (\d{1,3}) ?min\w*"
+)
+# Time said in words: "en halv time" is 30 minutes.
+_TIME_WORDS = (
+    (re.compile(r"\b(?:en )?halvanden time\b"), "90 min"),
+    (re.compile(r"\b(?:en )?halv time\b"), "30 min"),
+    (re.compile(r"\btre kvarter\b"), "45 min"),
+    (re.compile(r"\b(?:et )?kvarter\b"), "15 min"),
+    (re.compile(r"\b(?:en|1) time\b"), "60 min"),
 )
 _SLOW = re.compile(r"\b(?:god tid|masser af tid|bedre tid|rigelig tid|tid til at)\b")
 _CHEAP = re.compile(
@@ -700,6 +709,11 @@ _SPLIT = re.compile(
     r"|\s+så\s+(?!meget|mange|dyr|lang|besvær|tids|vidt|sent|tidlig)",
     re.IGNORECASE,
 )
+_DISH_DAY = re.compile(
+    r"\b(taco|tacos|pizza|fiske?|burger|pasta|suppe|wok|grill|tapas|pandekage|nachos)"
+    r"(mandag|tirsdag|onsdag|torsdag|fredag|lørdag|søndag)(?:en)?\b",
+    re.IGNORECASE,
+)
 _ONE_WORD = (
     (re.compile(r"\btil og med\b", re.IGNORECASE), "indtil"),
     (re.compile(r"\bfra og med\b", re.IGNORECASE), "tidligst"),
@@ -759,9 +773,23 @@ def _sentences(note: str) -> list[str]:
     return [" ".join(s.split()) for s in [*found, note[start:]] if re.search(r"\w", s)]
 
 
+# The feast days that are dates: (day, month) of the one named.
+# In this order: "lillejuleaften" before "juleaften", "anden juledag" before "juledag".
+_FEASTS = (
+    (re.compile(r"\blille ?juleaften(?:s\w*)?\b"), 23, 12),
+    (re.compile(r"\bjuleaften(?:s\w*)?\b"), 24, 12),
+    (re.compile(r"\banden ?juledag(?:s\w*)?\b"), 26, 12),
+    (re.compile(r"\b(?:første ?)?juledag(?:s\w*)?\b"), 25, 12),
+    (re.compile(r"\bnytårsaften(?:s\w*)?\b"), 31, 12),
+    (re.compile(r"\bnytårsdag(?:s\w*)?\b"), 1, 1),
+)
+
+
 def _marks(text: str, days: list[date]) -> str:
     """A text in small letters with every day as a mark (§d0 for the plan's first)."""
-    low = " ".join(text.lower().split())
+    low = _DISH_DAY.sub(r"\1 \2", " ".join(text.lower().split()))  # "tacofredag"
+    for rule, said in _TIME_WORDS:  # "en halv time"
+        low = rule.sub(said, low)
 
     def mark(day: date | None) -> str:
         return f" {_NTH}{days.index(day)} " if day in days else f" {_DAY}x "
@@ -772,6 +800,10 @@ def _marks(text: str, days: list[date]) -> str:
         same = [d for d in days if d.day == number and month in (None, d.month)]
         return mark(same[0] if same else None)
 
+    # "2. juledag" is no 2 July.
+    low = re.sub(
+        r"\b([12])\. ?juledag", lambda f: "første juledag" if f[1] == "1" else "anden juledag", low
+    )
     low = _DATE.sub(dated, low)
 
     def named(found: re.Match[str]) -> str:
@@ -783,6 +815,14 @@ def _marks(text: str, days: list[date]) -> str:
         return mark(next((d for d in days if d.weekday() == number), None))
 
     low = re.sub(r"[a-zæøå]+\.?", named, low)
+    # "Juleaften er vi 8" is about the 24th, and no other day ("2. juledag" before "juledag").
+    for pattern, number, month in _FEASTS:
+        low = pattern.sub(
+            lambda _, n=number, m=month: mark(
+                next((d for d in days if d.day == n and d.month == m), None)
+            ),
+            low,
+        )
 
     def group(wanted: Iterable[int]) -> str:
         return " ".join(mark(d) for d in days if d.weekday() in wanted) or f" {_DAY}x "
@@ -885,6 +925,8 @@ def _read_part(part: _Part, days: list[date], names: frozenset[str]) -> None:
 
 def _special(part: _Part) -> None:
     """What a part says besides food: guests, an evening out, leftovers, a busy day."""
+    if part.off:
+        return  # about another week: none of it is for these days
     days: list[date | None] = list(part.days) or [None]
 
     def add(kind: str, number: float = 0, each: list[date | None] | None = None) -> None:
@@ -924,7 +966,7 @@ def _special(part: _Part) -> None:
         if part.made and part.made[-1].kind == "norest":
             part.low = _NOT.sub(" ", part.low)
     if found := _MINUTES.search(part.low):
-        add("quick", float(found[1] or found[2]))
+        add("quick", float(next(g for g in found.groups() if g)))
         part.low = _blank(part.low, found)
     for kind, words in (("quick", _QUICK), ("slow", _SLOW), ("cheap", _CHEAP), ("new", _NEW)):
         if found := words.search(part.low):
@@ -994,6 +1036,7 @@ def _read_sentence(sentence: str, days: list[date], names: frozenset[str]) -> li
     for part in parts:
         _read_part(part, days, names)
     parts = _days_of_a_list(parts)
+    _one_day(parts, names)
     last: _Part | None = None
     for part in parts:
         if not part.days and not part.off and last is not None and part.sep.endswith("så"):
@@ -1025,6 +1068,25 @@ def _read_sentence(sentence: str, days: list[date], names: frozenset[str]) -> li
         day = next((p.days[0] for p in parts if len(p.days) == 1), None)
         out.append(Want("remark", sentence, day=day))
     return out
+
+
+def _one_day(parts: list[_Part], names: frozenset[str]) -> None:
+    """A sentence that names one day is about that day all through: "Juleaften er vi 8, and
+    og flæskesteg", "Mormor fylder 80 lørdag, vi bliver 10". How many eat and how much time
+    there is go with the day always; food only when the day's own part names none."""
+    dated = [p for p in parts if p.days or p.off]
+    named = sorted({d for p in dated for d in p.days})
+    off = any(p.off for p in dated)
+    if len(named) + off != 1:
+        return
+    context = not any(_has_word(_undated(p), names) for p in dated if not _says(p.low))
+    for part in parts:
+        if part.days or part.off:
+            continue
+        if context or any(
+            r.search(part.low) for r in (_PEOPLE, _GUESTS, _ONE_MORE, _SLOW, _QUICK, _MINUTES)
+        ):
+            part.days, part.off = list(named), off
 
 
 def _has_word(text: str, names: frozenset[str]) -> bool:
@@ -1251,6 +1313,9 @@ def _is_food(word: str, text: str) -> bool:
             )
         )
     kind, other = kind_of(word), kind_of(text)
+    if kind in _MANY and word not in _MANY[kind]:
+        # Saithe and plaice are both white fish fillets, and neither is the other.
+        return _form(word, text) and any(t.startswith(word) for t in _tokens(text))
     if kind and kind == other and _form(word, text):
         return True
     rule = _MEAT_RULE.get(_CATEGORY.get(word, word))
@@ -1271,6 +1336,9 @@ def _is_food(word: str, text: str) -> bool:
     )
 
 
+# Kinds that are many things, and the words for all of them: "fisk" is any fish fillet,
+# "sej" only saithe.
+_MANY = {"fiskefilet": frozenset({"fiskefilet", "fiskefileter", "fisk", "hvid fisk"})}
 _MEAT_RULE = {"okse": "okse", "gris": "gris", "kylling": "kylling", "lam": "lam", "and": "and"}
 
 
