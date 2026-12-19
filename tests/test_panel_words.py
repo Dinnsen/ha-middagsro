@@ -83,7 +83,15 @@ def test_the_same_holidays_as_the_planner() -> None:
 def test_days_said_as_one_says_them() -> None:
     """Near days by their word, the week's days by name, farther ones with the date."""
     today = "2026-12-21"  # a Monday
-    asked = ["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-24", "2026-12-27", "2026-12-28", "2027-01-02"]
+    asked = [
+        "2026-12-20",
+        "2026-12-21",
+        "2026-12-22",
+        "2026-12-24",
+        "2026-12-27",
+        "2026-12-28",
+        "2027-01-02",
+    ]
     assert run(f"{json.dumps(asked)}.map((d) => dayWord(d, '{today}'))") == [
         "i går", "i dag", "i morgen", "torsdag", "søndag", "mandag 28/12", "lørdag 2/1",
     ]  # fmt: skip
