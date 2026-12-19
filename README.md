@@ -29,6 +29,68 @@ directly, other shops use a list in Home Assistant.
 > [!NOTE]
 > Unofficial integration, not made by or affiliated with REMA 1000 or the other chains it shows offers from. REMA 1000 has no public API, so the integration uses the same calls as rema1000.dk and the web shop. It may stop working if REMA changes its site. For personal use in Denmark. The panel and the meal plans are in Danish.
 
+## Contents
+
+<table>
+<tr>
+<td valign="top" width="50%">
+
+- [At a glance](#at-a-glance)
+  - [New in 3.3 (beta)](#new-in-33-beta)
+- [Tested before release](#tested-before-release)
+- [Requirements](#requirements)
+- [Installation](#installation)
+  - [With HACS (recommended)](#with-hacs-recommended)
+  - [Manually](#manually)
+  - [Updating from the REMA 1000 integration (before 1.1.0)](#updating-from-the-rema-1000-integration-before-110)
+- [REMA 1000's bot check: the Middagsro login app](#rema-1000s-bot-check-the-middagsro-login-app)
+- [Setup](#setup)
+  - [Bilka with the BilkaToGo cart](#bilka-with-the-bilkatogo-cart)
+- [Settings in the panel](#settings-in-the-panel)
+- [Entities](#entities)
+- [Actions](#actions)
+- [Examples](#examples)
+- [How it works](#how-it-works)
+- [Known limitations](#known-limitations)
+- [Troubleshooting](#troubleshooting)
+- [Removing the integration](#removing-the-integration)
+- [Privacy](#privacy)
+- [Support](#support)
+- [Licence](#licence)
+
+</td>
+<td valign="top" width="50%">
+
+**[Features](#features)**
+- [Switch between shops](#switch-between-shops)
+- [The week's meal plan – real recipes, chosen with AI](#the-weeks-meal-plan--real-recipes-chosen-with-ai)
+- [Recipes for the kitchen](#recipes-for-the-kitchen)
+- [Allergies](#allergies)
+- [The cheapest shopping list – straight into the REMA app](#the-cheapest-shopping-list--straight-into-the-rema-app)
+- [Your favourite products on offer](#your-favourite-products-on-offer)
+- [Food budget (*Økonomi*)](#food-budget-økonomi)
+- [Receipts (*Kvitteringer*)](#receipts-kvitteringer)
+- [History](#history)
+- [The family's favourite dishes and dishes you don't like](#the-familys-favourite-dishes-and-dishes-you-dont-like)
+- [Recipe collection – 👍, 👎 and ❤️](#recipe-collection----and-)
+- [Monthly freezer cooking](#monthly-freezer-cooking)
+- [Spisekammer (ingredient inventory)](#spisekammer-ingredient-inventory)
+- [Overrask os (surprise us)](#overrask-os-surprise-us)
+- [Offers from other shops](#offers-from-other-shops)
+- [Share the list in eTilbudsavis (experimental)](#share-the-list-in-etilbudsavis-experimental)
+- [Health (*Sundhed*)](#health-sundhed)
+- [Settings in sub-pages](#settings-in-sub-pages)
+- [Customize navigation](#customize-navigation)
+- [Made for the kitchen and the sofa](#made-for-the-kitchen-and-the-sofa)
+- [Mealie](#mealie)
+- [Cards for your own dashboards](#cards-for-your-own-dashboards)
+- [Light and dark mode](#light-and-dark-mode)
+- [App on the home screen](#app-on-the-home-screen)
+
+</td>
+</tr>
+</table>
+
 <p align="center"><img src="docs/images/flow-en.jpg" alt="How a week is made: offers and recipes, the AI picks dishes, Middagsro checks the rules, products and amounts, the list is sent" width="100%"></p>
 
 ## At a glance
@@ -81,8 +143,6 @@ What was run:
 
 The tests are in [`tests/`](tests). Run them with `pytest`; the long sweeps run with `DRIFT_FULL=1 pytest tests/test_drift_sweeps.py`.
 Tests can't promise that nothing is ever wrong – read the package when someone has an allergy, and [report what you find](https://github.com/Dinnsen/ha-middagsro/issues).
-
-**Contents:** [At a glance](#at-a-glance) · [Tested](#tested-before-release) · [Features](#features) · [Allergies](#allergies) · [Food budget](#food-budget-økonomi) · [Spisekammer](#spisekammer-ingredient-inventory) · [Navigation](#customize-navigation) · [Dashboard cards](#cards-for-your-own-dashboards) · [Requirements](#requirements) · [Installation](#installation) · [Setup](#setup) · [Settings](#settings-in-the-panel) · [Entities](#entities) · [Actions](#actions) · [Examples](#examples) · [How it works](#how-it-works) · [Limitations](#known-limitations) · [Troubleshooting](#troubleshooting) · [Removal](#removing-the-integration) · [Privacy](#privacy)
 
 ## Features
 
