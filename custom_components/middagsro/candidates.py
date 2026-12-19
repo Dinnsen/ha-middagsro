@@ -1060,6 +1060,14 @@ async def async_swap_options(
             break
         if not any(_alike(dish, other) for other, _ in chosen):
             chosen.append((dish, ""))
+    # Juleaften and nytårsaften: their own dishes are offered first, when the family has
+    # recipes for them; never forced (the others stay), and nothing is made up.
+    feast = feast_of(when, settings) if not wish else None
+    if feast is not None:
+        festive = [d for d in dishes if feast_dish(d.name, feast[1])][:2]
+        if festive:
+            rest = [c for c in chosen if c[0] not in festive]
+            chosen = [(d, f"Til {feast[0].lower()}") for d in festive] + rest
     meals = dinners(day)
     now = day_cost(plan, day)
     # Items other dinners use too: what changes there depends on whole packages, so the
@@ -1078,6 +1086,7 @@ async def async_swap_options(
     return [
         {
             **option(dish, why),
+            **({"feast": feast[0]} if feast and feast_dish(dish.name, feast[1]) else {}),
             "estimate": mixed or any(key in shared for key, _n, _p in dish.basket),
             # What the plan costs more (or less) with it, about: the old dish's own items
             # leave. None when it can't be told (a shop without prices, a recipe to write).
@@ -1127,6 +1136,34 @@ def day_cost(plan: dict[str, Any], day: dict[str, Any]) -> float:
 
 def _alike(one: Dish, other: Dish) -> bool:
     return one is other or (one.protein, one.form) == (other.protein, other.form)
+
+
+# The dishes of the two big evenings, as Danish families cook them (recipes' names).
+FEASTS: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "12-24": ("Juleaften", "jul", ("flæskesteg", "ribbensteg", "andesteg", "juleand", "and med",
+                                   "gåsesteg", "kalkun", "hamburgerryg")),
+    "12-31": ("Nytårsaften", "nytaar", ("kogt torsk", "nytårstorsk", "hel torsk", "kalvesteg",
+                                        "kalvefilet", "oksemørbrad", "oksefilet", "wellington",
+                                        "kalkun", "hummer")),
+}  # fmt: skip
+
+
+def feast_of(when: date, settings: dict[str, Any]) -> tuple[str, tuple[str, ...]] | None:
+    """The evening's name and its dishes' words, on 24/12 and 31/12, unless the family has
+    turned that holiday off."""
+    found = FEASTS.get(when.strftime("%m-%d"))
+    if found is None:
+        return None
+    name, key, words = found
+    if ((settings.get("holidays") or {}).get(key) or {}).get("on") is False:
+        return None
+    return name, words
+
+
+def feast_dish(name: str, words: tuple[str, ...]) -> bool:
+    """Is a recipe's name one of the evening's dishes?"""
+    low = f" {name.lower()} "
+    return any(word in low for word in words)
 
 
 def option(dish: Dish, why: str = "") -> dict[str, Any]:
