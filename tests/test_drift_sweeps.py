@@ -220,7 +220,12 @@ async def test_two_at_once(world: fs.World, hass_storage: Any, state: str) -> No
                     mine = [_shops_of(x) for x, _w in serial]
                     if _shops_of(got) not in mine:
                         bad.append(f"DIFF | {where} | {_diff(_shops_of(got), mine[0])}")
-                    if "text" in (a, b) and "Spiser ude" not in got.values():
+                    wrote = (first if a == "text" else second).answer["success"]
+                    if (
+                        "text" in (a, b)
+                        and wrote
+                        and "Spiser ude" not in _flat(z.facts(world)).values()
+                    ):
                         bad.append(f"LOST | {where} | the day they wrote")
                     continue
                 if got not in (serial[0][0], serial[1][0]):
