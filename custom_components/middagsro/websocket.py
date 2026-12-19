@@ -1684,6 +1684,7 @@ async def ws_day_approve(
         vol.Required("plan_id"): str,
         vol.Required("date"): str,
         vol.Required("why"): [str],
+        vol.Optional("dish"): vol.Any(None, str),
     }
 )
 @websocket_api.async_response
@@ -1693,7 +1694,11 @@ async def ws_day_keep(
 ) -> None:
     """Have a dinner though it has something in it the family can't have (none: not after all)."""
     planner = _entry(hass, msg).runtime_data.planner
-    plan = await async_keep_day(planner, msg["plan_id"], msg["date"], msg["why"])
+    if msg["why"] and msg.get("dish") is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="page_old")
+    plan = await async_keep_day(
+        planner, msg["plan_id"], msg["date"], msg["why"], msg.get("dish")
+    )
     connection.send_result(msg["id"], plan)
 
 

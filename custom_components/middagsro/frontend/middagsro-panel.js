@@ -2342,7 +2342,7 @@ class Rema1000Panel extends HTMLElement {
       "day-food-keep": () => {
         const [planId, date] = arg.split("|"), day = this._planOf(planId)?.days.find((d) => d.date === date);
         if (!day?.unsafe?.length || !confirm(`${day.dish} har ${slAnd(this._dayFood(day).bad)} i.\n\nVil I lave den alligevel?`)) return;
-        this._editPlan(() => this._ws("middagsro/day/keep", { plan_id: planId, date, why: day.unsafe.map((u) => u.why) }), () => {
+        this._editPlan(() => this._ws("middagsro/day/keep", { plan_id: planId, date, why: day.unsafe.map((u) => u.why), dish: day.dish }), () => {
           this._toastAction = { label: "Fortryd", action: "day-food-back", arg };
           return "Retten bliver på planen. Varerne til den spørger Middagsro stadig om.";
         }).then(() => this._renderModal());

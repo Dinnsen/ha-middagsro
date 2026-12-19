@@ -497,15 +497,24 @@ async def async_approve_day(planner: MealPlanner, plan_id: str, day_date: str) -
 
 
 async def async_keep_day(
-    planner: MealPlanner, plan_id: str, day_date: str, why: list[str]
+    planner: MealPlanner, plan_id: str, day_date: str, why: list[str], dish: str | None = None
 ) -> dict[str, Any]:
     """The family has the dinner though it doesn't suit them, for the reasons they were
-    shown; none takes it back. What is bought for it is still asked about by itself."""
+    shown; none takes it back. What is bought for it is still asked about by itself.
+
+    ``dish``: the dinner on their screen. A yes is for that dish only: another phone may
+    have changed the day meanwhile (refused, with what it is now). A yes that doesn't say
+    which dish it was given to is a yes to none."""
     plan, day = _plan_and_day(planner, plan_id, day_date)
-    if why:
-        day["unsafe_ok"] = {"dish": day.get("dish"), "why": why}
-    else:
+    if not why:
         day.pop("unsafe_ok", None)
+    elif dish is None:
+        _LOGGER.warning("A yes to %s without the dish it was for was not kept", day_date)
+        return plan
+    elif " ".join(dish.split()) != " ".join(str(day.get("dish") or "").split()):
+        raise _invalid("dish_changed", shown=dish, dish=str(day.get("dish") or "ingen ret"))
+    else:
+        day["unsafe_ok"] = {"dish": day.get("dish"), "why": why}
     await planner.store.async_save()
     planner._notify()
     return plan

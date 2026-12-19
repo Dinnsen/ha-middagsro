@@ -737,6 +737,20 @@ def _mark_days(
                     found.setdefault(why, []).append(str(item["name"]))
             for what in looked.may:
                 maybe.setdefault(what, []).append(str(item["name"]))
+        # The dish itself, as the recipe screen reads it: its name, steps and tip
+        # ("Rør peanutbutter i ..." isn't always among the ingredients). What an ingredient
+        # is named for is judged by what is bought for it: "pesto" may be a nut-free one.
+        named = {
+            why
+            for item in day.get("ingredients") or []
+            if isinstance(item, dict)
+            for why in look({"name": str(item.get("name") or "")}, settings).why
+        }
+        said = {"name": day.get("dish"), "steps": day.get("steps"), "tip": day.get("tip")}
+        for what, why in recipe_conflicts(said, settings):
+            why = why.removeprefix("ikke ") if why not in _LABELS else why
+            if why not in named and what not in found.setdefault(why, []):
+                found[why].append(what)
         if maybe:
             day["may"] = [
                 {"what": what, "items": list(dict.fromkeys(items))[:4]}

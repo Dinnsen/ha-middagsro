@@ -180,7 +180,17 @@ async def test_routes(
     await data.store.async_save()
     assert plan["days"][0]["unsafe"][0]["why"] == "nøddeallergi"
     date = plan["days"][0]["date"]
-    kept = await send(type="middagsro/day/keep", plan_id="p", date=date, why=["nøddeallergi"])
+    dish = plan["days"][0]["dish"]
+    # r4mad S5: a yes names the dish it was given to (an old page, or another dish: refused).
+    old = await send(type="middagsro/day/keep", plan_id="p", date=date, why=["nøddeallergi"])
+    assert "Genindlæs" in old["message"], old
+    other = await send(
+        type="middagsro/day/keep", plan_id="p", date=date, why=["nøddeallergi"], dish="Lasagne"
+    )
+    assert "Lasagne" in other["message"] and plan["days"][0].get("unsafe"), other
+    kept = await send(
+        type="middagsro/day/keep", plan_id="p", date=date, why=["nøddeallergi"], dish=dish
+    )
     assert "unsafe" not in kept["days"][0]
     back = await send(type="middagsro/day/keep", plan_id="p", date=date, why=[])
     assert back["days"][0]["unsafe"][0]["why"] == "nøddeallergi"

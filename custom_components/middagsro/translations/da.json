@@ -398,6 +398,12 @@
     "ai_no_dinners": {
       "message": "AI'en svarede uden retter til {count} af dagene. Jeres madplan er ikke ændret. Prøv igen om lidt."
     },
+    "page_old": {
+      "message": "Siden er ældre end Middagsro. Genindlæs den, og se på retten igen."
+    },
+    "dish_changed": {
+      "message": "Dagen har fået en anden ret, end I så: {dish} (I så {shown}). Se på den nye ret, før I siger ja."
+    },
     "unsafe_changed": {
       "message": "Varen er en anden, end da I så den: {item} ({why}). Se på den igen, før I siger ja."
     },
