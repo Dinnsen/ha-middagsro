@@ -25,8 +25,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+import logging
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from .allergens import (
     HAS,
@@ -63,6 +64,7 @@ WHAT = {
     "beef": "oksekød", "animal_products": "noget fra dyr", "spicy": "noget stærkt",
 }  # fmt: skip
 
+_LOGGER = logging.getLogger(__name__)
 _FREE_VERSION = {"gluten": "glutenfri", "lactose": "laktosefri"}
 _LABELS = frozenset(FOOD_LABELS.values())
 # Words of doing that are food too: "smør formen", "sæt den på is".
@@ -743,6 +745,102 @@ def mark_plan(
         if isinstance(line, dict):
             mark_line(line, settings, approved, declared)
     _mark_days(plan, settings, declared, today)
+
+
+class _Planner(Protocol):
+    """What ``async_clear`` needs of a shop's planner (mealplan.MealPlanner)."""
+
+    client: Any
+    store: Any
+
+
+async def async_clear(
+    planner: _Planner,
+    lines: list[dict[str, Any]],
+    *,
+    plan: dict[str, Any] | None = None,
+    strict: bool = True,
+    shop: _Planner | None = None,
+) -> list[dict[str, Any]]:
+    """The one door to a real list: every route that puts a product on a shop's list, a
+    basket or eTilbudsavis comes through here first (tests/test_r3mad_routes.py counts them).
+
+    The shop's own ingredient texts of the lines' products are read (for a family that can't
+    have something), then every line is marked as for a plan (``mark_line``: the texts before
+    the names, the family's own words, the yes they gave, the free-from word a name must keep),
+    and what waits for a yes is refused (``strict``) or left out. Returns the lines that may go.
+
+    ``plan``: the lines are a plan's, which is marked whole (its dinners too). ``shop``: the
+    products are another shop's: its texts are read, by the family's own rules and yes."""
+    store = planner.store
+    settings = store.settings
+    reader = shop or planner
+    # A shop without ingredient texts (or a planner made for a test) is judged by names.
+    known = getattr(reader.store, "declarations", None)
+    if has_rules(settings):
+        await _async_named(reader, lines)
+        products = [
+            line["product"]
+            for line in lines
+            if isinstance(line.get("product"), dict) and not line.get("buy_at")
+        ]
+        if known is not None:
+            known.fill(reader.client, await known.async_read(reader.client, products))
+    if plan is not None and shop is None:
+        store.mark(plan)
+    else:
+        texts = known.texts if known is not None else {}
+        for line in lines:
+            mark_line(line, settings, getattr(store, "approved", {}), texts)
+    if strict:
+        stop_unsafe(lines)
+    return [line for line in lines if not is_unsafe(line)]
+
+
+async def async_clear_items(planner: _Planner, items: list[dict[str, Any]]) -> str:
+    """Items the family put on a list themselves (a tap on a product, a name they typed, an
+    automation) through the one door (``async_clear``): a name keeps the word they can't do
+    without ("pasta (glutenfri)"); a product they chose is told about, not stopped, as on a
+    plan. Returns what to tell them ("PESTO har nødder i")."""
+    lines: list[dict[str, Any]] = []
+    for item in items:
+        line: dict[str, Any] = {"name": str(item.get("name") or ""), "added": True}
+        if number := item.get("product_id"):
+            line |= {"product": {"id": int(number)}, "product_id": int(number)}
+        lines.append(line)
+    await async_clear(planner, lines, strict=False)
+    told: list[str] = []
+    for item, line in zip(items, lines, strict=True):
+        if not item.get("product_id") and line.get("free"):
+            item["name"] = free_name(line)
+        what = str((line.get("product") or {}).get("name") or line["name"])
+        if line.get("has"):
+            told.append(f"{what} har {', '.join(line['has'])} i")
+        if line.get("may"):
+            told.append(f"{what}: læs på pakken, kan indeholde {', '.join(line['may'])}")
+    return ". ".join(told)
+
+
+async def _async_named(planner: _Planner, lines: list[dict[str, Any]]) -> None:
+    """A product known only by its number (a tap on a search, an automation) is looked up:
+    what it is called is part of what is judged."""
+    bare = {
+        int(line["product"]["id"]): line
+        for line in lines
+        if isinstance(line.get("product"), dict)
+        and isinstance(line["product"].get("id"), int)
+        and not line["product"].get("name")
+    }
+    if not bare:
+        return
+    try:
+        found = await planner.client.async_get_products(list(bare))
+    except Exception as err:  # judged by what is known, never left unjudged
+        _LOGGER.debug("The products could not be looked up: %s", err)
+        return
+    for product in found:
+        if (line := bare.get(int(product.id))) is not None:
+            line["product"] = {**product.as_dict(), **line["product"], "name": product.name}
 
 
 def stop_unsafe(lines: Iterable[Mapping[str, Any]]) -> None:

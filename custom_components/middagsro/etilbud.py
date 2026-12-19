@@ -46,7 +46,7 @@ from .api import RemaError, parse_time
 from .chains import SHOPS, ChainError, as_offer, query_words, runs_on, text_has
 from .const import DOMAIN
 from .errors import _invalid
-from .safety import free_name, stop_unsafe
+from .safety import async_clear, free_name
 from .store_selection import selected_entry
 
 if TYPE_CHECKING:
@@ -247,6 +247,8 @@ def _heading(line: dict[str, Any]) -> str:
     ingredient: "Broccoli" in a recipe is not the week's offer on broccoli for sure.
     """
     own = "" if line.get("id") and not line.get("added") else line.get("name")
+    if line.get("free"):
+        return ""  # "Spaghetti (glutenfri)": no offer's name says that for it
     if line.get("buy_at"):
         return str(line.get("chain_heading") or own or "")
     if line.get("offer_name") and not line.get("offer_missed"):
@@ -344,6 +346,8 @@ def line_item(
 ) -> dict[str, Any]:
     """A shopping line as it goes on the list: under its shop, and as its offer if it is one."""
     own = str(line.get("name") or "").strip()
+    if line.get("free"):
+        offer = None  # the word the family can't do without is never lost to an offer's name
     if offer is not None:
         name = " ".join(str(offer["heading"]).split())
     elif line.get("buy_at"):
@@ -1170,7 +1174,7 @@ class EtilbudList:
         ]
         if not lines:
             raise EtilbudError("Der er ikke flere varer at sende – de er sendt i forvejen.")
-        stop_unsafe(lines)
+        lines = await async_clear(planner, lines, plan=plan)
         offers = await self._async_offers(planner, lines)
         for line in lines:
             line["etilbud"] = {"id": str(uuid.uuid4())}

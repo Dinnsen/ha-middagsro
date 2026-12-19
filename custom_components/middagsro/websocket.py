@@ -1219,8 +1219,9 @@ async def ws_list_add(
         item["name"] = name
     else:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="empty_quick_add")
+    note = await safety.async_clear_items(data.planner, [item])
     await data.shopping_list.async_add_items([item])
-    connection.send_result(msg["id"], True)
+    connection.send_result(msg["id"], {"note": note} if note else True)
 
 
 @websocket_api.websocket_command(

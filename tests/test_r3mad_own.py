@@ -24,7 +24,9 @@ CASES = [
 def test_a_product_that_is_mostly_it(own: str, product: str) -> None:
     """Lidl, Netto, Bilka have no ingredient texts: the name is all there is."""
     line = {"name": product.lower(), "product": {"id": 1, "name": product}}
-    safety.mark_line(line, {"allergies": [], "avoid": [], "allergies_other": f"Ida tåler ikke {own}"})
+    safety.mark_line(
+        line, {"allergies": [], "avoid": [], "allergies_other": f"Ida tåler ikke {own}"}
+    )
     assert line.get("unsafe"), line
 
 
@@ -33,5 +35,7 @@ def test_a_dinner_of_it_is_asked_about() -> None:
     recipe = site_recipe(
         "Falafel med hummus og pita | 30 | 1 pakke falafel; 1 bæger hummus; 8 pitabrød; 1 rødkål", 1
     )
-    found = safety.recipe_conflicts(recipe, {"allergies": [], "avoid": [], "allergies_other": "kikærter"})
+    found = safety.recipe_conflicts(
+        recipe, {"allergies": [], "avoid": [], "allergies_other": "kikærter"}
+    )
     assert found

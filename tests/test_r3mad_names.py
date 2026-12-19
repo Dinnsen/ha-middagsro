@@ -38,5 +38,7 @@ def test_known_by_another_name(rule: str, name: str, product: str, underline: st
 
 
 def test_a_picanha_dinner_for_a_family_without_beef() -> None:
-    recipe = site_recipe("Picanha med chimichurri | 60 | 1 kg picanha; 1 glas chimichurri; 800 g kartofler", 1)
+    recipe = site_recipe(
+        "Picanha med chimichurri | 60 | 1 kg picanha; 1 glas chimichurri; 800 g kartofler", 1
+    )
     assert safety.recipe_conflicts(recipe, {"allergies": [], "avoid": ["beef"]})

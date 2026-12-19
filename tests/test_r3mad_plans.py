@@ -34,7 +34,14 @@ FAMILIES: list[tuple[str, dict[str, Any]]] = [
     ("soy+sesame", {"allergies": ["soy", "sesame"], "household": [AD, AD, KID]}),
     ("sea", {"allergies": ["fish", "shellfish", "molluscs"], "household": [AD] * 2 + [KID] * 3}),
     ("celery+mustard", {"allergies": ["celery", "mustard"], "household": [AD]}),
-    ("-pork", {"avoid": ["pork"], "household": [AD, AD, KID, KID], "wishes": "Ingen svinekød, gerne kylling"}),
+    (
+        "-pork",
+        {
+            "avoid": ["pork"],
+            "household": [AD, AD, KID, KID],
+            "wishes": "Ingen svinekød, gerne kylling",
+        },
+    ),
     ("milk", {"allergies": ["milk"], "household": [AD, KID]}),
     ("nuts+egg+milk", {"allergies": ["nuts", "egg", "milk"], "household": [AD, AD, KID]}),
 ]
@@ -65,7 +72,9 @@ async def test_r3mad_allergy_plans(
         for family, extra in FAMILIES:
             rules = [*extra.get("allergies", []), *extra.get("avoid", [])]
             plain = SHOPS[shop_name]()
-            shop = WholeShelf(**{k: getattr(plain, k) for k in ("name", "dealer_id", "prices", "shift")})
+            shop = WholeShelf(
+                **{k: getattr(plain, k) for k in ("name", "dealer_id", "prices", "shift")}
+            )
             client = mock_client
             client.has_prices = shop.prices
             client.dealer_id = shop.dealer_id or "11deC"
@@ -113,15 +122,26 @@ async def test_r3mad_allergy_plans(
                     continue
                 has = [r for r in rules if _has(product, r)]
                 if has and not line.get("unsafe"):
-                    wrong.append(f"{about}: silent {has}: {line['name']} -> {product.get('name')} / {product.get('underline')}")
+                    wrong.append(
+                        f"{about}: silent {has}: {line['name']} -> {product.get('name')} / {product.get('underline')}"
+                    )
             for day in plan["days"]:
                 for item in day.get("ingredients") or []:
                     said = re.sub(r"kokosmælk|karrypasta|risnudler", "", item["name"].lower())
                     # Gluten has a free version: a dinner with it is no conflict (safety.py).
-                    has = [r for r in rules if r != "gluten" and re.search(JUDGE.get(r, "^$"), said)]
-                    if has and not day.get("unsafe") and not any(
-                        re.search(r"glutenfri|laktosefri|mælkefri|vegansk|plante|æggefri", item["name"].lower())
-                        for _ in [0]
+                    has = [
+                        r for r in rules if r != "gluten" and re.search(JUDGE.get(r, "^$"), said)
+                    ]
+                    if (
+                        has
+                        and not day.get("unsafe")
+                        and not any(
+                            re.search(
+                                r"glutenfri|laktosefri|mælkefri|vegansk|plante|æggefri",
+                                item["name"].lower(),
+                            )
+                            for _ in [0]
+                        )
                     ):
                         wrong.append(f"{about}: dinner {has}: {item['name']} i {day.get('dish')}")
             client.async_add_to_list.reset_mock()
@@ -140,7 +160,9 @@ async def test_r3mad_allergy_plans(
                                     x.get("packages"), x.get("amount"), x.get("confidence"), x.get("unsafe"), x.get("offer_name"), x.get("free"))
                                    for x in plan["shopping"]]})  # fmt: skip
     if out := os.environ.get("R3_OUT"):
-        pathlib.Path(out).write_text(json.dumps({"wrong": wrong, "plans": seen}, ensure_ascii=False, indent=1))  # noqa: ASYNC240
+        pathlib.Path(out).write_text(
+            json.dumps({"wrong": wrong, "plans": seen}, ensure_ascii=False, indent=1)
+        )  # noqa: ASYNC240
     assert not wrong, wrong[:30]
 
 
@@ -164,7 +186,8 @@ async def test_r3mad_a_broken_amount_on_a_site(
          "recipe_sites_in_plan": True, "uncertain_items": "send"}
     )  # fmt: skip
     broken = [
-        site_recipe(f"Pandekager nr {n} | 30 | 1/0 dl mælk; 3 æg; 250 g hvedemel", 800 + n) for n in range(1)
+        site_recipe(f"Pandekager nr {n} | 30 | 1/0 dl mælk; 3 æg; 250 g hvedemel", 800 + n)
+        for n in range(1)
     ]
     every = [*broken, *RECIPES]
     freezer.move_to(f"{(START - timedelta(days=4)).isoformat()} 10:00:00")
@@ -179,7 +202,9 @@ async def test_r3mad_a_broken_amount_on_a_site(
         return copy.deepcopy(next(r for r in every if r["url"] == url))
 
     with (
-        patch("homeassistant.components.ai_task.async_generate_data", new=SimAI("good", "r3broken")),
+        patch(
+            "homeassistant.components.ai_task.async_generate_data", new=SimAI("good", "r3broken")
+        ),
         patch.object(planner.sites, "async_candidates", new=sites),
         patch.object(planner.sites, "async_recipe", new=page),
         patch.object(planner, "_get_catalogs", new=lambda shop=shop: tuple(shop.catalogs)),

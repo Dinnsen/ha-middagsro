@@ -25,7 +25,12 @@ CASES = [
 
 @pytest.mark.parametrize(("typed", "name", "rule", "html"), CASES)
 async def test_quick_add_reads_the_shops_own_text(
-    init_integration: MockConfigEntry, mock_client: MagicMock, typed: str, name: str, rule: str, html: str
+    init_integration: MockConfigEntry,
+    mock_client: MagicMock,
+    typed: str,
+    name: str,
+    rule: str,
+    html: str,
 ) -> None:
     """The family types a name; the shop's own text (read before, for a plan) says it has
     what they are allergic to. It must not go on the REMA list as that product without a yes."""
@@ -66,7 +71,9 @@ async def test_etilbudsavis_keeps_glutenfri_on_an_offer_line(
     assert not pasta.get("unsafe")
     found = {LIDL: [offer(LIDL, "Combino Spaghetti", 6.95)], "coop": []}
     with patch.object(
-        planner.chains, "async_offers", AsyncMock(side_effect=lambda d, force=False: found.get(d, []))
+        planner.chains,
+        "async_offers",
+        AsyncMock(side_effect=lambda d, force=False: found.get(d, [])),
     ):
         try:
             await shared.async_send(planner, "p")

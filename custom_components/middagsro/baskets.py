@@ -33,7 +33,7 @@ from .lock import PlanLock
 from .matcher import ProductMatcher
 from .matching import _percents, line_kind
 from .nemlig import NEMLIG_ID
-from .safety import is_unsafe, look
+from .safety import async_clear, is_unsafe
 from .store_client import store_name, store_of
 from .words import _stem, _tokens
 
@@ -268,6 +268,28 @@ async def async_find(matcher: ShopMatcher, line: dict[str, Any]) -> dict[str, An
     return best
 
 
+async def async_not_for_us(
+    planner: MealPlanner, line: dict[str, Any], found: dict[str, Any], other: RemaConfigEntry
+) -> str:
+    """Why the product another shop has for a line can't be bought, in words: judged at the
+    one door (safety.async_clear) by that shop's own texts where it has them. It is a product
+    the family hasn't seen, so a yes to the line's own product isn't one to this."""
+    there: dict[str, Any] = {"name": str(line.get("name") or ""), "product": dict(found["product"])}
+    shop = getattr(other.runtime_data, "planner", None)
+    if await async_clear(planner, [there], strict=False, shop=shop):
+        return ""
+    return ", ".join(there["unsafe"])
+
+
+async def async_check_basket(
+    planner: MealPlanner, other: RemaConfigEntry, items: list[dict[str, Any]]
+) -> None:
+    """Refuse products for another webshop's basket that the family can't have (by number:
+    what they are is looked up there)."""
+    lines = [{"name": "", "product": {"id": int(item["product_id"])}} for item in items]
+    await async_clear(planner, lines, shop=getattr(other.runtime_data, "planner", None))
+
+
 async def _search_shop(
     planner: MealPlanner, other: RemaConfigEntry, lines: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -283,9 +305,9 @@ async def _search_shop(
         if found is None:
             return None
         product = found["product"]
-        if why := look({**found, "name": line.get("name")}, planner.store.settings).why:
+        if why := await async_not_for_us(planner, line, found, other):
             # Fine here, but not what that shop has for it: not to be had there.
-            refused[str(line.get("id"))] = f"{line.get('name')} ({', '.join(why)})"
+            refused[str(line.get("id"))] = f"{line.get('name')} ({why})"
             return None
         known = next(
             (
@@ -369,17 +391,25 @@ async def async_compare(
 
 
 async def async_transfer(
-    hass: HomeAssistant, entry: RemaConfigEntry, target_id: str, items: list[dict[str, Any]]
+    hass: HomeAssistant,
+    entry: RemaConfigEntry,
+    target_id: str,
+    items: list[dict[str, Any]],
+    *,
+    judged: bool = False,
 ) -> dict[str, Any]:
     """Put products in another webshop's basket: at least as many as asked.
 
-    Setting "at least" (not adding) makes a second press harmless.
+    Setting "at least" (not adding) makes a second press harmless. ``judged``: the products
+    were each judged for their line already (shoplist.async_to_shop); else they are here.
     """
     target = next((o for o in webshop_entries(hass, entry) if o.entry_id == target_id), None)
     cart = getattr(getattr(target, "runtime_data", None), "client", None)
     cart = getattr(cart, "cart", None)
     if target is None or cart is None:
         raise ValueError("Butikken har ingen kurv at lægge varerne i. Log ind på den først.")
+    if not judged:
+        await async_check_basket(entry.runtime_data.planner, target, items)
     wanted: dict[int, int] = {}
     for item in items:
         product_id = int(item.get("product_id") or 0)

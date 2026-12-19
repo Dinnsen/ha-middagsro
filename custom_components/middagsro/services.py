@@ -40,6 +40,7 @@ from .const import (
 from .coordinator import RemaConfigEntry
 from .inventory import PLACES, inventory
 from .mealplan import parse_date
+from .safety import async_clear_items
 from .schema import vol
 
 
@@ -174,6 +175,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         entry = _get_entry(hass, call)
         items: list[dict[str, Any]] = call.data[ATTR_ITEMS]
         try:
+            await async_clear_items(entry.runtime_data.planner, items)
             await entry.runtime_data.shopping_list.async_add_items(items)
         except RemaError as err:
             raise _error(err) from err

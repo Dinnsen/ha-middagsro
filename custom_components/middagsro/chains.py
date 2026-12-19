@@ -29,6 +29,7 @@ from .bilka import BILKA_ID
 from .const import DOMAIN
 from .gate import same
 from .nemlig import NEMLIG_ID
+from .safety import async_clear_items
 
 if TYPE_CHECKING:
     from .matcher import ProductMatcher
@@ -639,10 +640,10 @@ async def async_add_rema_offer(
     ids = list(found[0].product_ids or ()) if found else []
     plan = planner.store.get_plan(plan_id) if plan_id else None
     if plan is None:
-        await planner._add_items(
-            [{"product_id": ids[0], "amount": 1}] if ids else [{"name": heading, "amount": 1}]
-        )
-        return {"added_to": "rema_list", "name": heading}
+        items = [{"product_id": ids[0], "amount": 1}] if ids else [{"name": heading, "amount": 1}]
+        note = await async_clear_items(planner, items)
+        await planner._add_items(items)
+        return {"added_to": "rema_list", "name": heading, **({"note": note} if note else {})}
     if ids:
         try:
             line = await async_add_product(planner, plan["id"], ids[0], listed=listed)

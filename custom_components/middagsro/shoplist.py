@@ -26,7 +26,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .api import RemaError, ShoppingListItem
-from .baskets import ShopMatcher, async_find, async_transfer
+from .baskets import ShopMatcher, async_find, async_not_for_us, async_transfer
 from .chains import _AT_CHAIN, REMA_ID, async_add_offer, async_cheaper, async_put_in_shop
 from .const import DOMAIN
 from .errors import _invalid
@@ -35,7 +35,7 @@ from .matching import needs_review
 from .mealplan import list_entry, on_a_list, waiting_dishes
 from .messages import async_danish
 from .needs import async_sync
-from .safety import is_unsafe, look, stop_unsafe
+from .safety import async_clear, bare_name, is_unsafe, stop_unsafe
 from .store_client import REMA, store_name, store_of
 
 if TYPE_CHECKING:
@@ -122,7 +122,7 @@ async def async_to_shop(
             and line.get("buy_at") == dealer_id
             and not any(line.get(key) for key in ("bought", "skipped", "cart"))
         ]
-        stop_unsafe(lines)
+        lines = await async_clear(planner, lines, plan=plan)
         matcher = ShopMatcher(planner, target.runtime_data.client)
         products: dict[str, int] = {}
         refused: dict[str, str] = {}
@@ -130,7 +130,7 @@ async def async_to_shop(
             if line.get("chain_product_id"):
                 products[line["id"]] = int(line["chain_product_id"])
             elif found := await async_find(matcher, _wanted(line)):
-                if why := _not_for_us(planner, line, found):
+                if why := await async_not_for_us(planner, line, found, target):
                     refused[line["id"]] = f"{line['name']} ({found['product']['name']}: {why})"
                 else:
                     products[line["id"]] = int(found["product"]["id"])
@@ -144,7 +144,7 @@ async def async_to_shop(
                         **(
                             {"product_id": products[line["id"]]}
                             if line["id"] in products
-                            else {"name": str(line.get("chain_heading") or line["name"])}
+                            else {"name": _by_name(planner, line, refused)}
                         ),
                         "amount": int(line.get("packages") or 1),
                     }
@@ -163,6 +163,7 @@ async def async_to_shop(
                     }
                     for line in known
                 ],
+                judged=True,
             )
             lost = set(result["failed"])
             sent = [line for line in known if products[line["id"]] not in lost]
@@ -182,12 +183,12 @@ async def async_to_shop(
     }
 
 
-def _not_for_us(planner: MealPlanner, line: dict[str, Any], found: dict[str, Any]) -> str:
-    """Why the product another shop has for a line can't be bought, beyond what the family
-    has said yes to on the line itself."""
-    looked = look({"name": line["name"], "product": found["product"]}, planner.store.settings)
-    fine = (line.get("unsafe_ok") or {}).get("why") or []
-    return ", ".join(why for why in looked.why if why not in fine)
+def _by_name(planner: MealPlanner, line: dict[str, Any], refused: dict[str, str]) -> str:
+    """A line written on a list by its name: the other shop's product that was refused is
+    not named, and the word the family can't do without is kept ("Pesto (glutenfri)")."""
+    if line["id"] in refused:
+        return bare_name(line, planner.store.settings)
+    return str(line.get("chain_heading") or line["name"])
 
 
 # ------------------------------------------------------------------ from the plan's basket
@@ -674,7 +675,7 @@ async def _async_from_shared(
                 if (
                     found
                     and (line is not None or found["confidence"] == "high")
-                    and not _not_for_us(planner, line or {"name": name}, found)
+                    and not await async_not_for_us(planner, line or {"name": name}, found, target)
                 ):
                     product = found["product"]["id"]
             put |= {"product_id": int(product)} if product else {"name": name}

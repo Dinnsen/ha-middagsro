@@ -67,14 +67,15 @@ from .recipes import async_save_recipe, find_recipe, recipe_to_day, split_ingred
 from .rema_catalog import RemaRecipeCatalog
 from .rema_recipes import RemaRecipes
 from .safety import (
+    async_clear,
     bare_name,
     diet_words,
     free_name,
+    free_words,
     has_rules,
     is_unsafe,
     look,
     peanuts_too,
-    stop_unsafe,
 )
 from .sites import RecipeSites, async_candidates as async_site_recipes
 from .storage import RemaPlanStore, ensure_line_ids
@@ -1722,6 +1723,9 @@ class MealPlanner(ProductMatcher):
                 line["offer"] = offer_id or None
             elif (offer := by_id.get(offer_id)) is not None and not offer_fits(line, offer):
                 offer_id, line["offer"] = "", None  # the AI named another thing's offer
+            if offer_id and free_words({**line, "product": None}, settings):
+                # "Spaghetti (glutenfri)" is never the week's ordinary spaghetti (law 4).
+                offer_id, line["offer"] = "", None
             line["offer_name"] = offer_names.get(offer_id)
             # A thursday offer is bought (and priced) on its first day.
             day = late_days.get(offer_id) if settings["shop_late_week"] else None
@@ -1893,10 +1897,12 @@ class MealPlanner(ProductMatcher):
         }
         await self._async_match(line)
         # "Havremælk" is not cow's milk: the words themselves, then. What they asked for by
-        # name is theirs to ask for, but it is said what is in it.
+        # name is theirs to ask for, but it is said what is in it. The product is judged by
+        # what the shop writes is in it, as on any other way to a list (safety.async_clear).
+        await async_clear(self, [line], strict=False)
         settings = self.store.settings
-        looked = look(line, settings)
-        product = None if looked.why else line.get("product")
+        looked = look(line, settings, self.store.declarations.texts)
+        product = None if is_unsafe(line) else line.get("product")
         note = line.get("note")
         if looked.has or looked.may:
             said = look({"name": name}, settings) if product is None else looked
@@ -1917,6 +1923,10 @@ class MealPlanner(ProductMatcher):
             if product.get("underline"):
                 added += f" ({product['underline'].split('/')[0].strip()})"
         else:
+            # Never without the word the family can't do without: "Spaghetti (glutenfri)".
+            name = free_name(
+                {"name": name, "free": free_words({"name": name, "added": True}, settings)}
+            )
             await self._add_items([{"name": name, "amount": amount}])
             added = f"{amount} × {name}" if amount > 1 else name
         return {
@@ -1997,10 +2007,7 @@ class MealPlanner(ProductMatcher):
                 lines = [line for line in lines if line not in unsure]
         # What the family can't have is never sent, whatever their setting is.
         await self.async_read_plan(plan)
-        self.store.mark(plan)
-        if strict:
-            stop_unsafe(lines)
-        lines = [line for line in lines if not is_unsafe(line)]
+        lines = await async_clear(self, lines, plan=plan, strict=strict)
         cart = getattr(self.client, "cart", None)
         if cart is not None and plan.get("bilka_rematch"):
             for line in lines:
@@ -2021,9 +2028,7 @@ class MealPlanner(ProductMatcher):
             _LOGGER.debug("Could not look at the offers again before sending: %s", err)
         await asyncio.gather(*(self._async_resolve_avis_item(line) for line in lines))
         # The products may be other ones now.
-        await self.async_read_plan(plan)
-        self.store.mark(plan)
-        lines = [line for line in lines if not is_unsafe(line)]
+        lines = await async_clear(self, lines, plan=plan, strict=False)
         plan["total"] = plan_total(plan["shopping"])
         missing: list[dict[str, Any]] = []
         if cart is not None:
