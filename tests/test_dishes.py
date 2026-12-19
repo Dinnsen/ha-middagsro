@@ -265,7 +265,9 @@ async def test_generate_tells_what_it_could_not_fix(
     assert sorted(d["dish"] for d in plan["days"]) == ["Laks med spinatpasta", "Lasagne med salat"]
     told = [c["requirement"] for c in plan["checklist"] if not c["ok"]]
     # Too few recipes: the repeat is said once, in the line that says why (planer1).
-    assert any("Kun 1 ny opskrift passer til planen, så 1 ret har I fået for nylig" in t for t in told)
+    assert any(
+        "Kun 1 ny opskrift passer til planen, så 1 ret har I fået for nylig" in t for t in told
+    )
     assert not any("ligner" in t for t in told)
     assert plan["made"]["by"] == "rules" and "kunne ikke bruges" in plan["made"]["why"]
 

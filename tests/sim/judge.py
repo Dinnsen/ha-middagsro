@@ -254,7 +254,9 @@ def _third_starch(plan: dict[str, Any], day: dict[str, Any], dish: Any) -> bool:
         return False
     eaten = []
     for other in plan["days"]:
-        source = next((d for d in plan["days"] if d["date"] == other.get("uses_leftovers_from")), other)
+        source = next(
+            (d for d in plan["days"] if d["date"] == other.get("uses_leftovers_from")), other
+        )
         if source is day:
             eaten.append((other["date"], dish.starch))
         elif other["type"] in ("tom", "egen") or not source.get("ingredients"):
@@ -326,7 +328,10 @@ def better_offers(plan: dict[str, Any], dishes: list[Any], family: dict[str, Any
                 dish.form in ("brød", "salat", "wok") or dish.fish or not dish.reheats
             ):
                 continue
-            if now.fish and sum(by_name[d["dish"]].fish for d in cooked if d["dish"] in by_name) == 1:
+            if (
+                now.fish
+                and sum(by_name[d["dish"]].fish for d in cooked if d["dish"] in by_name) == 1
+            ):
                 continue  # the week's only fish
             if _third_starch(plan, day, dish):
                 continue
