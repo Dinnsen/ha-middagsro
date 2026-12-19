@@ -141,6 +141,10 @@ def _flat(facts: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _shops_of(flat: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in flat.items() if k.startswith(("shop ", "site "))}
+
+
 @pytest.mark.parametrize("state", list(z.STATES) if FULL else list(PAIRS))
 async def test_two_at_once(world: fs.World, hass_storage: Any, state: str) -> None:  # noqa: F811
     """The second command comes while the first waits for a shop (two phones, the nightly
@@ -205,6 +209,15 @@ async def test_two_at_once(world: fs.World, hass_storage: Any, state: str) -> No
                 where = f"{state} | {a} | {b} | {calls[n]}#{n}"
                 if wrong and wrong not in (serial[0][1], serial[1][1]):
                     bad.append(f"{where} | {wrong}")
+                if {a, b} & {"~update", "~generate"}:
+                    # A plan made meanwhile picks its own dishes; the family's change is kept
+                    # (make.py). The shops are judged, and the change.
+                    mine = [_shops_of(x) for x, _w in serial]
+                    if _shops_of(got) not in mine:
+                        bad.append(f"DIFF | {where} | {_diff(_shops_of(got), mine[0])}")
+                    if "text" in (a, b) and "Spiser ude" not in got.values():
+                        bad.append(f"LOST | {where} | the day they wrote")
+                    continue
                 if got not in (serial[0][0], serial[1][0]):
                     away = min((_diff(got, s) for s, _w in serial), key=len)
                     bad.append(f"DIFF | {where} | (has, should) {away}")
@@ -226,6 +239,8 @@ async def _restart(w: fs.World, hass_storage: Any, snap: Any) -> None:
     await inventory(hass).async_load()
     assert await hass.config_entries.async_reload(w.entry.entry_id)
     await hass.async_block_till_done()
+    if isinstance(w.rema, fs.LocalList):
+        w.rema.client = w.entry.runtime_data.client  # the list kept here: the new one's
 
 
 @pytest.mark.parametrize("state", list(z.STATES) if FULL else list(POWER))

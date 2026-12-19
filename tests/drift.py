@@ -191,6 +191,7 @@ class Tap:
                 {"id": i.id, "name": i.name, "amount": i.amount, "bought": i.bought}
                 for i in k["items"]
             ]
+            await w.rema.client._async_save()  # on the disk too, for a power cut after
         else:
             w.rema.items = k["items"]
         w.site.rows.clear()
