@@ -76,7 +76,7 @@ from .mealplan import (
 from .messages import async_danish
 from .recipes import disliked_names, favorite_recipe, mark_planned, recipe_to_day
 from .storage import ensure_line_ids
-from .taste import cold, starch
+from .taste import cold, starches
 from .week import (
     Answer,
     Dish,
@@ -498,10 +498,10 @@ class _Maker:
             fish=not ({"fish", "shellfish"} & {*s["allergies"], *s["avoid"]}),
         )
 
-    def _before(self) -> list[tuple[date, str | None, str | None]]:
+    def _before(self) -> list[tuple[date, tuple[str, ...], str | None]]:
         """The last days' dinners before the plan, as their starch and flavour."""
         first = self.frame.dates[0]
-        out: dict[date, tuple[str | None, str | None]] = {}
+        out: dict[date, tuple[tuple[str, ...], str | None]] = {}
         for plan in self.store.plans:
             if self.frame.base is not None and plan.get("id") == self.frame.base.get("id"):
                 continue
@@ -515,7 +515,7 @@ class _Maker:
                     (d for d in plan["days"] if d["date"] == day.get("uses_leftovers_from")), day
                 )
                 names = [str(i.get("name") or "") for i in source.get("ingredients") or []]
-                out[when] = (starch(str(source["dish"]), names), None)
+                out[when] = (starches(str(source["dish"]), names), None)
         return [(day, *out[day]) for day in sorted(out)]
 
     def _loose_rest(self, day: date) -> bool:

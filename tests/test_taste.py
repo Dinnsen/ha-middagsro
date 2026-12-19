@@ -185,3 +185,15 @@ def test_too_few_recipes_is_said_once() -> None:
     # The sites are searched with the family's diet too, not only the avis.
     words = search_words(["Laks", "Hakket oksekød"], {"allergies": ["gluten"], "avoid": []}, SUNDAY)
     assert words[0] == "glutenfri"
+
+
+def test_naan_and_rice_are_both_counted() -> None:
+    """Night run: tandoori with naan and rice monday, its rest tuesday, then rice again."""
+    tandoori = dish("Tandoori kylling med naan", "500 g kyllingelår, 4 naanbrød, 300 g ris")
+    assert tandoori.starches == {"brød", "ris"}
+    stroganoff = dish("Skinkestroganoff med ris", "500 g skinke, 300 g ris")
+    pasta = dish("Tunpasta med majs", "400 g pasta, 2 dåser tun")
+    chosen = _solve(
+        [MONDAY, TUESDAY, WEDNESDAY], [tandoori, stroganoff, pasta], rests={TUESDAY: MONDAY}
+    )
+    assert "Skinkestroganoff med ris" not in chosen[1:] or chosen[0] != "Tandoori kylling med naan"

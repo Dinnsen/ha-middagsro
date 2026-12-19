@@ -33,7 +33,7 @@ from .dishes import same_dish
 from .ingredients import spec_for
 from .linking import kind_of
 from .safety import has_food
-from .taste import flavour, reheats, starch, takes_long
+from .taste import flavour, reheats, starch, starches, takes_long
 from .wishes import QUICK, Want, fit, fits_want, named_dish, read_note
 from .words import _tokens
 
@@ -283,7 +283,8 @@ class Dish:
     thing: str | None = None  # what the main item is ("hakket oksekød")
     again: int | None = None  # how many dishes ago it was on the table, when that is too few
     risky: int = 0  # items an allergy needs a free-from version of
-    starch: str | None = None  # what fills: "kartofler", "ris", "pasta" ...
+    starch: str | None = None  # what fills most: "kartofler", "ris", "pasta" ...
+    starches: frozenset[str] = frozenset()  # all that fills: naan and rice
     flavour: str | None = None  # what it tastes of: "kokos og karry", "tomat" ...
     reheats: bool = False  # as good the day after
     slow: bool = False  # takes the afternoon, whatever its recipe says
@@ -299,6 +300,7 @@ class Dish:
         self.active, self.total = minutes_of(self.recipe)
         names = [str(i.get("name") or "") for i in items]
         self.starch = starch(self.name, names)
+        self.starches = frozenset(starches(self.name, names))
         self.flavour = flavour(self.name, names)
         self.reheats = reheats(self.name, self.form, self.protein)
         self.slow = takes_long(self.name)
@@ -355,9 +357,9 @@ class Week:
     update: bool = False  # the family's own plan put right: only what must change does
     seed: str = ""
     rests: dict[date, date] = field(default_factory=dict)  # leftover day -> the day it is from
-    # The dinners of the days before the plan: (day, starch, flavour), for a week that
+    # The dinners of the days before the plan: (day, what filled, flavour), for a week that
     # doesn't begin with a third day of potatoes.
-    before: list[tuple[date, str | None, str | None]] = field(default_factory=list)
+    before: list[tuple[date, tuple[str, ...], str | None]] = field(default_factory=list)
     fish: bool = True  # the family eats fish: a week without any is a dull one
 
 
@@ -525,39 +527,35 @@ class Solver:
         same flavour twice in a row, and weeks without fish."""
         cost = 0.0
         last_day: date | None = None
-        last_starch: str | None = None
+        shared: frozenset[str] = frozenset()  # what filled every day of the run so far
         last_flavour: str | None = None
         last_index = -2
         run = 0
         for day, starchy, flavoured in self.week.before:
-            if (
-                last_day is not None
-                and (day - last_day).days == 1
-                and starchy
-                and starchy == last_starch
-            ):
-                run += 1
-            else:
-                run = 1 if starchy else 0
-            last_day, last_starch, last_flavour = day, starchy, flavoured
+            mine = frozenset(starchy)
+            follows = last_day is not None and (day - last_day).days == 1
+            run, shared = (
+                (run + 1, mine & shared) if follows and mine & shared else (int(bool(mine)), mine)
+            )
+            last_day, last_flavour = day, flavoured
         for day, index in self.order:
             dish = chosen[index] if index >= 0 else None
             follows = last_day is not None and (day - last_day).days == 1
             if dish is None:
-                last_day, last_starch, last_flavour, run, last_index = day, None, None, 0, -2
+                last_day, shared, last_flavour, run, last_index = day, frozenset(), None, 0, -2
                 continue
-            if follows and dish.starch and dish.starch == last_starch:
-                run += 1
+            if follows and dish.starches & shared:
+                run, shared = run + 1, dish.starches & shared
                 # The day after, the same dish again is no new potatoes; a third day is.
                 if run >= 3:
                     cost += self.STARCH3
                 elif index != last_index:
                     cost += self.STARCH2
             else:
-                run = 1
+                run, shared = int(bool(dish.starches)), dish.starches
             if follows and index != last_index and dish.flavour and dish.flavour == last_flavour:
                 cost += self.FLAVOUR
-            last_day, last_starch, last_flavour, last_index = day, dish.starch, dish.flavour, index
+            last_day, last_flavour, last_index = day, dish.flavour, index
         if self.fish_weeks:
             weeks: dict[int, bool] = {}
             for block, dish in zip(self.block, chosen, strict=True):
