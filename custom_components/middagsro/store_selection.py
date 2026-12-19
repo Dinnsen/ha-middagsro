@@ -127,6 +127,19 @@ async def async_join_family(hass: HomeAssistant, entry_id: str, store: Any) -> N
     (with none chosen: the first installed)."""
     others = dict(_stores(hass, entry_id))
     saved = selection(hass).data
+    shops = {entry_id: store, **others}
+    old = [key for key, each in shops.items() if getattr(each, "family_old", False)]
+    if old:
+        # Written by an older Middagsro since (a step back from the beta): what it says is
+        # newer than any time kept, but not how new. The chosen shop's, if it is one of them.
+        chosen = saved.get("entry_id")
+        source = shops[chosen if chosen in old else entry_id if entry_id in old else old[0]]
+        family, at = family_of(source.settings), newer_than(hass, "")
+        for each in shops.values():
+            each.family_old = False
+            await each.async_set_settings({**each.settings, **family}, share=False, family_at=at)
+        await _async_remember(hass, family, at)
+        return
     found: list[tuple[str, dict[str, Any]]] = [
         (str(getattr(store, "family_at", "") or ""), family_of(store.settings)),
         *(

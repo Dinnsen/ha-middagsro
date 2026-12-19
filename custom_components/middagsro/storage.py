@@ -25,6 +25,8 @@ from .safety import REMA_SHOP, is_bare_key, mark_plan, note_new_rules, stamp_old
 _LOGGER = logging.getLogger(__name__)
 
 STORE_VERSION = 1
+# 2: the family's time is kept (family_at). An older Middagsro still reads and writes it.
+STORE_MINOR = 2
 # One-time notes in the panel about what is new after an update.
 NOTICES = ("store_choice",)
 MAX_PLANS = 52
@@ -592,6 +594,20 @@ def _set_aside(path: str) -> bool:
     return bool(glob.glob(f"{glob.escape(path)}.corrupt.*"))
 
 
+class PlanFile(TellingStore):
+    """The plans' file. Written by an older Middagsro (minor version 1), it says so."""
+
+    older = False
+
+    async def _async_migrate_func(
+        self, old_major_version: int, old_minor_version: int, old_data: dict[str, Any]
+    ) -> dict[str, Any]:
+        if old_major_version != STORE_VERSION:
+            raise NotImplementedError
+        self.older = old_minor_version < STORE_MINOR
+        return old_data
+
+
 class RemaPlanStore:
     """Persist settings, favourites and plan history for one account."""
 
@@ -599,7 +615,12 @@ class RemaPlanStore:
         """Initialize the store. ``dealer``: the shop's id on Tjek (a yes is kept by it)."""
         self.dealer = dealer
         self.entry_id = entry_id
-        self._store = TellingStore(hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans")
+        self._store = PlanFile(
+            hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans", minor_version=STORE_MINOR
+        )
+        # Last written by an older Middagsro (a step back from the beta, or 3.1): how new its
+        # family is can't be known, so it counts as the newest (store_selection).
+        self.family_old = False
         self._settings: dict[str, Any] = copy.deepcopy(DEFAULT_SETTINGS)
         self.plans: list[dict[str, Any]] = []
         self.freezer_plans: list[dict[str, Any]] = []
@@ -702,6 +723,7 @@ class RemaPlanStore:
         self.freezer_note = str(data.get("freezer_note") or "")[:2000]
         self.settings_changed = str(data.get("settings_changed") or "")
         self.family_at = str(data.get("family_at") or "")
+        self.family_old = self._store.older
         self.choices = {
             str(key): value
             for key, value in (data.get("choices") or {}).items()

@@ -285,6 +285,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
     # Also soon after a start: a household saved just before the power went (storage.py).
     entry.async_on_unload(async_call_later(hass, 90, _retry_lists))
     entry.async_on_unload(async_call_later(hass, 120, _check_watch))
+    # Saved in another shop while this one was starting (its first refresh waits for the
+    # network): it takes the newest family before anything is sent (store_selection).
+    from .store_selection import async_join_family  # noqa: PLC0415
+
+    await async_join_family(hass, entry.entry_id, store)
     planner.async_restore_sends()
     entry.async_create_task(hass, planner.async_name_sent(), eager_start=False)
     await planner.async_tell_interrupted()
@@ -298,16 +303,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
     await async_register_panel(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _offers_updated()
-    # Saved in another shop while this one was starting (its first refresh waits for the
-    # network): once it is ready, it takes the newest family (store_selection).
-    from .store_selection import async_join_family  # noqa: PLC0415
 
     async def _join_again(_now: Any = None) -> None:
         if entry.state is ConfigEntryState.LOADED:
             await async_join_family(hass, entry.entry_id, store)
 
-    await async_join_family(hass, entry.entry_id, store)
-    entry.async_on_unload(async_call_later(hass, 1, _join_again))  # a save in between
+    await async_join_family(hass, entry.entry_id, store)  # a save in between
+    entry.async_on_unload(async_call_later(hass, 1, _join_again))
     return True
 
 
