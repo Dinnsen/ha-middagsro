@@ -1,0 +1,13 @@
+name: Middagsro login
+version: "1.0.0"
+slug: middagsro_login
+description: A browser that logs Middagsro in to REMA 1000 when REMA's login wants one (a bot check).
+url: https://github.com/Dinnsen/ha-middagsro
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: services
+boot: auto
+# Only Home Assistant's internal network: no port on the host.
+ports: {}

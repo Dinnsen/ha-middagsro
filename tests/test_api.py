@@ -947,3 +947,51 @@ async def test_login_bot_check(caplog: pytest.LogCaptureFixture) -> None:
     )
     with pytest.raises(RemaApiError, match="bot check"):
         await RemaClient(session, "a", "b").async_login()  # type: ignore[arg-type]
+
+
+async def test_kept_session_and_browser() -> None:
+    """A kept session needs no login; a bot check goes to the browser; the session is kept."""
+    kept: list[dict[str, Any]] = []
+    refresh = FakeResponse(data={"tokens": {"access_token": token(4242, 7200)}})
+    # the session from last time still works: no password login
+    session = FakeSession()
+    login_routes(session)
+    session.on("POST", f"{SHOP}/api/auth/refresh", refresh)
+    saved = {"site": SHOP, "cookies": {"refresh_token": "r1"}}
+    client = RemaClient(session, "a", "b", saved, kept.append)  # type: ignore[arg-type]
+    assert await client.async_login() == 4242
+    assert not any(call[1] == api.LOGIN_API_URL for call in session.calls)
+    assert kept == [{"site": SHOP, "cookies": {"refresh_token": "r1"}}]
+    # the same session again is not kept twice
+    client._expires_at = 0
+    session.on("GET", f"{API}/search/products", FakeResponse(data={"data": []}))
+    await client.async_search_products("x")
+    assert len(kept) == 1
+    # the session is over: a password login; a bot check there: the browser logs in
+    session = FakeSession()
+    for site in (SHOP, SITE):
+        login_routes(session, site)
+    session.on("POST", f"{SHOP}/api/auth/refresh", FakeResponse(401))
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(202, text="<html></html>", headers={"Content-Type": "text/html"}),
+    )
+    asked: list[tuple[str, str, str]] = []
+
+    async def browser(email: str, password: str, site: str) -> dict[str, str] | None:
+        asked.append((email, password, site))
+        return {"access_token": token(77), "refresh_token": "r2"}
+
+    kept.clear()
+    client = RemaClient(session, "a", "b", saved, kept.append, browser)  # type: ignore[arg-type]
+    assert await client.async_login() == 77
+    assert asked == [("a", "b", SHOP)]
+    assert kept[-1]["cookies"]["refresh_token"] == "r2"
+
+    async def no_browser(email: str, password: str, site: str) -> dict[str, str] | None:
+        return None
+
+    client = RemaClient(session, "a", "b", {"site": "https://example.dk"}, None, no_browser)  # type: ignore[arg-type]
+    with pytest.raises(api.RemaBotCheckError, match="login helper"):
+        await client.async_login()
