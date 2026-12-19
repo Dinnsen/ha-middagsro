@@ -820,10 +820,10 @@ async def async_review_line(
     elif action == "keep":
         line["reviewed"] = True
         line.pop("skipped", None)
-        said = heard(line, planner.store.settings) if line.get("unsafe") else []
+        told = heard(line, planner.store.settings) if line.get("unsafe") else []
         approve(line, planner.store.approved, shop)
-        if said and line.get("unsafe_ok"):
-            line["unsafe_ok"]["heard"] = said  # chosen anew, knowing the allergies now
+        if told and line.get("unsafe_ok"):
+            line["unsafe_ok"]["heard"] = told  # chosen anew, knowing the allergies now
         if product.get("id") and not line.get("must_have") and not line.get("added"):
             line["product_id"] = product["id"]  # chosen: not matched again at 02:00
             await planner.store.async_remember_choice(
