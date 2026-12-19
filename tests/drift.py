@@ -118,6 +118,7 @@ class Tap:
         self, owner: Any, name: str, write: bool | None, error: type[Exception], pre: str = ""
     ) -> None:
         real = getattr(owner, name)
+        real = getattr(real, "tap_real", real)  # wrapped by an earlier Tap: the real one
 
         async def call(*args: Any, **kw: Any) -> Any:
             writes = args[0] != "GET" if write is None else write
@@ -145,6 +146,7 @@ class Tap:
                 raise fault
             return answer
 
+        call.tap_real = real  # type: ignore[attr-defined]
         setattr(owner, name, call)
 
     def snap(self, what: str) -> None:
