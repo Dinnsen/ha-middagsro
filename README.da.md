@@ -334,6 +334,17 @@ Fra 1.1.0 hedder integrationens id og mappe `middagsro` (før: `rema1000`). Når
 
 Handlingerne hedder nu `middagsro.…` (før `rema1000.…`); ret dem i jeres automatiseringer og scripts. Appens gamle adresse på hjemmeskærmen virker stadig.
 
+## REMA 1000s robottjek: appen Middagsro login
+
+Siden december 2026 kan REMA 1000s login bede om et tjek, som kun en browser kan klare. Middagsro kører inde i Home Assistant, der ikke har en browser, så en lille app gør det: **Middagsro login** (en browser uden skærm).
+
+1. Gå til **Indstillinger → Apps → App store → ⋮ → Repositories**, og tilføj `https://github.com/Dinnsen/ha-middagsro`.
+2. Installer **Middagsro login**, og start den. Den har ingen indstillinger.
+
+Middagsro bruger den kun, når loginet uden browser bliver stoppet, og gemmer REMAs session bagefter, så en genstart ikke kræver et nyt login. Beder REMA om tjekket, og mangler appen, står det under **Indstillinger → Reparationer**. E-mail og adgangskode sendes til appen over Home Assistants interne netværk ved hvert login og gemmes ikke der; appen har ingen port på jeres netværk.
+
+Apps findes kun i Home Assistant OS og Supervised. På Container eller Core må I indtil videre bruge en anden butik end REMA 1000. Kun REMA 1000 kræver appen.
+
 ## Opsætning
 
 [![Åbn dit Home Assistant og tilføj Middagsro.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=middagsro)

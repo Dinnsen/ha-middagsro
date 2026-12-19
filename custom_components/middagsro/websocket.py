@@ -1138,10 +1138,24 @@ async def ws_plan_delete(
 async def ws_search(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Search products (used for weekly must-haves)."""
-    client = _entry(hass, msg).runtime_data.client
-    products = await client.async_search_products(msg["query"], 10)
-    connection.send_result(msg["id"], [p.as_dict() for p in products])
+    """Search products (used for weekly must-haves).
+
+    Each product says which shop (and account) it is from; when the chosen shop is not working and
+    another answered, it also says which one was wanted (for other panels, e.g. Hverdagsro).
+    """
+    entry = _entry(hass, msg)
+    products = await entry.runtime_data.client.async_search_products(msg["query"], 10)
+    shop = {"store": store_name(store_of(entry.data)), "entry_id": entry.entry_id}
+    active = selection(hass).data.get("entry_id")
+    wanted = (
+        hass.config_entries.async_get_entry(active)
+        if active
+        # nothing chosen: the first shop set up, if that one is not working
+        else next(iter(hass.config_entries.async_entries(DOMAIN)), None)
+    )
+    if wanted and not msg.get("entry_id") and wanted.entry_id != entry.entry_id:
+        shop["wanted"] = store_name(store_of(wanted.data))
+    connection.send_result(msg["id"], [{**p.as_dict(), **shop} for p in products])
 
 
 @websocket_api.websocket_command(

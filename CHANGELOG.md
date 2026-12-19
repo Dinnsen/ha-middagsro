@@ -2,7 +2,7 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
-## [3.2.0b1] - 2026-12-19
+## [3.3.0b1] - 2026-12-19
 
 ### Madplanen
 - **AI'en vælger blandt rigtige opskrifter.** Den får de opskrifter, der passer til ugen – jeres samling, REMA's opskrifter, jeres madsider og Mealie – og vælger blandt dem. Den finder ikke længere selv på retter, mængder eller varer: indkøbslisten bliver regnet ud fra opskrifterne.
@@ -82,6 +82,38 @@ All notable changes to Middagsro. Versions follow `custom_components/middagsro/m
 - **Det tjekkes ikke:** andre butikker end REMA bliver kun læst på varens navn, og en vare, der måske har noget i, bliver købt. Læs altid på pakken.
 - En madplan, der er lavet før opdateringen, beholder sine varer; de bliver ikke valgt om. Ændrer I i den, følger listen retterne derfra, og det, I har slettet, kommer ikke igen.
 - AI'ens svar bag de sidste 12 madplaner gemmes i jeres Home Assistant, så fejl kan findes. De sendes ingen steder.
+
+## [3.2.1] - 2026-12-19
+
+### Added
+- **Besked under Reparationer**, når REMA 1000 beder om robottjek, og appen »Middagsro login« ikke er installeret. Den forklarer, hvordan appen tilføjes, og forsvinder, når appen er der.
+- README forklarer robottjekket og appen.
+
+## [3.2.0] - 2026-12-19
+
+### Added
+- **Login-hjælper til REMA 1000.** REMA beder nu om et robottjek, som kun en browser kan klare. Appen "Middagsro login" er den browser. Tilføj repoet under Indstillinger › Apps › App store › ⋮ › Repositories (https://github.com/Dinnsen/ha-middagsro), installer "Middagsro login" og start den. Middagsro bruger den kun, når loginet uden browser bliver stoppet. E-mail og adgangskode sendes til appen over Home Assistants interne netværk ved hvert login og gemmes ikke der.
+- **REMA-sessionen bliver gemt**, så en genstart af Home Assistant ikke kræver et nyt login. Middagsro logger kun ind igen, når sessionen er udløbet.
+
+### Notes
+- Sessionen tages ikke med i diagnostik.
+
+## [3.1.6] - 2026-12-19
+
+### Fixed
+- **REMA 1000 stopper loginet med et robottjek.** Siden natten til den 19. december svarer REMAs login med en side, der kun kan køres i en browser. Middagsro siger det nu klart i stedet for at give en uforståelig fejl, og spørger ikke igen med det samme. Middagsro prøver selv igen senere.
+- Søgningen siger også, hvilken butik I bruger, når I ikke har valgt en, og den første butik ikke virker.
+
+## [3.1.5] - 2026-12-19
+
+### Fixed
+- **REMA 1000 kunne ikke logge ind** ("Login response had no redirect_uri"). REMA har ændret svaret fra deres login. Middagsro finder nu videre, også når svaret ser anderledes ud, og prøver ellers at logge ind igen, som en browser gør. Det samme gælder login til kvitteringer.
+
+### Added
+- Søgningen fortæller, hvilken butik varen er fra, og hvilken butik I har valgt, hvis den ikke virker lige nu. Hverdagsro bruger det til at vise butikken ved varerne.
+
+### Notes
+- Virker loginet stadig ikke, skriver Middagsro i loggen, hvordan REMAs svar så ud. Kun navnene på felterne kommer med, aldrig e-mail, adgangskode eller koder. Beder REMA om en kode på e-mail eller SMS, siger fejlen det.
 
 ## [3.1.4] - 2026-12-17
 

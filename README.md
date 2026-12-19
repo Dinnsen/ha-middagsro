@@ -362,6 +362,17 @@ From 1.1.0 the integration's id and folder are `middagsro` (before: `rema1000`).
 
 Actions are now called `middagsro.…` (before `rema1000.…`); change them in your automations and scripts. The home-screen app's old address still works.
 
+## REMA 1000's bot check: the Middagsro login app
+
+Since December 2026 REMA 1000's login can ask for a check that only a browser can do. Middagsro runs inside Home Assistant, which has no browser, so a small app does it: **Middagsro login** (a headless browser).
+
+1. Go to **Settings → Apps → App store → ⋮ → Repositories** and add `https://github.com/Dinnsen/ha-middagsro`.
+2. Install **Middagsro login** and start it. It has no settings.
+
+Middagsro uses it only when the login without a browser is stopped, and keeps REMA's session afterwards, so a restart needs no login. If REMA asks for the check and the app is missing, Middagsro says so under **Settings → Repairs**. E-mail and password go to the app over Home Assistant's internal network for each login and are not stored there; the app has no port on your network.
+
+Apps exist only on Home Assistant OS and Supervised. On Container or Core, use another shop than REMA 1000 for now. Only REMA 1000 needs the app.
+
 ## Setup
 
 [![Open your Home Assistant and add Middagsro.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=middagsro)

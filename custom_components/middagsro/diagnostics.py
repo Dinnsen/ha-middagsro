@@ -9,14 +9,14 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 
 from .api import Catalog
-from .const import CONF_SESSION
+from .const import CONF_REMA_SESSION, CONF_SESSION
 from .coordinator import RemaConfigEntry
 from .etilbud import etilbud_list
 
 TO_REDACT = {
-    CONF_EMAIL, CONF_PASSWORD, CONF_SESSION, "title", "unique_id", "bilka_user_id",
-    "token", "access_token", "refresh_token", "cookie", "cookies", "api_key", "otp",
-    "bilka_pickup_name", "email", "password",
+    CONF_EMAIL, CONF_PASSWORD, CONF_SESSION, CONF_REMA_SESSION, "title", "unique_id",
+    "bilka_user_id", "token", "access_token", "refresh_token", "cookie", "cookies",
+    "api_key", "otp", "bilka_pickup_name", "email", "password",
 }  # fmt: skip
 
 

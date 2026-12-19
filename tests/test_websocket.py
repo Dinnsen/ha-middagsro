@@ -199,6 +199,7 @@ async def test_products_and_list(
     client = await hass_ws_client(hass)
     msg = await _ws(client, 1, type="middagsro/search", query="broccoli")
     assert [p["name"] for p in msg["result"]] == ["BROCCOLI", "ØKO. BROCCOLI"]
+    assert msg["result"][0]["store"] == "REMA 1000" and "wanted" not in msg["result"][0]
 
     msg = await _ws(client, 2, type="middagsro/favorites", force=True)
     mock_client.async_get_favorites.assert_awaited_with(force=True)

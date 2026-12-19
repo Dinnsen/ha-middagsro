@@ -881,3 +881,123 @@ async def test_account_without_shopping_lists() -> None:
     session.on("GET", lists, FakeResponse(data={"data": [{"id": 3}]}))
     session.on("GET", f"{API}/v2/shoppinglists/3", FakeResponse(data={"id": 3, "items": []}))
     assert (await client.async_get_primary_list()).id == 3
+
+
+async def test_login_new_answers(caplog: pytest.LogCaptureFixture) -> None:
+    """REMA's login answer changing shape: another field, a redirect, or nothing to go on."""
+    done = FakeResponse(url=f"{SHOP}/konto", cookies={"access_token": token()})
+    # the address under another name, relative and nested
+    session = FakeSession()
+    login_routes(session)
+    session.on(
+        "POST", api.LOGIN_API_URL, FakeResponse(data={"data": {"redirectUrl": "/authorize?y=2"}})
+    )
+    session.on("GET", "https://login.rema1000.dk/authorize?y=2", done)
+    assert await RemaClient(session, "a", "b").async_login() == 4242  # type: ignore[arg-type]
+    # the login service redirects by itself
+    session = FakeSession()
+    login_routes(session)
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(302, headers={"Location": "https://login.rema1000.dk/authorize?z=3"}),
+    )
+    session.on("GET", "https://login.rema1000.dk/authorize?z=3", done)
+    assert await RemaClient(session, "a", "b").async_login() == 4242  # type: ignore[arg-type]
+    # nothing to go on: the site's login again goes straight through, and the log has names only
+    session = FakeSession()
+    login_routes(session)
+    session.on(
+        "GET",
+        f"{SHOP}/konto/auth",
+        FakeResponse(url="https://login.rema1000.dk/?c=1"),
+        done,
+    )
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(
+            data={"status": "ok", "session": {"id": "secret-value"}}, cookies={"sid": "x"}
+        ),
+    )
+    assert await RemaClient(session, "a", "b").async_login() == 4242  # type: ignore[arg-type]
+    assert "fields: status, session, session.id" in caplog.text
+    assert "secret-value" not in caplog.text
+    # a code by e-mail or SMS: said plainly
+    session = FakeSession()
+    for site in (SHOP, SITE):
+        login_routes(session, site)
+    session.on("POST", api.LOGIN_API_URL, FakeResponse(data={"mfa_required": True}))
+    with pytest.raises(RemaApiError, match="extra login step"):
+        await RemaClient(session, "a", "b").async_login()  # type: ignore[arg-type]
+
+
+async def test_login_bot_check(caplog: pytest.LogCaptureFixture) -> None:
+    """A bot check (a page with HTTP 202) is said plainly, and not asked again at once."""
+    session = FakeSession()
+    for site in (SHOP, SITE):
+        login_routes(session, site)
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(202, text="<html>js</html>", headers={"Content-Type": "text/html"}),
+    )
+    with pytest.raises(RemaApiError, match="bot check"):
+        await RemaClient(session, "a", "b").async_login()  # type: ignore[arg-type]
+    assert "bot check" in caplog.text
+    assert sum(1 for call in session.calls if call[1] == f"{SHOP}/konto/auth") == 1
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(200, data={}, headers={"x-amzn-waf-action": "captcha"}),
+    )
+    with pytest.raises(RemaApiError, match="bot check"):
+        await RemaClient(session, "a", "b").async_login()  # type: ignore[arg-type]
+
+
+async def test_kept_session_and_browser() -> None:
+    """A kept session needs no login; a bot check goes to the browser; the session is kept."""
+    kept: list[dict[str, Any]] = []
+    refresh = FakeResponse(data={"tokens": {"access_token": token(4242, 7200)}})
+    # the session from last time still works: no password login
+    session = FakeSession()
+    login_routes(session)
+    session.on("POST", f"{SHOP}/api/auth/refresh", refresh)
+    saved = {"site": SHOP, "cookies": {"refresh_token": "r1"}}
+    client = RemaClient(session, "a", "b", saved, kept.append)  # type: ignore[arg-type]
+    assert await client.async_login() == 4242
+    assert not any(call[1] == api.LOGIN_API_URL for call in session.calls)
+    assert kept == [{"site": SHOP, "cookies": {"refresh_token": "r1"}}]
+    # the same session again is not kept twice
+    client._expires_at = 0
+    session.on("GET", f"{API}/search/products", FakeResponse(data={"data": []}))
+    await client.async_search_products("x")
+    assert len(kept) == 1
+    # the session is over: a password login; a bot check there: the browser logs in
+    session = FakeSession()
+    for site in (SHOP, SITE):
+        login_routes(session, site)
+    session.on("POST", f"{SHOP}/api/auth/refresh", FakeResponse(401))
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(202, text="<html></html>", headers={"Content-Type": "text/html"}),
+    )
+    asked: list[tuple[str, str, str]] = []
+
+    async def browser(email: str, password: str, site: str) -> dict[str, str] | None:
+        asked.append((email, password, site))
+        return {"access_token": token(77), "refresh_token": "r2"}
+
+    kept.clear()
+    client = RemaClient(session, "a", "b", saved, kept.append, browser)  # type: ignore[arg-type]
+    assert await client.async_login() == 77
+    assert asked == [("a", "b", SHOP)]
+    assert kept[-1]["cookies"]["refresh_token"] == "r2"
+
+    async def no_browser(email: str, password: str, site: str) -> dict[str, str] | None:
+        return None
+
+    client = RemaClient(session, "a", "b", {"site": "https://example.dk"}, None, no_browser)  # type: ignore[arg-type]
+    with pytest.raises(api.RemaBotCheckError, match="login helper"):
+        await client.async_login()

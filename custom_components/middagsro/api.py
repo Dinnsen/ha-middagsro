@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, time as clock_time, timedelta
 import hashlib
@@ -110,6 +111,10 @@ class RemaApiError(RemaError):
         """Initialize the error."""
         super().__init__(message)
         self.status = status
+
+
+class RemaBotCheckError(RemaApiError):
+    """REMA 1000's login wants a browser (a bot check)."""
 
 
 class RemaNoListError(RemaApiError):
@@ -939,6 +944,50 @@ def _is_json(text: str) -> bool:
     return True
 
 
+# Where REMA's login service may say to go on (it was "redirect_uri" until December 2026).
+_REDIRECT_KEYS = (
+    "redirect_uri",
+    "redirectUri",
+    "redirect_url",
+    "redirectUrl",
+    "redirect",
+    "redirectTo",
+    "redirect_to",
+    "returnUrl",
+    "return_url",
+    "location",
+    "url",
+    "next",
+)
+# Field names that mean the login wants one more step from a person (a code by e-mail or SMS).
+_STEP_UP = re.compile(r"mfa|otp|two.?factor|2fa|verif|challenge|captcha", re.IGNORECASE)
+
+
+def _login_redirect(data: Any, depth: int = 0) -> str | None:
+    """The address the login answer says to continue at, wherever in the answer it is."""
+    if not isinstance(data, dict) or depth > 2:
+        return None
+    for key in _REDIRECT_KEYS:
+        value = data.get(key)
+        if isinstance(value, str) and (value.startswith(("http://", "https://", "/"))):
+            return value
+    for value in data.values():
+        if isinstance(value, dict) and (found := _login_redirect(value, depth + 1)):
+            return found
+    return None
+
+
+def _field_names(data: Any, depth: int = 0) -> list[str]:
+    """The answer's field names (never its values), for the log."""
+    if not isinstance(data, dict) or depth > 2:
+        return []
+    names: list[str] = []
+    for key, value in data.items():
+        names.append(str(key))
+        names += [f"{key}.{name}" for name in _field_names(value, depth + 1)]
+    return names[:40]
+
+
 def _json_or_error(text: str, what: str) -> Any:
     """The body as JSON; a page of HTML (maintenance, bot check) is an API error."""
     if not text.strip():
@@ -960,11 +1009,29 @@ def _retry_after(header: str | None, default: float) -> float:
 class RemaClient:
     """Talk to REMA 1000 on behalf of one account."""
 
-    def __init__(self, session: aiohttp.ClientSession, email: str, password: str) -> None:
-        """Initialize the client. The session must have its own cookie jar."""
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        email: str,
+        password: str,
+        saved: dict[str, Any] | None = None,
+        keep: Callable[[dict[str, Any]], None] | None = None,
+        browser: Callable[[str, str, str], Awaitable[dict[str, str] | None]] | None = None,
+    ) -> None:
+        """Initialize the client. The session must have its own cookie jar.
+
+        ``saved``: the session kept from last time (site and cookies), so a restart
+        needs no login. ``keep`` is told the session whenever it changes. ``browser``
+        logs in with a real browser (Middagsro's login helper app) when REMA's login
+        wants one: it gets e-mail, password and site, and gives the site's cookies.
+        """
         self._session = session
         self._email = email
         self._password = password
+        self._saved = saved if isinstance(saved, dict) else None
+        self._keep = keep
+        self._browser = browser
+        self._kept: dict[str, str] = {}
         self._site: str | None = None
         self._access_token: str | None = None
         self._expires_at: float = 0
@@ -1001,20 +1068,84 @@ class RemaClient:
     # ------------------------------------------------------------ auth
 
     async def async_login(self) -> int:
-        """Log in with e-mail and password. Returns the REMA user id."""
+        """Log in. Returns the REMA user id.
+
+        The session kept from last time first (no password needed), then e-mail and
+        password, and when REMA's bot check stops that, the login helper's browser.
+        """
+        if await self._async_resume():
+            assert self._user_id is not None
+            return self._user_id
         last_error: RemaError | None = None
         for site in SITES:
             try:
                 await self._async_login_via(site)
             except RemaAuthError:
                 raise
+            except RemaBotCheckError as err:
+                last_error = err
+                if self._browser:
+                    await self._async_login_browser(site)
+                    break
+                continue
             except RemaError as err:
                 _LOGGER.debug("Login via %s failed: %s", site, err)
                 last_error = err
                 continue
-            assert self._user_id is not None
-            return self._user_id
-        raise last_error or RemaApiError("Login failed")
+            break
+        else:
+            raise last_error or RemaApiError("Login failed")
+        self._keep_session()
+        assert self._user_id is not None
+        return self._user_id
+
+    async def _async_resume(self) -> bool:
+        """Carry on with the session kept from last time, if it still works."""
+        saved, self._saved = self._saved, None  # tried once; later logins start afresh
+        site = str((saved or {}).get("site") or "")
+        cookies = (saved or {}).get("cookies")
+        if site not in SITES or not isinstance(cookies, dict) or not cookies.get("refresh_token"):
+            return False
+        self._session.cookie_jar.update_cookies(
+            {str(k): str(v) for k, v in cookies.items()}, URL(site)
+        )
+        self._site = site
+        try:
+            await self._async_refresh()
+        except RemaError as err:
+            _LOGGER.debug("The kept REMA 1000 session is over: %s", err)
+            self._site = None
+            self._session.cookie_jar.clear()
+            return False
+        _LOGGER.debug("Carried on with the kept REMA 1000 session")
+        return True
+
+    async def _async_login_browser(self, site: str) -> None:
+        """Log in with the login helper's browser; it gives the site's cookies."""
+        assert self._browser is not None
+        cookies = await self._browser(self._email, self._password, site)
+        token = (cookies or {}).get("access_token")
+        if not cookies or not token:
+            raise RemaBotCheckError("The login helper could not log in to REMA 1000")
+        self._session.cookie_jar.clear()
+        self._session.cookie_jar.update_cookies(cookies, URL(site))
+        self._site = site
+        self._set_token(token)
+        _LOGGER.debug("Logged in to REMA 1000 via the login helper (%s)", site)
+
+    def _keep_session(self) -> None:
+        """Tell the entry the session (site and cookies), when it changed."""
+        if not self._keep or not self._site:
+            return
+        cookies = {
+            name: unquote(morsel.value)
+            for name, morsel in self._session.cookie_jar.filter_cookies(URL(self._site)).items()
+            if morsel.value
+        }
+        if not cookies.get("refresh_token") or cookies == self._kept:
+            return
+        self._kept = cookies
+        self._keep({"site": self._site, "cookies": cookies})
 
     async def _async_login_via(self, site: str) -> None:
         """Run the browser login flow against one of REMA's sites."""
@@ -1040,27 +1171,75 @@ class RemaClient:
                     "Origin": LOGIN_ORIGIN,
                     "Referer": str(start),
                 },
+                allow_redirects=False,
                 timeout=REQUEST_TIMEOUT,
             ) as resp:
                 text = await resp.text()
-                if resp.status in (401, 422) or (resp.status == 400 and _is_json(text)):
+                status = resp.status
+                location = resp.headers.get("Location", "")
+                kind = resp.headers.get("Content-Type", "").split(";")[0]
+                cookies = sorted(str(name) for name in (resp.cookies or {}))
+                if status in (401, 422) or (status == 400 and _is_json(text)):
                     # The login service itself says no: wrong e-mail or password.
                     raise RemaAuthError("E-mail or password was rejected")
-                if resp.status >= 400:
+                waf = resp.headers.get("x-amzn-waf-action", "")
+                if waf or (status == 202 and kind == "text/html"):
+                    # A bot check (AWS WAF answers 202 with a page that needs a browser
+                    # to run it). Asking again at once does not help.
+                    _LOGGER.warning(
+                        "REMA 1000's login was stopped by a bot check (HTTP %s%s)",
+                        status,
+                        f", {waf}" if waf else "",
+                    )
+                    raise RemaBotCheckError(
+                        "REMA 1000's bot check stopped the login (a browser check)"
+                    )
+                if status in (301, 302, 303, 307, 308) and location:
+                    data: Any = {"redirect_uri": str(URL(LOGIN_API_URL).join(URL(location)))}
+                elif status >= 400:
                     # Bot protection, maintenance, a 403 or a 5xx: REMA is unhappy
                     # right now, which is no reason to ask for the password again.
-                    raise RemaApiError(f"Login returned HTTP {resp.status}", resp.status)
-                data = _json_or_error(text, "login")
+                    raise RemaApiError(f"Login returned HTTP {status}", status)
+                else:
+                    data = (
+                        _json_or_error(text, "login")
+                        if _is_json(text) or not text.strip()
+                        else None
+                    )
         except (aiohttp.ClientError, TimeoutError) as err:
             raise RemaConnectionError(f"Could not reach REMA 1000: {err}") from err
 
-        redirect = data.get("redirect_uri") if isinstance(data, dict) else None
-        if not redirect:
-            raise RemaApiError("Login response had no redirect_uri")
-        redirect = re.sub(r"^http://", "https://", redirect)
-
-        # 3. Follow authorize -> site callback, which sets the token cookies.
-        await self._async_fetch("GET", redirect, headers={"Accept": "text/html"})
+        redirect = _login_redirect(data)
+        if redirect:
+            if redirect.startswith("/"):
+                redirect = f"{LOGIN_ORIGIN}{redirect}"
+            redirect = re.sub(r"^http://", "https://", redirect)
+            # 3. Follow authorize -> site callback, which sets the token cookies.
+            await self._async_fetch("GET", redirect, headers={"Accept": "text/html"})
+        else:
+            # REMA changed the answer. Say what it looked like (names only, never values),
+            # then try the way a browser would: the login is now remembered, so asking the
+            # site to log in again goes straight through authorize to the callback.
+            fields = _field_names(data)
+            _LOGGER.warning(
+                "REMA 1000's login answered without an address to go on to "
+                "(HTTP %s, %s, fields: %s, cookies: %s); trying the site's login again",
+                status,
+                kind or "no content type",
+                ", ".join(fields) or "none",
+                ", ".join(cookies) or "none",
+            )
+            if any(_STEP_UP.search(name) for name in fields):
+                raise RemaApiError(
+                    "REMA 1000 asks for an extra login step (a code) Middagsro cannot do yet"
+                )
+            if not self._cookie(site, "access_token"):
+                await self._async_fetch(
+                    "GET",
+                    f"{site}/konto/auth",
+                    params={"redirect_uri": "/konto"},
+                    headers={"Accept": "text/html"},
+                )
         token = self._cookie(site, "access_token")
         if not token:
             raise RemaApiError(f"No access token after login via {site}")
@@ -1158,6 +1337,7 @@ class RemaClient:
         if not token:
             raise RemaAuthError("Token refresh gave no access token")
         self._set_token(token)
+        self._keep_session()
 
     async def _async_ensure_token(self, stale: str | None = None) -> None:
         """Make sure we hold a valid access token.
@@ -1359,9 +1539,12 @@ class RemaClient:
                 data = _json_or_error(text, "login")
         except (aiohttp.ClientError, TimeoutError) as err:
             raise RemaConnectionError(f"Could not reach REMA 1000: {err}") from err
-        redirect = data.get("redirect_uri") if isinstance(data, dict) else None
+        redirect = _login_redirect(data)
         if not redirect:
-            raise RemaApiError("Login response had no redirect_uri")
+            # The login is remembered now: asking for the same page again goes on from there.
+            return referer
+        if redirect.startswith("/"):
+            redirect = f"{LOGIN_ORIGIN}{redirect}"
         return re.sub(r"^http://", "https://", redirect)
 
     async def _async_scan_renew(self) -> None:

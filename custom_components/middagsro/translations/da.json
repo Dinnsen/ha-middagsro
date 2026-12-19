@@ -454,6 +454,10 @@
     "no_ai_task": {
       "title": "Ingen AI-opgave til Middagsro",
       "description": "Middagsro laver madplaner med en AI-opgave (AI Task), men der blev ikke fundet nogen.\n\nOpsæt en AI-tjeneste, der kan løse AI-opgaver, fx Google Generative AI, OpenAI eller Ollama (Indstillinger → Enheder og tjenester → Tilføj integration). Vælg den derefter under Indstillinger i Middagsro-panelet, eller vælg en foretrukken AI-opgave i Home Assistant. En AI, der kun har en samtaleagent (fx LiteLLM), kan også vælges dér.\n\nBeskeden forsvinder af sig selv, næste gang der laves en madplan."
+    },
+    "login_helper_missing": {
+      "title": "REMA 1000 kræver appen »Middagsro login«",
+      "description": "REMA 1000 beder om et robottjek ved login, som kun en browser kan klare. Appen »Middagsro login« er den browser.\n\n1. Gå til Indstillinger → Apps → App store → ⋮ → Repositories, og tilføj {repository}.\n2. Installer »Middagsro login«, og start den.\n3. Middagsro logger selv ind igen inden for få minutter.\n\nApps findes kun i Home Assistant OS og Supervised. Beskeden forsvinder, når appen er installeret."
     }
   },
   "selector": {
