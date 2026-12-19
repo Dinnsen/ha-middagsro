@@ -822,8 +822,10 @@ async def ws_settings(
     entry = _entry(hass, msg)
     store = entry.runtime_data.store
     before = store.settings
+    # Merged once it is this save's turn (the family's lock), so a save from another phone
+    # on another shop meanwhile stays.
     settings = await store.async_set_settings(
-        merge_settings(store.settings, msg["base"], msg["settings"])
+        (lambda now: merge_settings(now, msg["base"], msg["settings"]))
         if "base" in msg
         else msg["settings"]
     )

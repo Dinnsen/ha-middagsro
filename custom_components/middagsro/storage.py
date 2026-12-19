@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import copy
 from datetime import date, datetime, timedelta
 import glob
@@ -1024,7 +1025,11 @@ class RemaPlanStore:
     # ------------------------------------------------------------- settings
 
     async def async_set_settings(
-        self, raw: dict[str, Any], *, share: bool = True, family_at: str | None = None
+        self,
+        raw: dict[str, Any] | Callable[[dict[str, Any]], dict[str, Any]],
+        *,
+        share: bool = True,
+        family_at: str | None = None,
     ) -> dict[str, Any]:
         """Replace the settings.
 
@@ -1033,11 +1038,15 @@ class RemaPlanStore:
         the family goes to every shop set up (``share``: store_selection.async_share_family).
         """
         if not share:  # by the family's own change or a join, which hold the lock
-            return await self._async_set_settings(raw, share=False, family_at=family_at)
+            new = raw(self.settings) if callable(raw) else raw
+            return await self._async_set_settings(new, share=False, family_at=family_at)
         from .store_selection import selection  # noqa: PLC0415
 
         async with selection(self._store.hass).family_lock:
-            return await self._async_set_settings(raw, share=True, family_at=family_at)
+            # ``raw`` as a function: made from the settings as they are once it's this
+            # save's turn (another phone, or a join, may have saved meanwhile).
+            new = raw(self.settings) if callable(raw) else raw
+            return await self._async_set_settings(new, share=True, family_at=family_at)
 
     async def _async_set_settings(
         self, raw: dict[str, Any], *, share: bool, family_at: str | None
