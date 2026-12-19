@@ -22,14 +22,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .api import (
-    TJEK_DEALER_ID,
-    Catalog,
-    RemaAuthError,
-    RemaClient,
-    RemaError,
-    is_offer_avis,
-)
+from .api import TJEK_DEALER_ID, Catalog, RemaAuthError, RemaClient, RemaError, is_offer_avis
 from .bilka import BILKA_ID
 from .bilka_cart import CONF_PICKUP
 from .budget import async_sync_receipts

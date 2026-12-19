@@ -69,14 +69,13 @@ from .rema_catalog import RemaRecipeCatalog
 from .rema_recipes import RemaRecipes
 from .safety import (
     async_clear,
-    bare_name,
     diet_words,
-    free_name,
     free_words,
     has_rules,
     is_unsafe,
     look,
     peanuts_too,
+    sent_name,
 )
 from .sites import RecipeSites, async_candidates as async_site_recipes
 from .storage import RemaPlanStore, ensure_line_ids
@@ -830,7 +829,7 @@ def list_entry(line: dict[str, Any]) -> dict[str, Any]:
         # Only in the shops: the avis's name, as the webshop puts it on.
         return {"name": line["avis_item"]["name"], "amount": line["packages"]}
     amount = line.get("amount")
-    label = free_name(line)
+    label = sent_name(line)
     if amount and line.get("unit") and line["unit"] != "pk":
         label += f" ({amount:g} {line['unit']})"
     return {"name": label, "amount": int(line.get("packages") or 1)}
@@ -1945,9 +1944,7 @@ class MealPlanner(ProductMatcher):
                 added += f" ({product['underline'].split('/')[0].strip()})"
         else:
             # Never without the word the family can't do without: "Spaghetti (glutenfri)".
-            name = free_name(
-                {"name": name, "free": free_words({"name": name, "added": True}, settings)}
-            )
+            name = sent_name({"name": name, "added": True}, settings)
             await self._add_items([{"name": name, "amount": amount}])
             added = f"{amount} × {name}" if amount > 1 else name
         return {
@@ -2081,7 +2078,7 @@ class MealPlanner(ProductMatcher):
                 )  # fmt: skip
             elif item.get("product_id"):
                 # If the shop no longer sells it: with the word the family can't do without.
-                item["text"] = bare_name(line, self.store.settings)
+                item["text"] = sent_name(line, self.store.settings, bare=True)
             pairs.append((line, item))
         if self.store.settings["must_haves_once"] and not line_id:
             pairs = await self._async_skip_listed(pairs)

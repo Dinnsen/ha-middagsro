@@ -448,8 +448,26 @@ def free_name(line: Mapping[str, Any]) -> str:
 def bare_name(line: Mapping[str, Any], settings: Mapping[str, Any]) -> str:
     """What is written for a line whose product the shop no longer takes: "Spaghetti
     (glutenfri)", never just "Spaghetti" to one who can't have it."""
-    bare = {"name": line.get("name") or ""}
+    bare = {key: line.get(key) for key in ("name", "added", "must_have")}
+    bare["name"] = bare["name"] or ""
     return free_name({**bare, "free": free_words(bare, settings)})
+
+
+def sent_name(
+    line: Mapping[str, Any], settings: Mapping[str, Any] | None = None, *, bare: bool = False
+) -> str:
+    """The one name a line is written with wherever it goes as words: REMA's app, another
+    shop's list, eTilbudsavis, a to-do list (tests/test_r4mad_fixes.py reads every route).
+
+    What the family picked in that shop is called as the shop calls it (another shop's
+    heading); anything else is their own name with the word they can't do without
+    ("Spaghetti (glutenfri)"), whatever product it had here. ``bare``: what was picked there
+    is not bought (the shop refused it). Without ``settings``: the words the line was
+    marked with."""
+    heading = str(line.get("chain_heading") or "").strip() if line.get("buy_at") else ""
+    if heading and not bare:
+        return heading
+    return free_name(line) if settings is None else bare_name(line, settings)
 
 
 @dataclass(frozen=True, slots=True)
@@ -628,7 +646,9 @@ def is_unsafe(line: Mapping[str, Any]) -> bool:
     return bool(line.get("unsafe"))
 
 
-def as_shown(line: Mapping[str, Any], shown: Mapping[str, Any] | None, shop: str = REMA_SHOP) -> bool:
+def as_shown(
+    line: Mapping[str, Any], shown: Mapping[str, Any] | None, shop: str = REMA_SHOP
+) -> bool:
     """Is a line still what the family was looking at when they said yes to it? The same
     product, and every reason it has now. The screen shows a plan of one shop, so it may
     name the product without the shop."""
@@ -636,9 +656,11 @@ def as_shown(line: Mapping[str, Any], shown: Mapping[str, Any] | None, shop: str
         return True
     seen = str((shown or {}).get("for") or "")
     key = product_key(line, shop)
-    return bool(seen) and seen in (key, key.partition("|")[2]) and set(line["unsafe"]) <= {
-        *((shown or {}).get("why") or [])
-    }
+    return (
+        bool(seen)
+        and seen in (key, key.partition("|")[2])
+        and set(line["unsafe"]) <= {*((shown or {}).get("why") or [])}
+    )
 
 
 def approve(line: dict[str, Any], approved: dict[str, list[str]], shop: str = REMA_SHOP) -> None:
@@ -768,8 +790,8 @@ def _mark_days(
             for why in look({"name": str(item.get("name") or "")}, settings).why
         }
         said = {"name": day.get("dish"), "steps": day.get("steps"), "tip": day.get("tip")}
-        for what, why in recipe_conflicts(said, settings):
-            why = why.removeprefix("ikke ") if why not in _LABELS else why
+        for what, label in recipe_conflicts(said, settings):
+            why = label if label in _LABELS else label.removeprefix("ikke ")
             if why not in named and what not in found.setdefault(why, []):
                 found[why].append(what)
         if maybe:
@@ -866,8 +888,8 @@ async def async_clear_items(planner: _Planner, items: list[dict[str, Any]]) -> s
     await async_clear(planner, lines, strict=False)
     told: list[str] = []
     for item, line in zip(items, lines, strict=True):
-        if not item.get("product_id") and line.get("free"):
-            item["name"] = free_name(line)
+        if not item.get("product_id"):
+            item["name"] = sent_name(line, planner.store.settings)
         what = str((line.get("product") or {}).get("name") or line["name"])
         if line.get("has"):
             told.append(f"{what} har {', '.join(line['has'])} i")

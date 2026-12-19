@@ -46,10 +46,12 @@ from .api import RemaError, parse_time
 from .chains import SHOPS, ChainError, as_offer, query_words, runs_on, text_has
 from .const import DOMAIN
 from .errors import _invalid
-from .safety import async_clear, async_clear_items, free_name
+from .safety import async_clear, async_clear_items, sent_name
 from .store_selection import selected_entry
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from .coordinator import RemaConfigEntry
     from .mealplan import MealPlanner
 
@@ -364,18 +366,20 @@ def came_from(plan: dict[str, Any], line: dict[str, Any]) -> dict[str, Any]:
 
 
 def line_item(
-    line: dict[str, Any], dealer_id: str | None, offer: dict[str, Any] | None
+    line: dict[str, Any],
+    dealer_id: str | None,
+    offer: dict[str, Any] | None,
+    settings: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """A shopping line as it goes on the list: under its shop, and as its offer if it is one."""
+    """A shopping line as it goes on the list: under its shop, and as its offer if it is one.
+    ``settings``: the family's, for the word a name can't be without (safety.sent_name)."""
     own = str(line.get("name") or "").strip()
     if line.get("free"):
         offer = None  # the word the family can't do without is never lost to an offer's name
     if offer is not None:
         name = " ".join(str(offer["heading"]).split())
-    elif line.get("buy_at"):
-        name = str(line.get("chain_heading") or own).strip()
     else:
-        name = free_name(line)
+        name = sent_name(line, settings)
     note = []
     if own and own.casefold() not in name.casefold():
         note.append(own)
@@ -1049,7 +1053,7 @@ class EtilbudList:
                     continue  # it got there the last time
                 offer = await self._async_offer_of(planner, line, offers)
                 try:
-                    await self._async_add(line_item(line, dealer_id, offer))
+                    await self._async_add(line_item(line, dealer_id, offer, planner.store.settings))
                 except EtilbudError as err:
                     failure = err
                     break
@@ -1212,7 +1216,7 @@ class EtilbudList:
             dealer_id = line.get("buy_at") or planner.dealer_id
             offer = await self._async_offer_of(planner, line, offers)
             try:
-                await self._async_add(line_item(line, dealer_id, offer))
+                await self._async_add(line_item(line, dealer_id, offer, planner.store.settings))
             except EtilbudError as err:
                 failure = err
                 break

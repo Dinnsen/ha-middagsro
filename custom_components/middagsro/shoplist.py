@@ -35,7 +35,7 @@ from .matching import needs_review
 from .mealplan import list_entry, on_a_list, waiting_dishes
 from .messages import async_danish
 from .needs import async_sync
-from .safety import async_clear, bare_name, is_unsafe, stop_unsafe
+from .safety import async_clear, is_unsafe, sent_name, stop_unsafe
 from .store_client import REMA, store_name, store_of
 
 if TYPE_CHECKING:
@@ -186,9 +186,7 @@ async def async_to_shop(
 def _by_name(planner: MealPlanner, line: dict[str, Any], refused: dict[str, str]) -> str:
     """A line written on a list by its name: the other shop's product that was refused is
     not named, and the word the family can't do without is kept ("Pesto (glutenfri)")."""
-    if line["id"] in refused:
-        return bare_name(line, planner.store.settings)
-    return str(line.get("chain_heading") or line["name"])
+    return sent_name(line, planner.store.settings, bare=line["id"] in refused)
 
 
 # ------------------------------------------------------------------ from the plan's basket
