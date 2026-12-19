@@ -1,0 +1,222 @@
+## 27 fresh dinners, every line labelled before it was run (19 December 2026; written in the styles of
+## dk-kogebogen, Valdemarsro, Arla, Madens Verden and an AI; none of these lines was in an earlier set).
+## line <tab> what the product must say (regular expressions, & is and) <tab> what it must not say; "-": the family is asked.
+# Kylling i karry
+1 kylling på ca. 1,4 kg, parteret	hel kylling|kylling.*(1[.,]?[0-9]|hel)	bryst|lår|vinge|fars|pålæg|nugget|grill(?!kylling)|filet|inderfilet
+2 æbler, skrællede og i tern	æble	juice|most|chips|mos|eddike|grød|kage|sirup
+2 spsk karry	karry	salat|sauce|ketchup|pasta|ris|kylling|suppe
+2 spsk hvedemel	hvedemel	grov|fuld|rug|glutenfri
+5 dl hønsebouillon	høns|kylling.*bouillon|bouillon.*kylling	nudel|suppe(?!.*bouillon)
+1 dl piskefløde	piskefløde	plante|vegan|kokos
+4 dl ris	ris	kiks|chips|nudl|mælk|grød|cuisine|vin|riz|crisp|mel|kage
+# Frikadeller med brun sovs
+500 g hakket svine- og kalvekød (8-12 %)	(svin|gris).*kalv|kalv.*(svin|gris)	okse|kylling|lam
+1 æg	æg\b	nudl|pasta|kage|mayo|salat|kogte
+1 dl havregryn	havregryn	bar|müsli|musli|chocolate|choko|kiks|grød
+1,5 dl mælk	mælk	choko|kakao|kokos|soja|havre|mandel|ris|drik|kærne|pulver
+1 løg, revet	\bløg	rødløg|skalot|forårs|perle|ringe|ristede|pulver|syltede|hvidløg|suppe
+1 kg kartofler	kartofler	søde|flød|bage|chips|glas|salat|halve|asparges|pommes|båd|rösti|mos
+1 pakke brun sovs (til 4 dl)	brun sauce|brun sovs|sovs.*brun	
+# Spaghetti carbonara
+400 g spaghetti	spaghetti	fuldkorn|glutenfri|sauce|bolognese|squash|ris
+150 g bacon i tern	bacon.*tern|tern.*bacon	kalkun|chips|ost|skive
+3 æggeblommer	æg\b	nudl|pasta|kage|mayo|salat|kogte|hvide
+50 g parmesan, friskrevet	parmigiano|parmesan	grana|pesto|chips|sauce
+2 fed hvidløg	hvidløg	pulver|dressing|baguette|flutes|olie|sauce|smør|granulat|marin
+sort peber, friskkværnet	peber	frugt|mix|grøn|chili|rød|hvid|pebermynte|mild|sød
+1 håndfuld frisk persille	persille	rod|tørret|frost|smør
+# Ovnbagt laks med citron og dild
+600 g laksefilet med skind	laks	røget|gravad|indbagt|fars|salat|kat|foder|skiver|pålæg|uden skind
+1 økologisk citron	citron	saft|juice|presset|peber|mælk|tærte|kage|sodavand|is
+1 bundt dild	dild	dress|sauce|sild|dip|tørret|frost
+800 g små nye kartofler	kartofler	søde|flød|bage|chips|glas|salat|halve|asparges|pommes|båd|rösti|mos
+250 g grønne asparges	asparges	hvide|glas|dåse|suppe|tærte|kartofler
+1 dl creme fraiche 18 %	fraiche.*18|18.*fraiche	9|38|dressing|dip
+2 spsk olivenolie	oliven ?olie	spray|sardin|tun|oliven(?! ?olie)
+# Tacos med oksekød
+500 g hakket oksekød 8-12 %	hakket oksekød.*8-12|8-12.*hakket oksekød|hk\.? oksekød.*8-12	4-7|15-18|kylling|svin|gris|kalv
+1 pose tacokrydderi	taco.*krydder|krydder.*taco	sauce|skal|chips|shell
+8 tacoskaller	taco ?skal|taco ?shell	krydder|sauce
+1 iceberg	iceberg	mix|blanding|snack
+2 tomater	tomat	hakke|flåede|cherry|purr|puré|ketchup|sauce|soltør|dåse|juice|suppe|pasta|cocktail|blomme
+1 dåse majs	majs	kolbe|chips|pop|mel|kiks|baby|frost|stivelse|cakes|snack|ris
+150 g revet cheddar	cheddar.*revet|revet.*cheddar	skiver|chips|sauce|dip
+1 glas tacosauce, medium	taco ?sauce|salsa	mild|hot|stærk|krydder|skal
+# Thai rød karry med kylling
+500 g kyllingebryst, skåret i strimler	kyllingebryst|kyllinge ?inderfilet|kylling.*strimler|strimler.*kylling	pålæg|skiver|røget|nugget|panere|lår|grill|hel
+2 spsk rød karrypasta	rød karry ?pasta|karry ?pasta.*rød|red curry	grøn|green|gul|sauce
+1 dåse kokosmælk (400 ml)	kokosmælk	light|let|drik|fløde|kokosmel|flager
+1 rød peberfrugt, i strimler	peberfrugt.*rød|rød.*peberfrugt	grøn|gul|orange|mix|grill|glas|chili|syltet|frost
+2 spsk fiskesauce	fiske ?sauce	frikadelle|sauce.*til|østers|soja
+1 lime	\blime	juice|saft|kaffir|blade|cordial|sodavand
+3 dl jasminris	jasmin	te|duft|pulver
+# Hakkebøf med bløde løg
+600 g hakket oksekød, 4-7 %	hakket oksekød.*4-7|4-7.*hakket oksekød|hk\.? oksekød.*4-7	8-12|15-18|kylling|svin|gris|kalv
+3 store løg	\bløg	rødløg|skalot|forårs|perle|ringe|ristede|pulver|syltede|hvidløg|suppe
+50 g smør til stegning	smør	smørbar|hvidløg|peanut|krydder|usaltet|kærg|plante|mælk
+2 dl fløde 13 %	madlavningsfløde.*13|13.*fløde|fløde.*13	38|9|plante|kokos
+1 tsk sukker	sukker	brun|kandis|perle|rør|flor|vanilje|gele|fri|tang
+1 kg kartofler, skrællede	kartofler	søde|flød|bage|chips|glas|salat|halve|asparges|pommes|båd|rösti|mos
+1 glas rødbeder	rødbede	chips|juice|frisk|salat|hummus|suppe
+# Kartoffel-porresuppe
+3 porrer	porre	suppe|tærte|snittet|pulver
+750 g melede kartofler	kartofler	søde|flød|bage|chips|glas|salat|halve|asparges|pommes|båd|rösti|mos|nye|fast
+1 l grøntsagsbouillon	grøntsag.*bouillon|bouillon.*grøntsag|bouillon.*grønt	okse|kylling|høns|fisk|suppe(?!.*bouillon)
+1 dl madlavningsfløde 9 %	madlavningsfløde.*9|9.*madlavningsfløde	13|15|18|38|plante|kokos
+4 skiver rugbrød til croutoner	rugbrød	kiks|chips|chia(?=.*kiks)|mel
+1 pakke bacon i skiver	bacon	kalkun|chips|ost|tern
+2 laurbærblade	laurbær	
+# Mørbradgryde
+1 svinemørbrad (ca. 600 g)	svinemørbrad|mørbrad.*(gris|svin)|(gris|svin).*mørbrad	okse|kalv|bøf|kylling|lam|medaljon
+250 g champignon i skiver	champignon	glas|dåse|suppe|sauce|brun|portobello|hel
+1 bakke cherrytomater	cherry	hakke|flåede|soltør|sauce|dåse|juice|glas
+2,5 dl piskefløde	piskefløde	plante|vegan|kokos
+1 spsk paprika	paprika	røget|chips|chorizo|pasta|strimler|frugt|grøn|gul|chili|hot|stærk
+1 spsk tomatpuré	tomat ?puré	ketchup|sauce|hakke|flåede
+4 dl parboiled ris	parboil	kiks|chips|nudl|mælk|grød|cuisine|vin|crisp
+# Lasagne
+500 g hakket grisekød 8-12 %	(gris|svin).*8-12|8-12.*(gris|svin)	okse|kylling|kalv|4-7|15-18
+2 dåser hakkede tomater med basilikum	hakkede tomater.*basilikum|basilikum.*hakkede tomater	hvidløg|chili|oregano|økolog(?!.*basil)
+1 pakke lasagneplader	lasagne	friske|frisk|maria|glutenfri|fuldkorn|færdig|frost|ret
+40 g smør	smør	smørbar|hvidløg|peanut|krydder|usaltet|kærg|plante|mælk
+4 dl letmælk	letmælk	choko|kakao|laktosefri|minimælk|sød|skummet|kærne
+150 g revet mozzarella	mozzarella.*revet|revet.*mozzarella|pizza ?(top|ost)	kugle|frisk|mini|sticks|tomat
+1 gulerod	gulerod|gulerødder	snack|baby|mini|juice|revet|purløg|ærter|kage
+1 tsk tørret oregano	oregano	frisk|olie|pizza(?!.*krydder)
+# Fiskefrikadeller med remoulade
+500 g fiskefars	fiskefars|fars.*fisk	frikadelle|laks(?=.*frikad)|frost(?!.*fars)
+1 æg	æg\b	nudl|pasta|kage|mayo|salat|kogte
+2 spsk kartoffelmel	kartoffelmel	mos|kartofler|chips
+1 tube remoulade	remoulade	
+2 dl kærnemælk	kærnemælk	koldskål|drik|let(?!.*kærne)
+1 kg nye kartofler	kartofler	søde|flød|bage|chips|glas|salat|halve|asparges|pommes|båd|rösti|mos
+1 agurk til agurkesalat	agurk	salat|syltet|snack|dress|asie|sylt
+# Pasta med pesto og kylling
+400 g penne	penne	glutenfri|fuldkorn|sauce|ris|bolognese|frisk|fersk|rigate.*fuld
+1 glas grøn pesto	grøn ?pesto|pesto.*(grøn|basil|genovese|verde)|pesto alla genovese	rød|rosso|tomat|chili|vegan|ricotta
+2 kyllingebrystfileter	kyllingebryst|kyllinge ?inderfilet	pålæg|skiver|røget|nugget|panere|lår|grill|hel|strimler
+1 squash	squash	sodavand|drik|saft|tuborg|chips
+100 g baby spinat	baby ?spinat|spinat.*baby	frost|frossen|hakket|tortel|ravioli|risotto|stuvet
+50 g pinjekerner, ristede	pinje	pesto|mix|blanding
+1 citron	citron	saft|juice|presset|peber|mælk|tærte|kage|sodavand|is|grøn
+# Chili con carne
+500 g hakket oksekød	hakket oksekød|hk\.? oksekød	kylling|svin|gris|kalv|vegan|plante
+1 dåse kidneybønner	kidney	chili(?! ?bønner)|mix|sauce|tomat
+1 dåse hvide bønner i tomat	bønner.*tomat|tomat.*bønner|baked beans	kidney|chili
+1 grøn peberfrugt	peberfrugt.*grøn|grøn.*peberfrugt	rød|gul|orange|mix|grill|glas|chili|syltet|frost
+1 tsk spidskommen	spidskommen	hel|frø
+1 rød chili	rød chili|chili.*rød|chili \(rød\)	mix|sauce|flager|pulver|stødt|olie|sweet|grøn|mayo|ketchup|chips|nød
+2 dl creme fraiche 9 %	fraiche.*9|9.*fraiche	18|38|dressing|dip
+1 bundt forårsløg	forårsløg	pulver|ristede|suppe|chips|dip|ost
+# Stegt flæsk med persillesovs
+1 kg stegeflæsk i skiver	flæsk.*skiver|skiver.*flæsk|stegeflæsk	kalkun|bacon|tern|sprøde|chips|svær|steg(?!eflæsk)|ribben|hamburgerryg
+1,5 kg kartofler	kartofler	søde|flød|bage|chips|glas|salat|halve|asparges|pommes|båd|rösti|mos
+30 g smør	smør	smørbar|hvidløg|peanut|krydder|usaltet|kærg|plante|mælk
+3 spsk mel	hvedemel	grov|fuld|rug|glutenfri|majs|kartoffel|ris|speltmel
+5 dl sødmælk	sødmælk	choko|kakao|laktosefri|minimælk|let|skummet|kærne
+1 stort bundt kruspersille	persille	rod|tørret|frost|smør|bred|flad|glat
+1 glas rødbeder i skiver	rødbede	chips|juice|frisk|salat|hummus|suppe
+# Kyllingesalat med pasta
+300 g pastaskruer	skrue|fusilli	glutenfri|fuldkorn|sauce|frisk|fersk|tri ?color
+1 grillkylling	grill ?kylling	pålæg|skiver|strimler|lår|bryst|krydder|pølse|spyd
+1 hjertesalat	hjertesalat|romaine	mix|blanding|iceberg
+1 dåse majs (340 g)	majs	kolbe|chips|pop|mel|kiks|baby|frost|stivelse|cakes|snack|ris
+2 dl mayonnaise	mayonnaise	vegansk|vegan|light|let|hvidløg|chili|remoulade|tun|salat|æg(?!.*mayo)|karry|trøffel
+1 dl skyr naturel	skyr	vanil|jordbær|blåbær|hindbær|mango|stay strong(?!.*naturel)|græsk|kokos|drik|frugt|pære|æble|lime
+1/2 rødløg	rødløg	syltet|ristede
+# Hjemmelavet pizza
+25 g gær	gær	tør|nærings|flager|dej|ekstrakt
+5 dl hvedemel	hvedemel	grov|fuld|rug|glutenfri|majs|kartoffel|ris|speltmel
+1 dåse pizzatomat	pizza ?(tomat|sauce)|tomat.*pizza	dej|bund|krydder|ost|top
+200 g skinke i tern	skinke.*tern|tern.*skinke	serrano|parma|røget(?!.*tern)|skiver|kalkun|salat
+125 g mozzarella	mozzarella	revet|sticks|pizza|mini|tomat|plante|vegan
+150 g champignoner	champignon	glas|dåse|suppe|sauce|brun|portobello
+1 tsk salt	salt	peber|nød|chips|kiks|lakrids|sild|saltet|usaltet|stænger|flage|grove?(?!.*salt)
+# Svampe-risotto
+300 g risottoris	risotto|arborio|carnaroli	færdig|ret|svampe|mix|sauce|pose(?=.*ret)
+200 g blandede svampe	svampe.*(mix|blanding)|blandede svampe|mix.*svamp	glas|dåse|tørret|suppe|sauce|frost|risotto
+1 skalotteløg	skalot	syltet|ristede|pulver
+1 dl hvidvin	pasqua|senvino|riesling|chardonnay|hvidvin|sauvignon|pinot grigio	eddike|mad(?!.*vin)
+1 l hønsebouillon	høns|kylling.*bouillon|bouillon.*kylling	nudel|suppe(?!.*bouillon)|okse|grønt
+75 g parmesan	parmigiano|parmesan	grana|pesto|chips|sauce
+2 spsk smør	smør	smørbar|hvidløg|peanut|krydder|usaltet|kærg|plante|mælk
+# Burger
+4 burgerboller	burger ?bolle|bolle.*burger|briochebolle|hamburgerbolle	pølse|hotdog|mini|sliders
+500 g hakket oksekød 15-18 %	hakket oksekød.*15-18|15-18.*hakket oksekød|hk\.? oksekød.*15-18	4-7|8-12|kylling|svin|gris|kalv
+4 skiver cheddar	cheddar	revet|chips|sauce|dip|stang
+1 bakke rucola	rucola	pesto|blanding|mix|salat ?mix
+1 dl burgerdressing	burger ?dressing|dressing.*burger	bolle|krydder
+2 tomater	tomat	hakke|flåede|cherry|purr|puré|ketchup|sauce|soltør|dåse|juice|suppe|pasta|cocktail|blomme
+1 pose frosne pommes frites	pommes frites|fritter|french fries	søde|bataten|sød|chips|krydder|mayo
+# Kikærtecurry
+2 dåser kikærter	kikært	hummus|mel|chips|snack|pasta|tørrede|curry
+1 dåse kokosmælk	kokosmælk	light|let|drik|fløde|kokosmel|flager
+2 spsk gul karry	karry	salat|sauce|ketchup|pasta|ris|kylling|suppe|rød|grøn
+1 stykke frisk ingefær (3 cm)	ingefær	stødt|shot|syltet|te/|drik|øl|juice|kage|pulver
+1 dåse flåede tomater	flåede tomater	hakke|cherry|purr|puré|ketchup|sauce|basil|hvidløg|chili|oregano
+200 g spinat	spinat	frost|frossen|hakket|tortel|ravioli|risotto|stuvet
+4 naanbrød med hvidløg	naan.*hvidløg|hvidløg.*naan|garlic.*naan	
+# Pita med kylling og tzatziki
+6 pitabrød	pita	chips|fuldkorn|mini|glutenfri|grov
+400 g kyllingeinderfilet	kyllinge ?inderfilet	pålæg|skiver|røget|nugget|panere|lår|grill|hel|marin
+1 bæger tzatziki	tzatziki	krydder|dip ?mix
+1/2 hvidkål	hvidkål	salat|rød|spids|coleslaw|frost
+1 agurk	agurk	salat|syltet|snack|dress|asie|sylt
+1 pose rødkålssalat	rødkål.*salat|salat.*rødkål	syltet|glas|æble
+1 tsk shawarmakrydderi	shawarma	kylling(?!.*krydder)|kebab(?!.*krydder)|pita
+# Wok med nudler og kylling
+250 g ægnudler	æg ?nudl|nudl.*æg	ris|glas|instant|kylling|ret|suppe|cup|udon
+400 g kyllingelårfilet i strimler	kyllinge ?lår ?filet|lårfilet.*kylling	honning|bbq|marin|krydret|pålæg|bryst|inderfilet|hel|grill
+1 pose wokgrøntsager (frost)	wok.*(grønt|mix|blanding)|grønt.*wok	nudl|sauce|olie|kylling|ris|suppe
+3 spsk soja	soja ?sauce|soya ?sauce	sød|sweet|glutenfri|tamari|bønne|drik|mælk|teriyaki|østers|light
+2 spsk østerssauce	østers ?sauce	soja|fiske|sweet
+1 spsk sesamolie	sesamolie|sesam.*olie	frø|tahin|kerner(?!.*olie)
+1 håndfuld cashewnødder	cashew	chili|salt(?!.*usalt)|honning|mix|blanding|smør|choko|marcipan|karamel
+# Gullasch
+1 kg oksekød i grove tern	okse.*tern|tern.*okse|gullasch	kylling|gris|svin|kalv|lam|fars|hakket
+2 løg	\bløg	rødløg|skalot|forårs|perle|ringe|ristede|pulver|syltede|hvidløg|suppe
+2 spsk røget paprika	paprika.*røget|røget.*paprika|smoked paprika	chips|chorizo|pasta|strimler|frugt|pølse
+1 dåse hakkede tomater	hakkede tomater	m/|basilikum|hvidløg|chili|oregano|økolog(?=.*m/)
+5 dl oksebouillon	okse ?bouillon|bouillon.*okse	suppe(?!.*bouillon)|kylling|høns|grønt|fisk
+3 peberfrugter i blandede farver	peberfrugt.*(mix|blandet|trio|3 stk)|(mix|blandet|trio).*peberfrugt	grill|glas|syltet|frost|chili
+2 dl creme fraiche	fraiche	dressing|dip
+# Ovnbagt torsk med tomater og oliven
+600 g torskeloin	torsk.*loin|loin.*torsk|torskeloin	fars|rogn|lever|paner|frikadel|fiskefilet(?!.*torsk)|sej|kuller|laks
+1 bakke cherrytomater	cherry	hakke|flåede|soltør|sauce|dåse|juice|glas
+1 glas sorte oliven uden sten	oliven.*sort|sort.*oliven|kalamata	grøn|fyld|tapenade|olie(?!.*oliven)|med sten|m\/sten
+2 fed hvidløg	hvidløg	pulver|dressing|baguette|flutes|olie|sauce|smør|granulat|marin
+1 citron, skiver	citron	saft|juice|presset|peber|mælk|tærte|kage|sodavand|is
+1 lille bundt basilikum	basilikum	tørret|pesto|olie|tomat|frost|dressing
+1 fransk landbrød	landbrød|surdejsbrød|bondebrød|levain|pain	rug|toast|kiks|knækbrød
+# Brændende kærlighed
+1,5 kg kartofler til mos	kartofler	søde|flød|bage|chips|glas|salat|halve|asparges|pommes|båd|rösti|mos
+2,5 dl sødmælk	sødmælk	choko|kakao|laktosefri|minimælk|let|skummet|kærne
+75 g smør	smør	smørbar|hvidløg|peanut|krydder|usaltet|kærg|plante|mælk
+300 g bacon i tern	bacon.*tern|tern.*bacon	kalkun|chips|ost|skive
+3 løg, i ringe	\bløg	rødløg|skalot|forårs|perle|ringe|ristede|pulver|syltede|hvidløg|suppe
+1 glas syltede agurker	agurk.*sylt|sylt.*agurk|asie|drueagurk|cornichon	frisk|salat(?!.*sylt)
+1 knivspids muskatnød	muskat	hel(?!.*stødt)
+# Æggekage
+8 æg	æg\b	nudl|pasta|kage|mayo|salat|kogte
+1 dl mælk	mælk	choko|kakao|kokos|soja|havre|mandel|ris|drik|kærne|pulver
+200 g bacon i skiver	bacon	kalkun|chips|ost|tern
+4 tomater	tomat	hakke|flåede|cherry|purr|puré|ketchup|sauce|soltør|dåse|juice|suppe|pasta|cocktail|blomme
+1 bundt purløg	purløg	frost|tørret|smør|flødeost|dip|ost
+1 rugbrød	rugbrød	kiks|chips|mel|toast
+2 spsk hvedemel	hvedemel	grov|fuld|rug|glutenfri|majs|kartoffel|ris|speltmel
+# Wienerschnitzel
+4 kalveschnitzler	kalv.*schnitzel|schnitzel.*kalv|kalveschnitzel	gris|svin|kylling|kalkun|paneret(?!.*kalv)|frost
+1 dl rasp	rasp	glutenfri|panko(?!.*rasp)|kiks
+2 æg	æg\b	nudl|pasta|kage|mayo|salat|kogte
+100 g smør	smør	smørbar|hvidløg|peanut|krydder|usaltet|kærg|plante|mælk
+1 kg kartofler	kartofler	søde|flød|bage|chips|glas|salat|halve|asparges|pommes|båd|rösti|mos
+1 dåse ærter	ærter	frost|sugar|snaps|mel|grøn ?ærter.*frost|kikærter|gule|knækkede|wasabi
+1 glas kapers	kapers	æble|bær|frugt
+# Linsesuppe med kokos (AI)
+200 g røde linser	røde linser|linser.*røde	grønne|beluga|brune|pasta|chips|dåse|kogte
+1 løg, finthakket	\bløg	rødløg|skalot|forårs|perle|ringe|ristede|pulver|syltede|hvidløg|suppe
+2 gulerødder, i tern	gulerod|gulerødder	snack|baby|mini|juice|revet|purløg|ærter|kage
+1 spsk karrypulver	karry	salat|sauce|ketchup|pasta|ris|kylling|suppe|pasta
+1 dåse kokosmælk light	kokosmælk.*(light|let)|(light|let).*kokosmælk	drik|fløde|kokosmel|flager
+1 l vand	-	
+frisk koriander til servering	koriander	stødt|frø|pulver|tørret
