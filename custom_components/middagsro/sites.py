@@ -750,7 +750,11 @@ async def _async_candidates(
                 continue
             if matches_any(recipe["name"], unwanted) is not None:
                 continue
-            still_open = await _async_linked(planner, recipe)
+            try:
+                still_open = await _async_linked(planner, recipe)
+            except Exception:  # one page written wrong never stops the week (r3mad H4-1)
+                _LOGGER.warning("A recipe could not be read: %s", recipe.get("url"), exc_info=True)
+                continue
             if len(still_open) <= MAX_OPEN:
                 out.append({**recipe, "open": still_open})
             if len(out) >= most:

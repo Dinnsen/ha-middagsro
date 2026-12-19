@@ -731,8 +731,12 @@ def recipe_line(ingredient: dict[str, Any], factor: float = 1.0) -> dict[str, An
             "portion",
         ):
             amount, unit = math.ceil(number * factor), "pk"
+    unread = ""
     if amount is None:
         amount, unit = 1, "pk"
+        written = str(ingredient.get("amount") or "")
+        if any(c.isdigit() for c in written) and parse_amount(written) is None:
+            unread = written[:40]  # "1/0 dl": one package, and it is said (law 7)
     product = ingredient.get("product") or {}
     line = {
         "id": uuid.uuid4().hex[:8],
@@ -748,6 +752,8 @@ def recipe_line(ingredient: dict[str, Any], factor: float = 1.0) -> dict[str, An
     }
     if packed := container(str(ingredient.get("amount") or ""), str(ingredient.get("note") or "")):
         line["tin"] = packed  # "bønner, 1 dåse" are no fresh ones (gate.py)
+    if unread:
+        line["amount_unread"] = unread
     if ingredient.get("trusted"):
         line["trusted"] = True  # its product is the recipe's own, or the family's
     if diet := diet_words(raw):

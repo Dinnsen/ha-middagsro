@@ -1251,6 +1251,11 @@ def settle(
         if not line.get("note"):
             line["note"] = f"Tjek varen: {fits(asked_for(line, free), bought)[1]}".rstrip(": ")
         return
+    if unread := line.get("amount_unread"):
+        # The recipe's amount can't be read ("1/0 dl"): one package, and they are told.
+        line["confidence"] = "medium"
+        line["note"] = f"Mængden kan ikke læses: “{unread}”"
+        return
     own = bool(line.get("trusted") and line.get("product_id") == _field(bought, "id"))
     sure, why = fits(asked_for(line, free), bought, chosen=own)
     # The right thing, but nobody knows how many (needs.py): that is asked too.
