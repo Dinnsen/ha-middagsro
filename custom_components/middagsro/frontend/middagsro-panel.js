@@ -1273,7 +1273,8 @@ class Rema1000Panel extends HTMLElement {
         else this._loadFavs();
       },
       "note-open": () => {
-        this._noteDraft = this._state?.note || "";
+        // What was written and not saved (closed beside the sheet, or no connection) is kept.
+        this._noteDraft = this._noteKept ?? (this._state?.note || "");
         this._noteOpen = true;
         this._renderModal();
         this.shadowRoot.querySelector("#note-text")?.focus();
@@ -1284,6 +1285,7 @@ class Rema1000Panel extends HTMLElement {
       },
       "note-clear": () => {
         this._noteDraft = "";
+        this._noteKept = "";
         this._saveNote();
       },
       "note-save": () => this._saveNote(),
@@ -2205,6 +2207,7 @@ class Rema1000Panel extends HTMLElement {
       },
       "modal-close": () => {
         if (this._modal?.busy) return;
+        if (this._modal?.kind === "line" && this._modal.countDue) this._lineCountSave(this._modal, true);
         if (this._modal?.kind === "where") this._everywhere = { query: "", loading: false, data: null, error: null };
         this._modal = null;
         this._renderModal();
@@ -2298,8 +2301,11 @@ class Rema1000Panel extends HTMLElement {
         if (!m) return;
         m.packages = Math.max(1, Math.min(99, m.packages + Number(arg)));
         this._renderModal();
+        // Saved by itself, a moment after the last tap: Luk keeps it.
+        m.countDue = true;
+        this._soon("linecount", () => this._lineCountSave(m), 700);
       },
-      "line-save-count": () => this._lineAction({ packages: this._modal.packages }, "Antallet er rettet."),
+      "line-save-count": () => this._lineCountSave(this._modal),
       "line-delete": () => this._lineAction({ delete: true }, "Varen er slettet fra indkøbslisten."),
       "line-save-left": () => {
         const m = this._modal;
@@ -2519,6 +2525,7 @@ class Rema1000Panel extends HTMLElement {
     }
     if (ds.bind === "note") {
       this._noteDraft = el.value;
+      this._noteKept = el.value;
       return;
     }
     if (ds.bind === "sitequery") {
@@ -2802,6 +2809,7 @@ class Rema1000Panel extends HTMLElement {
     this._run(
       async () => {
         await this._ws("middagsro/note", { text });
+        this._noteKept = null;
         if (generate) await this._generate();
       },
       generate ? GENERATING_MESSAGE : text ? "Ønskerne bruges i næste madplan." : "Ønskerne er fjernet."
@@ -3258,6 +3266,24 @@ class Rema1000Panel extends HTMLElement {
     }
   }
 
+  // A line's number of packages, saved as soon as the taps stop (or the sheet closes).
+  async _lineCountSave(m, closing = false) {
+    if (!m?.countDue) return;
+    m.countDue = false;
+    const line = this._planOf(m.planId)?.shopping.find((l) => l.id === m.lineId);
+    if (!line || m.packages === (line.packages || 1)) return;
+    const before = this._undoNow(), packages = m.packages;
+    try {
+      const plan = await this._ws("middagsro/plan/line", { plan_id: m.planId, line_id: m.lineId, packages });
+      if (!this._viewingLatest && this._plan?.id === plan.id) this._plan = plan;
+      await this._load();
+      if (this._modal === m && !closing) this._renderModal();
+      this._say(`Antallet er ${packages}.`, before);
+    } catch (err) {
+      this._say(dansk(err));
+    }
+  }
+
   // The recipes a line's answer was kept in: say so, and let it be taken back.
   _sayKept(plan, lineId) {
     const names = [...new Set((plan?.shopping?.find((l) => l.id === lineId)?.kept || []).map((k) => k.name))];
@@ -3322,7 +3348,6 @@ class Rema1000Panel extends HTMLElement {
           <button class="btn small" data-action="line-count" data-arg="1" ${busy || m.packages >= 99 ? "disabled" : ""}>+</button>
           ${price != null ? `<span class="muted">${kr(price * m.packages)}</span>` : ""}
           <span class="spacer"></span>
-          <button class="btn small primary" data-action="line-save-count" ${busy || m.packages === (line.packages || 1) ? "disabled" : ""}>Gem antal</button>
         </div>
         ${m.nutrition && m.nutrition.kcal != null
           ? `<details class="nutrition"><summary>Næringsindhold pr. 100 g</summary><table>
@@ -4450,6 +4475,8 @@ class Rema1000Panel extends HTMLElement {
     if (chips) chips.scrollLeft = chipsLeft;
     this._keepVisible(root.querySelector(".tabs"), root.querySelector(".tab.active"));
     this._keepVisible(chips, chips?.querySelector(".chip.active"));
+    const sub = root.querySelector(".seg.subnav.scroll");
+    this._keepVisible(sub, sub?.querySelector("button.active"));
     this._tickTimers();
   }
 
@@ -9709,7 +9736,7 @@ Object.assign(V3_METHODS, {
         <div class="qbar small">${V3.ic("plus", 18)}<input type="url" inputmode="url" data-bind="rc" data-field="link" value="${esc(this._rc.link)}" placeholder="Indsæt et link til en opskrift" aria-label="Link til en opskrift">
           <button class="qgo" data-action="rc-import" ${this._rc.importing ? "disabled" : ""} aria-label="Hent opskrift">${this._rc.importing ? '<span class="spinner small"></span>' : V3.ic("plus", 18)}</button></div>
         <div class="row wrap" style="margin-top:12px">
-          <button class="btn" data-action="rc-scan" ${this._rc.scanning ? "disabled" : ""}>${this._rc.scanning ? '<span class="spinner small"></span> Læser opskriften …' : `${CAMERA_ICON} Scan fra kogebog`}</button>
+          <button class="btn scan-btn" data-action="rc-scan" ${this._rc.scanning ? "disabled" : ""}>${this._rc.scanning ? '<span class="spinner small"></span> Læser opskriften …' : `${CAMERA_ICON} Scan fra kogebog`}</button>
           <input type="file" id="scan-input" accept="image/*" multiple hidden>
           <button class="btn" data-action="rc-new">Skriv selv</button></div>
         <p class="foot">Opskriften hentes fra siden eller billedet, og du kan rette den, før den gemmes. Linket og billederne gemmes ikke. Tag gerne flere billeder, hvis opskriften fylder mere end én side.</p>
@@ -9909,7 +9936,7 @@ Object.assign(V3_METHODS, {
     if (!el) return;
     const k = this._v3Qk();
     // Indkøb has its own field for adding, and its own buttons at the bottom.
-    const hide = !this._state || (this._tab === "shopping" && !k.open) || this.hasAttribute("embed") || (!!this._modal && !k.open);
+    const hide = !this._state || ((this._tab === "shopping" || this._tab === "settings") && !k.open) || this.hasAttribute("embed") || (!!this._modal && !k.open);
     el.hidden = hide;
     if (hide || k.open) return;
     if (el.dataset.built === "fab") return;
@@ -12641,6 +12668,9 @@ const V3_STYLE = `
   @media (pointer: coarse) { .btn, .btn.small, .chip { min-height: 44px; } }
   .v3 .pr-add, .help-q, a { color: var(--rema-ink); }
   @media (prefers-reduced-motion: reduce) { .day-hero .dlg-art, .v3 .prow, .v3 .pr-art { animation: none !important; transition: none !important; } }
+
+  @media (max-width: 700px) { .dialog.wide { width: 100%; } }
+  .btn .ico, .scan-btn svg { width: 18px; height: 18px; flex: none; }
 
 `;
 const STYLE = STYLE_BASE + V3_STYLE;
