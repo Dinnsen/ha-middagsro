@@ -17,15 +17,17 @@
 
 🇩🇰 [Læs på dansk](README.da.md)
 
-**Middagsro** (Danish for *dinner calm*) plans dinner with AI from shop offers,
-shows recipes and keeps track of shopping, the food budget and ingredient inventory.
+**Middagsro** (Danish for *dinner calm*) plans the week's dinners from real recipes
+and the shop's offers – chosen by the AI you have in Home Assistant, or by your own
+rules without one – shows the recipes and keeps track of shopping, the food budget
+and ingredient inventory.
 Choose REMA 1000, Bilka or another supported chain. REMA's shopping list and the
 BilkaToGo cart connect directly to Home Assistant; other shops use a local list.
 
 > [!NOTE]
 > Unofficial integration, not made by or affiliated with REMA 1000 or the other chains it shows offers from. REMA 1000 has no public API, so the integration uses the same calls as rema1000.dk and the web shop. It may stop working if REMA changes its site. For personal use in Denmark. The panel and the meal plans are in Danish.
 
-**Contents:** [Features](#features) · [Food budget](#food-budget-økonomi) · [Spisekammer](#spisekammer-ingredient-inventory) · [Navigation](#customize-navigation) · [Dashboard cards](#cards-for-your-own-dashboards) · [Requirements](#requirements) · [Installation](#installation) · [Setup](#setup) · [Settings](#settings-in-the-panel) · [Entities](#entities) · [Actions](#actions) · [Examples](#examples) · [How it works](#how-it-works) · [Limitations](#known-limitations) · [Troubleshooting](#troubleshooting) · [Removal](#removing-the-integration) · [Privacy](#privacy)
+**Contents:** [Features](#features) · [Allergies](#allergies) · [Food budget](#food-budget-økonomi) · [Spisekammer](#spisekammer-ingredient-inventory) · [Navigation](#customize-navigation) · [Dashboard cards](#cards-for-your-own-dashboards) · [Requirements](#requirements) · [Installation](#installation) · [Setup](#setup) · [Settings](#settings-in-the-panel) · [Entities](#entities) · [Actions](#actions) · [Examples](#examples) · [How it works](#how-it-works) · [Limitations](#known-limitations) · [Troubleshooting](#troubleshooting) · [Removal](#removing-the-integration) · [Privacy](#privacy)
 
 ## Features
 
@@ -44,23 +46,29 @@ weekly items and other shop settings stay separate. Credentials and the Bilka
 pickup store are changed through **Reconfigure**. Switching does not send groceries
 or invoke AI.
 
-### The week's meal plan, made with AI
+### The week's meal plan – real recipes, chosen with AI
 
 <img src="docs/images/plan.png" alt="A week's meal plan with price, budget and the dinners" width="100%">
 
-- The AI you have set up in Home Assistant (an **AI Task**, e.g. Google Gemini, OpenAI or Anthropic) plans dinner for 1–14 days and builds the dishes around the week's offers.
+- **Real recipes only.** The plan is made from recipes Middagsro can read: your recipe collection, REMA 1000's own recipes, the recipe sites you have chosen and your Mealie recipes. The AI you have set up in Home Assistant (an **AI Task**, e.g. Google Gemini, OpenAI or Anthropic) chooses among them for 1–14 days, around the week's offers. It no longer writes dishes, amounts or the shopping list: the list is worked out from the recipes, in amounts for your household.
+- **Works without AI.** With no AI, or when it doesn't answer, answers late or answers nonsense, the plan is made by your own rules from the same recipes and marked *Lavet uden AI*.
+- **AI-written dishes only when asked for.** A dish no recipe covers is written by the AI only when the family asked for it (a wish, a fixed day, a favourite without a recipe) or when there are too few recipes for the week. It is marked *AI-opskrift* and waits for your yes before its items can be sent.
 - The plan follows your rules: budget, organic, requirements for eggs and milk, things to avoid, allergies, number of vegetarian dishes, leftover days, fixed days (e.g. a rye-bread day), maximum time on weekdays and your favourite dishes.
+- **The rules are checked by Middagsro, not taken on the AI's word:** no dish from the last weeks again (the main dish counts: salmon is salmon, whatever the side), nothing the family dislikes or can't have, the vegetarian count, fixed days, the weekday time limit and the budget. A dish that can't be bought safely is replaced, and a plan over the budget is made cheaper. Standing points under *Det skal AI'en huske* are checked too, where the rules can read them. Anything still not kept is said on the plan.
+- **Variety:** not the same starch three days running (naan and rice both count), fish in the week when a dish fits, the same meat at most twice, and more than 70 minutes on a weekday only for a dish you asked for on that day.
+- **Wishes for the plan:** write in plain Danish what you want this week – "fisk tirsdag", "fredag er vi ikke hjemme", "rester torsdag", "ingen rester", "brug fløden", "pasta højst én gang", "lav ekstra mandag", "6 gæster lørdag". Each wish is shown on the plan as kept (✓) or not (✗); what can't be read is passed to the AI as written and mentioned on the plan. The wishes are used in the next plan only – also when it is made automatically – and then removed.
+- **Guests per day:** *Spiser − 4 +* on a dinner, or guests in the wishes. The amounts follow, and a day with guests is never a leftovers day.
+- **Holidays:** Christmas Eve, Christmas Day and New Year's Eve are empty by default, since most families have their own dinner then, and a fixed rye-bread or leftovers day doesn't land on a holiday. Tap the day for suggestions: your own roast or cod first, if you have one, or an idea.
 - **Skip days** when you are not eating at home, and choose the first day yourself.
-- **Wishes for the plan:** write, for example, what in the fridge must be used before a given day, or which dish you want on a given day. The wishes are used in the next plan only – also when it is made automatically – and then removed.
-- **One plan for the week:** the plan page shows the whole week, from the family's first weekday to the last planned day, as one plan – also when it was made in several goes (a new plan from Wednesday replaces the old one from Wednesday on). When next week's plan is ready, it follows under its own week heading. Days that have passed are dimmed. The calendar and the *dinner today* sensor follow the same rule. The recipes tab always opens on tonight's dish.
-- **The plan is checked, not just asked for.** The AI is not trusted to keep the rules: every plan is checked afterwards – no dish from the last weeks again (the main dish counts: salmon is salmon, whatever the side), nothing the family dislikes, the right number of leftover days from a double portion, the vegetarian count, fixed days, the weekday time limit and the budget. What is wrong is sent back to the AI, up to twice, and the best try is kept. Anything it still couldn't fix is shown on the plan.
-- **Opdater madplan** (update the plan): change the settings after the plan was made (e.g. fewer days or leftover days), and the plan can be updated instead of made from scratch: as many of its dishes as possible are kept, and only what must change is changed. Only before the shopping list is sent.
-- **Your own recipes are used as they are.** When a dinner is one of your favourite dishes and the recipe collection has your recipe for it (a ❤️, or the favourite's own), the plan uses that recipe – its ingredients go on the shopping list in amounts for your household, with the REMA products it names – instead of the AI's own version.
-- A **requirements checklist** shows whether the plan keeps your rules.
+- **One plan for the week:** the plan page shows the whole week, from the family's first weekday to the last planned day, as one plan – also when it was made in several goes (a new plan from Wednesday replaces the old one from Wednesday on, after a warning if the old one isn't sent). When next week's plan is ready, it follows under its own week heading. Days that have passed are dimmed. The calendar and the *dinner today* sensor follow the same rule. The recipes tab always opens on tonight's dish.
+- **Opdater madplan** (update the plan): change the settings after the plan was made (e.g. fewer days or leftover days), and the plan can be updated instead of made from scratch: as many of its dishes as possible are kept, also what you changed while it was being updated, and only what must change is changed. Only before the shopping list is sent.
+- **Your own recipes are used as they are.** When a dinner is one of your favourite dishes and the recipe collection has your recipe for it (a ❤️, or the favourite's own), the plan uses that recipe – its ingredients go on the shopping list in amounts for your household, with the products it names.
+- The plan says what it was checked for ("Retterne og varerne er tjekket for nødder og æg").
 - Turn on **automation** to make next week's plan when the new offers come out – and optionally send it straight to the REMA list.
-- **Swap, delete or skip:** tap a dish in the plan to get three other suggestions, delete it or skip the day. The shopping list and recipe follow along.
-- **Move a dish** a day up or down with the arrows under 👍 and 👎 – leftovers follow, and never come before the day the food is made.
-- **Choose a dish yourself** for a day of the next plan (*Vælg ret*): from the recipe collection, REMA's recipes or Mealie. The AI plans the rest around it. A dish asked for in the wishes ("frikadeller på onsdag") is kept on that day too.
+- **Tap a dinner** to open it as its recipe, with **Skift** (swap), **Flyt** (move), **Rester** (leftovers) and **Mere** (no cooking, skip the day, Mealie, delete). Every change has **Fortryd** (undo) in the message that follows, instead of a confirm box, and the shopping list follows along.
+- **Skift** shows three other real recipes that fit the week, each with its time, the change in price ("+45 kr.") and whether it is on offer – with or without AI. Or choose *Kun vegetar*, *Vælg i opskrifter* or *Skriv selv*.
+- **Flyt** moves a dish to another day – leftovers follow, and never come before the day the food is made.
+- **Choose a dish yourself** for a day of the next plan (*Vælg ret*): from the recipe collection, REMA's recipes or Mealie. The rest of the week is planned around it. A dish asked for in the wishes ("frikadeller på onsdag") is kept on that day too.
 - **No leftovers on chosen weekdays**, e.g. the weekend.
 - **Det skal AI'en huske** (what the AI must remember): standing points for every plan, e.g. “always fresh broccoli with salmon” – typed or dictated.
 - **Nutrition targets** per dinner (kcal and the split of protein, carbs and fat), and the **Sundhed** (health) tab with nutrition, the dietary advice and labels like the Keyhole.
@@ -68,25 +76,40 @@ or invoke AI.
 
 <img src="docs/images/plan-tools.png" alt="A dish's menu, three other dishes to swap to, and the points the AI must remember" width="100%">
 
-*Tap a dish: see the recipe, swap it for one of three new suggestions or a REMA recipe, delete it or skip the day. Right: the standing points for every plan.*
+*Tap a dish: see the recipe, swap it for one of three other recipes, move it, make leftovers of it, delete it or skip the day. Right: the standing points for every plan.*
 
 ### Recipes for the kitchen
 
 <img src="docs/images/recipe.png" alt="A recipe with ticked ingredients and a timer counting down" width="100%">
 
-Ingredients and steps in large type. Tick them off as you go, start a **timer** on each step (it beeps and vibrates when time is up, whatever tab is open, and a chip at the top counts down – tap it to get back to the recipe), and tap **Hold skærmen tændt** (keep the screen on) while you cook. Leftover days point to the day the food was made. Not happy with a recipe? Make it again.
+Ingredients and steps in large type, in kitchen measures ("2½ spsk", "½ dl", "310 g" rather than "37,5 ml" and "312 g"). A dish cooked for leftovers says how many evenings the amounts are for ("Mængderne er til 3 aftener: onsdag, fredag og lørdag"). Tick them off as you go, start a **timer** on each step (it beeps and vibrates when time is up, whatever tab is open, and a chip at the top counts down – tap it to get back to the recipe), and tap **Hold skærmen tændt** (keep the screen on) while you cook. Leftover days point to the day the food was made. Not happy with a recipe? Make it again.
+
+### Allergies
+
+Tell Middagsro what the family can't have – the 14 allergens on the EU list, and anything else in your own words ("allergisk over for kylling"; below the field it says what Middagsro looks for). Every dish and every item on the list is checked, whatever put it there: a recipe, an offer, an earlier choice or another shop.
+
+- **Has it:** an item that is, or (nearly) always contains, the allergen is shown with the reason and is not sent without your yes. A yes is for the very product you saw.
+- **May have it:** an item that often contains it, and whose name doesn't say, is bought with the note *Læs på pakken* (read the package).
+- **REMA's own ingredient list** is read for REMA products when someone in the family can't have something. The item shows it under **Ingredienser**, with the allergens in bold as REMA writes them and yours in red, and says whether the list was read.
+- **Dishes:** a recipe from a site whose ingredients or steps have it is not used, and a dish that can't be bought safely is replaced when the plan is made. When an allergy is added later, the dishes on the plan that don't fit get *Skift ret* and *Vi laver den alligevel*.
+- What you choose yourself gets a note ("Har nødder i") and is sent as you chose it.
+
+**What is not checked.** Other shops than REMA give no ingredient lists, so their items are judged by the product's name only. Lupin, honey, gelatine and "not spicy" are read from names only. *May have it* items are bought. Nothing found is no promise: products change, and a name can hide an ingredient. **Always read the package.**
 
 ### The cheapest shopping list – straight into the REMA app
 
 <img src="docs/images/shopping.png" alt="Shopping with the tabs Madplan, Lister, Spar and Tilbud: the plan's shopping list and the shops' lists" width="100%">
 
-- **Madplan** is the week's shopping list, made from the dishes. For every ingredient **the cheapest REMA product** that meets your rules is found. Items from the offer catalogue, organic items and weekly staples are marked. Tap an item to change how many, swap it or delete it.
-- **Send til butik** puts the items on the shops' lists: where each one is cheapest, or everything in one shop, with the price of each choice. With a [food budget](#food-budget-økonomi) it says if the items take the week over. **Genskab seneste kurv** takes them back.
+- **Madplan** is the week's shopping list, worked out from the recipes of the dinners, in amounts for your household. For every ingredient **the cheapest product that meets your rules** is found. A product is only chosen without a question when the name and the product agree both ways – fat percentage, organic, fresh, frozen or tinned, free-from, whole or sliced – and an offer only replaces it with the same kind. Otherwise you are asked (*✓ Rigtig*, *Forkert vare*, *Har det*). An item the shop doesn't sell goes on the list in its own words, marked *Ikke fundet hos REMA*; it is no question and doesn't stop the send. Items from the offer catalogue, organic items and weekly staples are marked. Tap an item to change how many, swap it or delete it.
+- **One list that follows the dinners.** Every change – swap, delete, move, leftovers, guests, *Har det* – works the list out again. If more is needed, it comes as an extra line; if less, what was sent and not bought is taken off the shop's list. Bought and ticked items are never bought again. **Tjek hjemme** asks about what you may have at home (*Har* / *Mangler*).
+- **Send til butik** puts the items on the shops' lists: where each one is cheapest, or everything in one shop, with the price of each choice. With a [food budget](#food-budget-økonomi) it says if the items take the week over. The same sheet asks **Send dem til REMA-appen nu** or *Ikke nu*, and remembers the answer, so the next send is one tap. *Sendt ✓* means it is in the shop's app; otherwise it says how many items are still missing there, with a button.
+- **Nothing is bought twice.** Each item is noted before the shop is written to, so a lost answer, a restart or a power cut in the middle of a send doesn't double it. When the shop doesn't answer, the plan says so with *Prøv igen*; what the shop didn't take off its list is tried again every 20 minutes, and after a day you are told. A failed automatic send is tried again every hour. An item that has been sent can't get a new amount or product in Middagsro.
 - **Lister** has one list per shop with everything you need, from the meal plans and your own items. The search field finds items in every shop, also the offers in REMA's catalogue.
 - **Send varer** sends a shop's list to the shop's app (REMA 1000, BilkaToGo or Nemlig.com) or to eTilbudsavis, and moves it between them. In the REMA app, items without a safe match are added as text.
 - **Handl nu** is for use in the shop: one shop at a time, large rows sorted by department, and the amount on the receipt is booked at the end.
 - **Spar** shows what everything on the lists costs, what is cheaper in another shop, and what it all costs in one shop. **Tilbud** shows the week's offers in your shops.
 - **Ryd** removes what is bought or everything, also where it was sent, and can be undone.
+- **Two phones:** a change on one phone shows on the other at once, and tapping something that just changed there says so. Changes wait their turn, so none is lost.
 - **Basisvarer i madplanen** (*Flere muligheder*) shows the basic items (salt, oil, butter …) the recipes use. Out of one? Tap **Tilføj til indkøb**, and the product is found by your settings.
 
 <img src="docs/images/send.png" alt="Choosing where each shop's items are sent, and shopping mode" width="100%">
@@ -113,7 +136,7 @@ The household's fixed amount for food a month, with every purchase booked agains
 - **The amount is spread over the month's days** (5.000 kr. in October is 161 kr. a day, 1.129 kr. a week). What a week doesn't use carries on to the next weeks of the same month, and what it overspends is taken from them; a new month starts afresh on the 1st. Everything you book counts, nappies too.
 - **The *Økonomi* page** (under *Mere*): the month as a chart – spent, an even pace and a **forecast** from your own pace over the last eight weeks – the **last 12 weeks** against their budget, the **year** month by month, and the purchases of the last two months (delete one with ✕).
 - **The averages that matter:** per shopping day (*Snit søndag*, *Snit torsdag*), extra trips, per adult per day (children count for less), per shop, saved on offers and what was bought outside the meal plan.
-- **The meal plan keeps to it:** a new plan may cost what is left of its week (lists still to be bought before it are taken off, and never below 40 % of the week's budget), and the AI is told to stay a bit below.
+- **The meal plan keeps to it:** a new plan may cost what is left of its week (lists still to be bought before it are taken off, and never below 40 % of the week's budget); a plan over it is made cheaper.
 - **Told at 80 %:** optionally a notification when 80 % of the week is used – once a week, to the same place as the watch list's.
 - Three sensors – *left this week*, *spent this month*, *forecast for the month* – for dashboards and automations.
 
@@ -159,10 +182,11 @@ The **Opskrifter** (recipes) tab has three pages: **Ugens opskrifter** (the week
 - **Search, sort and filter** the collection (name, newest, most used, quickest; all, favourites, liked, disliked).
 - **Add a recipe from a link:** paste the link to a recipe page and tap **Hent opskrift**. The recipe is read from the page (most recipe sites have it as data; otherwise the AI reads the page), and you can correct it before it is saved. The link itself is not kept. Or write a recipe yourself – type an ingredient and pick one of REMA's products for it, so the shopping list gets the very item.
 - **Scan a recipe from a cookbook:** *Scan fra kogebog* takes a photo of the page (or several pages); the AI reads it, and you check and correct it before it is saved. Needs an AI Task that can read images.
-- **Recipes from recipe sites:** search Valdemarsro, Madens Verden, Louises madblog, DK-kogebogen and Arla under *Opskrifter → Madsider*, save a recipe in the collection, or let the meal plan find dinners there itself (*Indstillinger → Opskrifter og madsider*). It looks for the week's offers and the season, leaves out what the family can't have, and reads at most six new pages per plan (two at a time, robots.txt respected). A recipe that is used is saved with a link to its page and the products that fit; when you choose another product for it on the shopping list, the recipe remembers. Pages are kept on your own Home Assistant for 30 days.
+- **Recipes from recipe sites:** search Valdemarsro, Madens Verden, Louises madblog, DK-kogebogen and Arla under *Opskrifter → Madsider*, save a recipe in the collection, or let the meal plan find dinners there itself (*Indstillinger → Opskrifter og madsider*). It looks for the week's offers, the season, your diet and the dishes you named, leaves out what the family can't have, and reads at most six new pages per plan (two at a time, robots.txt respected). A recipe that is used is saved with a link to its page and the products that fit, and is used again without reading the page; when you choose another product for it on the shopping list, the recipe remembers. Pages are kept on your own Home Assistant for 30 days, and only addresses on the internet are opened, never one in your home network. The settings show when a site can't be read.
+- **Shops without recipes of their own** (Lidl, Netto, Bilka, Nemlig.com …): the sites you chose are where the dinners come from, so they are used whether or not *i madplanen* is on, and more pages are read. On the first card, without an AI, the sites are ticked from the start. When there are too few recipes for the week, the plan says so once, names the sites and offers *Find flere opskrifter*.
 - **Open a recipe** to edit the name, times, ingredients and steps, rate it, or **put it on the meal plan** on a day you choose – its items go on the shopping list.
 - New plans and swap suggestions use the family's favourites and liked dishes when they fit the week's offers, and never the disliked ones.
-- **REMA 1000's recipes:** search or browse REMA's own recipes – popular, newest, *Avisopskrifter* (built on this week's offers), *Aftensmad*, *Mad for børn*, *Kødfri* and more. Each card shows the time, a rough price and how many of its items are on offer. Every ingredient is linked to one of REMA's products, so the shopping list gets the very item. Save a recipe in the collection (with its photo), or put it straight on a day of the plan. In the plan, tap a dish and **Vælg en REMA-opskrift** to swap it for one of REMA's.
+- **REMA 1000's recipes:** search or browse REMA's own recipes – popular, newest, *Avisopskrifter* (built on this week's offers), *Aftensmad*, *Mad for børn*, *Kødfri* and more. Each card shows the time, a rough price and how many of its items are on offer. Every ingredient is linked to one of REMA's products, so the shopping list gets the very item. Save a recipe in the collection (with its photo), or put it straight on a day of the plan. In the plan, tap a dish, **Skift** and *Vælg i opskrifter* to swap it for one of REMA's.
 
 <img src="docs/images/rema-recipes.png" alt="REMA 1000's own recipes with time, price and how many items are on offer" width="100%">
 
@@ -197,7 +221,7 @@ grams. A recipe changed after planning requires manual stock correction for that
 
 <img src="docs/images/new-plan.png" alt="A new meal plan: first day, wishes, days to skip, Lav ny madplan and Overrask os" width="40%" align="right">
 
-Next to **Lav ny madplan** on the front page: a plan with dishes the family has never had – from other cuisines, with exciting flavours and surprising combinations, but still within your budget, allergies, rules and weekday time.
+Next to **Lav ny madplan** on the front page: a plan with dishes the family has never had – from the recipes at hand, preferably from other cuisines – still within your budget, allergies, rules and weekday time.
 
 Above the buttons you choose the first day, write **wishes for this plan** and tick the days you are not eating at home. The plan is made for the week of the newest avis – never for a week whose prices aren't out yet.
 
@@ -254,14 +278,15 @@ the defaults.
 
 - **Your typing is safe:** the field you are typing in keeps its focus and keyboard when the page updates – while a plan is being made, or the partner ticks something off.
 - **Up to date when you come back:** returning to the app after a while reloads the plan and the list, so an automatic plan and the other phone's ticks show up without a tap.
-- **No tap is lost:** taps while something is in flight wait their turn.
+- **No tap is lost:** taps while something is in flight wait their turn. An item's number is saved as soon as the taps stop, the wishes are kept as a draft, and leaving the settings with unsaved changes offers *Gem*.
+- **Easy to read and tap:** contrast for small text, large touch targets, keyboard focus and Escape in sheets, and less motion when the phone asks for it. Errors are in Danish.
 - Swipe between tabs on a phone; the *older plan* banner warns before an old list is sent.
 
 ### Mealie
 
 If [Mealie](https://mealie.io) is set up in Home Assistant (the official Mealie integration), the plan can work with it – switch it on under **Indstillinger → Mealie**:
 
-- **Start from your own recipes:** the AI uses the family's recipes in Mealie when they fit the week's offers and your rules, and makes up its own dishes when none fit. A dish from Mealie keeps Mealie's ingredients and steps, and the shopping list follows them. Swapping a dish suggests your own recipes too.
+- **Start from your own recipes:** the family's recipes in Mealie are among the recipes the plan chooses from, when they fit the week's offers and your rules. A dish from Mealie keeps Mealie's ingredients and steps, and the shopping list follows them. Swapping a dish suggests your own recipes too.
 - **Save a recipe in Mealie:** *Gem i Mealie* on a recipe from the plan saves it in Mealie with ingredients, steps and times.
 - **Mealie's calendar:** the plan's dinners go into Mealie's meal planner (as the recipe when it is in Mealie, otherwise as a note), and are updated when a dish is swapped, deleted or a day is skipped.
 
@@ -309,7 +334,7 @@ Open `https://<your-home-assistant>/middagsro_app/app.html` in Safari or Chrome,
 
 - Home Assistant **2026.1** or newer.
 - A REMA 1000 account (the same login as on rema1000.dk and in the REMA 1000 app).
-- For the meal plan: an **AI Task** in Home Assistant, e.g. from Google Generative AI, OpenAI or Anthropic (**Settings → Devices & services → Add integration**). An AI that only offers a **conversation agent** – such as [LiteLLM](https://www.home-assistant.io/integrations/litellm) – works too: choose it under the panel's settings. The shopping list, search, offers and favourites work without AI.
+- Optional, for the AI to choose the dishes: an **AI Task** in Home Assistant, e.g. from Google Generative AI, OpenAI or Anthropic (**Settings → Devices & services → Add integration**). An AI that only offers a **conversation agent** – such as [LiteLLM](https://www.home-assistant.io/integrations/litellm) – works too: choose it under the panel's settings. Without AI, the meal plan is made by your rules from the same recipes, and the shopping list, search, offers and favourites work as before. Scanning a cookbook, reading a page without recipe data, and dishes no recipe covers need the AI.
 
 ## Installation
 
@@ -350,7 +375,7 @@ Actions are now called `middagsro.…` (before `rema1000.…`); change them in y
    | **E-mail** | The e-mail you log in to rema1000.dk and the REMA 1000 app with. |
    | **Password** | Your REMA 1000 password. It is stored in Home Assistant and only sent to REMA 1000. |
 
-4. Open **Middagsro** in the sidebar, go to **Indstillinger** (settings) and choose the family's rules. Then tap **Lav madplan** (make meal plan).
+4. Open **Middagsro** in the sidebar. The first card asks who eats (adults, children and their ages), what the family can't have and which recipe sites to use, and then makes the first plan. Everything else is under **Indstillinger** (settings).
 
 The integration logs in again by itself when the session expires. If you change your password, Home Assistant asks you for the new one (**Settings → Devices & services → Middagsro**). To change the e-mail or password yourself, choose **⋮ → Reconfigure** on the integration. You can add several REMA 1000 accounts. Each gets its own entities, and the actions can target a given account; the panel shows the one added first.
 
@@ -362,7 +387,7 @@ Choose **Bilka**. If you log in with your Salling Group account (the one from th
 - **Login:** after the first login Middagsro keeps BilkaToGo's login token instead of your password (Nemlig.com: its login cookie). If the shop ends the session, Home Assistant asks for the password again.
 - **What the basket costs elsewhere** (*Indkøb → Spar*): the same kinds and amounts as on your list, found by the same rules as the plan's items – salmon fillets against salmon fillets, organic against organic. What a shop doesn't have is listed apart with its price at your own shop. With a login, delivery, packing fees and the minimum order come from your own cart, and for Nemlig.com the cheapest free delivery time.
 - Matched products go to the cart; ingredients without a sure match stay in Middagsro and are listed apart, so you can choose a product and send the rest later. The cart can't be ticked off like a shopping list.
-- Transfers keep receipts and are checked in the cart, so repeated taps and retries after a timeout don't add the same item twice. **Genskab seneste kurv** (restore the latest cart) is a deliberate new attempt and may add the products again.
+- Transfers keep receipts and are checked in the cart, so repeated taps and retries after a timeout don't add the same item twice.
 - A Bilka setup without a login can get one under **⋮ → Reconfigure → Bilka**; meal plans and recipes are kept. The connection is unofficial and may need updating if Bilka changes its webshop.
 
 ## Settings in the panel
@@ -376,7 +401,7 @@ The settings apply every time a meal plan is made and are stored per REMA 1000 a
 | **AI for the meal plan** (*AI til madplanen*) | Which AI Task makes the plan – or a conversation agent, for an AI without AI Tasks (LiteLLM); it is asked to answer in JSON. *Home Assistants standard* uses the AI Task chosen in the AI settings. | Default |
 | **Plan starts / shopping day** (*Madplanen starter / der handles ind*) | The weekday the plan starts. The offers run from Sunday. | Sunday |
 | **Number of days** (*Antal dage*) | 1–14 days. | 7 |
-| **Budget** | The whole shopping list in DKK. Over budget, the AI tries once more. | 500 |
+| **Budget** | The whole shopping list in DKK. A plan over it is made cheaper, up to twice, and what is still over is said on the plan. | 500 |
 | **Organic** (*Økologi*) | *Only organic*, *Prefer organic* (if at most x % dearer than the cheapest) or *Don't mind*. | Prefer, 20 % |
 | **Eggs** (*Æg*) | Cage eggs, at least free-range or organic only. | Cage eggs |
 | **Milk / fruit and vegetables must be organic** | Requirements that apply whatever the price. | Off |
@@ -389,6 +414,7 @@ The settings apply every time a meal plan is made and are stored per REMA 1000 a
 | **No repeats** (*Ingen gentagelse*) | Number of weeks before a dish may come back. | 3 |
 | **Fixed days** (*Faste dage*) | E.g. a rye-bread day on Wednesdays. | Thursday: rye bread |
 | **Wishes for the food** (*Ønsker til maden*) | Free text for the AI. | Healthy and child-friendly |
+| **Recipe sites** (*Opskrifter og madsider*) | The sites searched under *Madsider*, and (*i madplanen*) whether the plan uses them beside REMA's recipes. Shops without recipes of their own always use the chosen sites. Saved as they are ticked. | None |
 | **Pantry** (*Basisvarer*) | What you always have and don't buy (salt, oil, flour …). | Salt, pepper, oil etc. |
 | **Fixed weekly items** (*Faste varer hver uge*) | Search REMA's range and pick a product (or write free text) that always goes on the list. Optionally, a fixed item that is already on the REMA list (not bought) is not sent again. | – |
 | **Uncertain items** (*Usikre varer*) | What a send does with items Middagsro is not sure about and nobody has checked: wait for the check (an automatic send at 02:00 goes without them), send them as chosen, or leave them out. | Wait for the check |
@@ -496,7 +522,7 @@ The entity IDs depend on the account's name and your language; find them under *
 - The **shopping list** is fetched from REMA 1000 every **2 minutes**, so changes in the app show up quickly in Home Assistant. Changes from Home Assistant are sent at once.
 - The **offer catalogues** (current and next week) are fetched every **3 hours** from Tjek, which REMA 1000 uses for its offers.
 - Prices for the meal plan are those of the plan's first day, so a plan for next week uses next week's prices and offers. REMA's prices for a week end before the avis does; until the week turns on Sunday, the week's prices still count.
-- The **meal plan** is only made when you ask for it (or automatically when next week's offers are out, if turned on). It usually takes 1–2 minutes: the AI plans, the plan is checked against your rules (and the AI corrects it, up to two more times), the integration finds and prices the products by your rules, the recipes are written, and the AI is asked once about the products it is unsure of.
+- The **meal plan** is only made when you ask for it (or automatically when next week's offers are out, if turned on). The steps: the recipes that fit are gathered (your collection, REMA's, the sites', Mealie's), the AI chooses among them – or the rules do, without AI – the shopping list is worked out from the recipes, the products are found and priced by your rules, and the finished plan is checked; a dish that breaks a rule is replaced. The AI is asked once about products Middagsro is unsure of; its answer is a first choice for your check, never a sure one.
 - Plans, settings and favourite dishes are stored in Home Assistant and included in backups.
 - If the integration loses its connection to REMA 1000, the entities become unavailable and come back by themselves. If the login is no longer valid, Home Assistant asks you to log in again.
 
@@ -505,13 +531,15 @@ The entity IDs depend on the account's name and your language; find them under *
 - REMA 1000 uses the account's **primary** shopping list in Denmark. BilkaToGo uses the cart for the selected pickup store.
 - The panel, meal plans and recipes are in Danish.
 - Prices are REMA's web prices and can differ from the shop. Offers outside the catalogue (e.g. local in-store offers) are not known.
-- Some ingredients have no safe REMA product (e.g. a cut of beef REMA doesn't sell). They are marked for your check, go on the list as text if you send them anyway, and are not counted in the price.
-- The AI can make mistakes. Dishes, recipes and extra items are checked against your allergies and avoided foods by word lists, but check recipes and allergens before you cook.
+- Some ingredients have no REMA product (e.g. a cut of beef REMA doesn't sell). They go on the list in their own words, marked *Ikke fundet hos REMA*, and are not counted in the price.
+- New, unusual dishes ask more questions than known recipes; answers are remembered for the exact name.
+- Allergies are checked by REMA's ingredient lists and by names – see [Allergies](#allergies) for what is not checked. Always read the package before you cook.
 - The integration uses non-public calls and may stop working if REMA 1000 changes its site.
 
 ## Troubleshooting
 
-- **"Madplanen kunne ikke laves"** (the meal plan could not be made): check that there is an AI Task in Home Assistant and that it is chosen (or that a default is chosen) under the panel's **Indstillinger**. If it is missing, there is also a message under **Settings → Repairs**. If the AI answers too long or not in the right format, try again – or choose another model.
+- **"Lavet uden AI"** on the plan: the AI wasn't chosen, didn't answer or answered something unusable, so the rules chose the dishes. Check that there is an AI Task in Home Assistant and that it is chosen under the panel's **Indstillinger**; if it is missing, there is also a message under **Settings → Repairs**.
+- **Too few recipes** (shops without REMA's recipes, or many allergies): choose more recipe sites under **Indstillinger → Opskrifter og madsider**, save dishes in the collection, or use *Find flere opskrifter*.
 - **Login does not work:** try logging in on rema1000.dk with the same e-mail and password. Use **Reconfigure** on the integration if you changed your password.
 - **The list doesn't update in the app:** pull down in the REMA 1000 app to refresh. Home Assistant fetches the list every 2 minutes.
 - **The panel shows an old version after an update:** reload the page (on a phone: close and open the app).
@@ -531,7 +559,10 @@ Feel free to open an [issue](https://github.com/Dinnsen/ha-middagsro/issues) wit
 Credentials are stored in Home Assistant and used with the selected shop's login service.
 For meal planning, settings, offers, favourite dishes, wishes and previous meals are
 sent to the selected AI service. When Spisekammer is used, ingredient names and
-quantities are included. Credentials and email are not sent to the AI. When
+quantities are included. The AI gets the names of the recipes to choose among (and,
+for items Middagsro is unsure of, the item and the products found). Credentials and
+email are not sent to the AI. The AI's answers behind the last 12 plans, recipe pages read from the sites (30 days) and REMA's
+ingredient lists (two weeks) are kept in Home Assistant only. When
 eTilbudsavis is connected, the e-mail address and login token are stored in Home
 Assistant, and the items sent go to eTilbudsavis. Navigation
 preferences are stored locally in the browser.
