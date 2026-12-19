@@ -210,7 +210,7 @@ def linked(recipe: dict[str, Any], shop: Shop) -> dict[str, Any]:
             and kind
             and kind_of(p.name) == kind
             and any(stem in p.name.lower() for stem in stems)
-            and not re.search(r"cup|kaffe|salat|torpedo|æble", p.name.lower())
+            and not re.search(r"cup|kaffe|salat|torpedo|æble|cuisine", p.name.lower())  # RIS CUISINE is a cream
         ]
         best = min(fits, key=lambda p: (len(p.name.split()), p.price or 0), default=None)
         product = (

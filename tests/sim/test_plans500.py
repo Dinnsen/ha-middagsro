@@ -236,7 +236,9 @@ async def _weeks(
         # The family's own fixed dish ("Pizza" every friday) and a dish they named in the note
         # are theirs: no invention, and they may come again.
         own = [d["dish"].lower() for d in plan["days"] if d["type"] == "fast"]
-        own += [w for w in re.findall(r"[a-zæøå]{4,}", note.lower()) if w not in ("noget", "gerne")]
+        kinds = ("noget", "gerne", "med", "fisk", "kylling", "suppe", "pasta", "lam", "mandag", "tirsdag",
+                 "onsdag", "torsdag", "fredag", "lørdag", "søndag", "brug", "inden", "ingen", "hurtig", "mad")  # fmt: skip
+        own += [w for w in re.findall(r"[a-zæøå]{3,}", note.lower()) if w not in kinds]
         broken = [
             e for e in examples
             if e.split(":")[0] in NEVER
