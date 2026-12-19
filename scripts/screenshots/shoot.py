@@ -226,7 +226,7 @@ async def main() -> None:
             {**DESK, "height": 2400},
             "p._settingsSection = 'dishes'; p._render();",
         )
-        await card(page, ".card", "family-favorites.png", nth=1)
+        await card(page, ".card", "family-favorites.png")
         await page.close()
 
         page = await open_page(browser, base, "tab=plan&theme=dark", DESK)
@@ -235,8 +235,8 @@ async def main() -> None:
 
         # The food budget: the week on the front page, the month, the weeks and the year.
         chart = ".card:has(.budget-chart)"
-        page = await open_page(browser, base, "tab=plan&narrow=1", CROP)
-        week = await crop(page, ".budget-card")
+        page = await open_page(browser, base, "tab=budget&narrow=1", CROP)
+        week = await crop(page, ".card.hero-week")
         await page.close()
         page = await open_page(browser, base, "tab=budget&narrow=1", CROP)
         month = await crop(page, ".stats", chart)

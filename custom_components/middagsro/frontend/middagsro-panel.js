@@ -12238,7 +12238,8 @@ const V3_STYLE = `
   /* A phone shows the week: one tap on a dinner opens it; ratings live in its sheet. */
   .v3 .pr-add { color: var(--rema-accent); font-weight: 600; }
   .day-rate { display: flex; gap: 4px; }
-  .day-rate .vrate { min-width: 44px; min-height: 44px; }
+  .day-rate .vrate { width: 44px; height: 44px; border-radius: 14px; border: 1px solid var(--divider-color); background: var(--rema-card); cursor: pointer; font-size: 17px; filter: grayscale(1); opacity: .75; }
+  .day-rate .vrate.on { filter: none; opacity: 1; border-color: var(--rema-accent); background: var(--rema-tint); }
   @media (max-width: 700px) {
     .v3 .prow, .v3 .prow.has-drag { grid-template-columns: minmax(0, 1fr); padding: 0; }
     .v3 .prow.has-drag { grid-template-columns: 28px minmax(0, 1fr); }
