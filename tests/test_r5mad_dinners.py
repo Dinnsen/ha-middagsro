@@ -17,7 +17,7 @@ DATE = "2026-12-20"
 
 def _cases(name: str) -> list[tuple[str, ...]]:
     rows = (HERE / name).read_text("utf-8").splitlines()
-    return [tuple((r.split("|") + [""])[:7]) for r in rows if r and not r.startswith("#")]
+    return [tuple([*r.split("|"), ""][:7]) for r in rows if r and not r.startswith("#")]
 
 
 def _day(rule: str, dish: str, steps: str, tip: str, ings: str, own: str) -> Any:
@@ -32,13 +32,19 @@ def _day(rule: str, dish: str, steps: str, tip: str, ings: str, own: str) -> Any
     return plan["days"][0].get("unsafe")
 
 
-@pytest.mark.parametrize(("rule", "want", "dish", "steps", "tip", "ings", "own"), _cases("dinners.txt"))
-def test_r5mad_dinner(rule: str, want: str, dish: str, steps: str, tip: str, ings: str, own: str) -> None:
+@pytest.mark.parametrize(
+    ("rule", "want", "dish", "steps", "tip", "ings", "own"), _cases("dinners.txt")
+)
+def test_r5mad_dinner(
+    rule: str, want: str, dish: str, steps: str, tip: str, ings: str, own: str
+) -> None:
     """has: the family must see "passer ikke" on the day; free: no needless question."""
     assert bool(_day(rule, dish, steps, tip, ings, own)) == (want == "has")
 
 
-@pytest.mark.parametrize(("rule", "want", "dish", "steps", "tip", "ings", "own"), _cases("steps.txt"))
+@pytest.mark.parametrize(
+    ("rule", "want", "dish", "steps", "tip", "ings", "own"), _cases("steps.txt")
+)
 def test_r5mad_steps_name_a_food_made_of_it(
     rule: str, want: str, dish: str, steps: str, tip: str, ings: str, own: str
 ) -> None:
@@ -67,8 +73,9 @@ def test_a_free_product_for_one_ingredient_hides_the_allergen_in_the_steps() -> 
     own word, not the whole reason."""
     settings = {"allergies": ["milk"], "avoid": []}
     oat = {"id": 5, "name": "HAVREFLØDE 15%"}
-    plan = _plan("madlavningsfløde", oat, ["Vend pastaen med fløden",
-                                           "Drys med revet parmesan og server"])
+    plan = _plan(
+        "madlavningsfløde", oat, ["Vend pastaen med fløden", "Drys med revet parmesan og server"]
+    )
     safety.mark_plan(plan, settings, declared={"5": "Vand, havre 10%, rapsolie, salt."},
                      today="2026-12-01")  # fmt: skip
     assert not plan["shopping"][0].get("unsafe")  # the oat cream itself is fine

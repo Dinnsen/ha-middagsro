@@ -35,9 +35,11 @@ from .allergens import (
     NAME_OF,
     clean,
     denies,
+    finds,
     judge,
     judge_declaration,
     label_parts,
+    says_without,
     tokens,
 )
 from .api import TJEK_DEALER_ID
@@ -68,8 +70,6 @@ WHAT = {
 _LOGGER = logging.getLogger(__name__)
 _FREE_VERSION = {"gluten": "glutenfri", "lactose": "laktosefri"}
 _LABELS = frozenset(FOOD_LABELS.values())
-# Words of doing that are food too: "smør formen", "sæt den på is".
-_DOING = {"smør", "smøres", "smørt", "is", "and"}
 AVOID_RULES = ("meat", "pork", "beef", "animal_products", "spicy")
 MAX_APPROVED = 500
 REMA_SHOP = TJEK_DEALER_ID  # the shop every yes was given in before they were kept by shop
@@ -433,9 +433,10 @@ def says_free(allergy: str, *texts: str | None) -> bool:
 def free_words(line: Mapping[str, Any], settings: Mapping[str, Any]) -> list[str]:
     """What a line that is only a name must say on the list: "glutenfri". Also one moved to
     another shop by its name alone."""
-    name = str(line.get("name") or "")
-    if _product_text(line) or ((line.get("must_have") or line.get("added")) and " til " in name):
-        return []  # "Kage til Anna": they know who it is for
+    if _product_text(line):
+        return []
+    # Read whole, also what it is for: "Pasta til madpakken", "Sauce til pasta".
+    name = _ITS_FOR.sub(",", clean(str(line.get("name") or "")))
     rules = rules_of(settings)
     return [word for rule, word in _FREE_VERSION.items() if rule in rules and has_food(name, rule)]
 
@@ -550,9 +551,8 @@ def recipe_conflicts(
 ) -> list[tuple[str, str]]:
     """What in a recipe the family can't have: (what, why). In its ingredients with the
     other choice and the notes ("piskefløde (eller kokosmælk)") and in the products they are
-    linked to - by the shop's ingredient text where there is one. A dish's name and, for an
-    allergy, the steps and the tip are read for the food itself only: "server med ristede
-    peanuts" isn't always among the ingredients, but "bag pizzaen" says nothing new.
+    linked to - by the shop's ingredient text where there is one - and in what the dish
+    itself says (``dish_conflicts``: its name, steps and tip).
 
     Gluten and lactose have a free-from version of most things, so they are no conflict."""
     rules = [rule for rule in rules_of(settings) if rule not in _FREE_VERSION]
@@ -562,15 +562,14 @@ def recipe_conflicts(
     lean = {**settings, "allergies": rules, "avoid": [], "peanuts_ok": True}
     found: dict[tuple[str, str], None] = {}
 
-    def read(text: str, itself: bool) -> None:
+    def read(text: str) -> None:
         for rule in rules:
-            if judge(text, rule, own=itself)[0] == HAS:
+            if judge(text, rule)[0] == HAS:
                 found[(text, FOOD_LABELS[rule])] = None
         for word in own:
             if is_own_word(text, word):
                 found[(text, f"ikke {word}")] = None
 
-    read(str(recipe.get("name") or ""), True)
     for item in recipe.get("ingredients") or []:
         if not isinstance(item, dict):
             continue
@@ -580,30 +579,133 @@ def recipe_conflicts(
                 if not why.startswith("skal være"):
                     found[(name, why if why in _LABELS else f"ikke {why}")] = None
         else:
-            read(name, False)
+            read(name)
             if product.get("name"):
-                label = ", ".join(str(product[k]) for k in ("name", "underline") if product.get(k))
-                read(label, False)
+                read(", ".join(str(product[k]) for k in ("name", "underline") if product.get(k)))
         for note in str(item.get("note") or "").split(";"):
-            read(note.strip(), False)
-    allergic = set(settings.get("allergies") or []) | set(own_of(settings)[0].rules)
-    allergic |= {"peanuts"} if peanuts_too(settings) else set()
-    if not allergic and not own_of(settings)[0].foods:
-        return list(found)
-    said = {why for _what, why in found}
-    steps = [str(s.get("text") or "") for s in recipe.get("steps") or [] if isinstance(s, dict)]
-    words = {w for text in (*steps, str(recipe.get("tip") or "")) for w in tokens(text)}
-    for word in sorted(words - _DOING):
-        for rule in rules:
-            label = FOOD_LABELS[rule]
-            if rule in allergic and label not in said and judge(word, rule, own=True)[0] == HAS:
-                found[(word, label)] = None
-                said.add(label)
-        for food in own_of(settings)[0].foods:
-            if f"ikke {food}" not in said and is_own_word(word, food):
-                found[(word, f"ikke {food}")] = None
-                said.add(f"ikke {food}")
+            read(note.strip())
+    for what, why in dish_conflicts(recipe, settings):
+        found[(what, why if why in _LABELS else f"ikke {why}")] = None
     return list(found)
+
+
+# The dish's own texts are read as sentences: a word of doing that is food too ("smør formen",
+# "smøres", "læg den på is") is no food, and what it is for is in it ("pynt til sidst med").
+_DOING = re.compile(
+    r"(?:^|(?<=[.!?;:,]))\s*smør(?=\s+(?!og\b|eller\b)[a-zæøå])"
+    r"|\bsmør(?:es|t|e)\b|\b(?:på|knust|af) is\b"
+)
+_ITS_FOR = re.compile(r"\btil\b")
+_LEFT_OUT = re.compile(r"\b(?:uden|ingen|fri for)\s+[a-zæøå]+|\b[a-zæøå]+-?fri(?:e|t)?\b")
+
+
+def _dish_text(text: str) -> str:
+    """A dish's name, a step or a tip as its food is read."""
+    low = _PEPPER.sub("peberfrugt", clean(text))
+    return _ITS_FOR.sub(",", _DOING.sub(" ", low))
+
+
+def dish_conflicts(dish: Mapping[str, Any], settings: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """What a dish says it has in it that the family can't have, read as its ingredients
+    are (allergens.judge, one judge): (the word, why). Its name by every rule; its steps and
+    tip by the allergies (what is avoided is about the ingredients bought). What is made of
+    the food counts too: "Server med aioli", "Smag til med østerssauce", "Shakshuka".
+
+    A word that an ingredient of the dish is named by, for the same reason, is that
+    ingredient ("vend med fløden" and "madlavningsfløde"): judged by what is bought for it
+    (``_mark_days``, the recipe screen), not here. Nothing else is: the parmesan in a step
+    is no less there because the cream is an oat cream."""
+    rules = [rule for rule in rules_of(settings) if rule not in _FREE_VERSION]
+    allergic = set(allergy_keys(settings))
+    own_allergic = own_of(settings)[0]
+    own = list(dict.fromkeys(w for said in own_of(settings) for w in (*said.foods, *said.words)))
+    mine = {*own_allergic.foods, *own_allergic.words}
+    ingredients = [
+        str(item.get("name") or "")
+        for item in dish.get("ingredients") or []
+        if isinstance(item, dict) and item.get("name")
+    ]
+    steps = [str(s.get("text") or "") for s in dish.get("steps") or [] if isinstance(s, dict)]
+    texts = [(str(dish.get("name") or dish.get("dish") or ""), True)]
+    texts += [(text, False) for text in (*steps, str(dish.get("tip") or "")) if text]
+    # A name says what the dish is usually made of; ingredients that are made without it
+    # ("havremælk", "vegansk ost") say this one was not: then only the food itself counts.
+    adapted = {rule for rule in rules if any(_free_version(name, rule) for name in ingredients)}
+    found: dict[tuple[str, str], None] = {}
+    for raw, is_name in texts:
+        text = _dish_text(raw)
+        for rule in rules:
+            if is_name or rule in allergic:
+                for word in finds(text, rule):
+                    if not (is_name and rule in adapted and judge(word, rule, own=True)[0] != HAS):
+                        found[(word, FOOD_LABELS[rule])] = None
+        bare = _LEFT_OUT.sub(" ", text)
+        for word in own:
+            if (is_name or word in mine) and is_own_word(bare, word):
+                said = next((t for t in tokens(bare) if is_own_word(t, word)), word)
+                found[(said, word)] = None
+    return [
+        (what, why)
+        for what, why in found
+        if not any(_covers(name, what, why, settings) for name in ingredients)
+    ]
+
+
+_ENDINGS = ("erne", "ene", "en", "et", "ne", "er", "n", "r")
+
+
+def _named_by(name: str, word: str) -> bool:
+    """Is a word of a dish's texts an ingredient's name, or a shorter name for it ("fløden"
+    for "madlavningsfløde")?"""
+    last = (tokens(word) or [""])[-1]
+    forms = {
+        last,
+        *(last[: -len(e)] for e in _ENDINGS if last.endswith(e) and len(last) - len(e) > 2),
+    }
+    return any(t.endswith(form) for t in tokens(name) for form in forms if len(form) > 2)
+
+
+def _free_version(name: str, rule: str) -> bool:
+    """Is an ingredient the free-from version of a food ("nøddefri pesto", "havrefløde")?"""
+    made = _MADE_OF.search(name) if rule in ("milk", "lactose") else None
+    return says_without(name, rule) or bool(made and made[1])
+
+
+def _covers(name: str, word: str, why: str, settings: Mapping[str, Any]) -> bool:
+    """Is a word of a dish's texts this ingredient: named by it, and the ingredient is the
+    food that gives the same reason, or its free-from version?"""
+    if not _named_by(name, word):
+        return False
+    rule = next((r for r, label in FOOD_LABELS.items() if label == why), "")
+    return why in look({"name": name}, settings).why or bool(rule and _free_version(name, rule))
+
+
+def dish_free_words(dish: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, list[str]]:
+    """What of gluten a dish's texts name that isn't among its ingredients ("vend i rasp"):
+    no line gets "(glutenfri)" for it, so the family is told to read the package of what
+    they have at home. {"gluten": ["rasp"]}; empty without a gluten allergy."""
+    if "gluten" not in rules_of(settings) or "gluten" not in (settings.get("allergies") or []):
+        return {}
+    names = [
+        str(item.get("name") or "")
+        for item in dish.get("ingredients") or []
+        if isinstance(item, dict) and item.get("name")
+    ]
+    steps = [str(s.get("text") or "") for s in dish.get("steps") or [] if isinstance(s, dict)]
+    words = [
+        word
+        for text in (
+            str(dish.get("name") or dish.get("dish") or ""),
+            *steps,
+            str(dish.get("tip") or ""),
+        )
+        for word in finds(_dish_text(text), "gluten")
+        if not any(
+            _named_by(name, word) and (has_food(name, "gluten") or _free_version(name, "gluten"))
+            for name in names
+        )
+    ]
+    return {WHAT["gluten"]: list(dict.fromkeys(words))} if words else {}
 
 
 def conflicts(
@@ -756,30 +858,61 @@ def only_rules(keys: Iterable[str], settings: Mapping[str, Any]) -> dict[str, An
     }
 
 
+def _which(item: Mapping[str, Any]) -> tuple[str, Any]:
+    """A must-have as it is known from one change of the settings to the next: by its
+    product, or by its name when it has none (a new name for the same product is the same
+    choice)."""
+    if item.get("product_id"):
+        return ("id", item["product_id"])
+    return ("name", " ".join(str(item.get("name") or "").lower().split()))
+
+
 def note_new_rules(
     before: Mapping[str, Any], after: dict[str, Any], plans: Iterable[dict[str, Any]]
 ) -> None:
     """Allergies were told: what the family chose before (their must-haves, the products
     they put on a plan's list) was chosen without them. It is written on each choice
-    (``new_rules``) until they say yes to it; an allergy taken off again is forgotten."""
+    (``new_rules``) until they say yes to it; an allergy taken off again is forgotten.
+
+    Every way settings come to a store goes through here (storage.RemaPlanStore.settings):
+    the settings page, and the family's allergies brought along to another shop."""
     old, now = set(allergy_keys(before)), allergy_keys(after)
     new = [key for key in now if key not in old]
     kept = {
-        (item.get("product_id"), str(item.get("name") or "").lower()): item.get("new_rules") or []
+        _which(item): item.get("new_rules") or []
         for item in before.get("must_haves") or []
         if isinstance(item, dict)
     }
     for item in after.get("must_haves") or []:
-        which = (item.get("product_id"), str(item.get("name") or "").lower())
-        if which not in kept:
+        if not isinstance(item, dict) or _which(item) not in kept:
             continue  # chosen now, knowing what they know
-        said = [*kept[which], *(item.get("new_rules") or []), *new]
+        said = [*kept[_which(item)], *(item.get("new_rules") or []), *new]
         _put(item, "new_rules", [key for key in dict.fromkeys(said) if key in now])
+    stamp_lines(plans, new, now)
+
+
+def stamp_lines(plans: Iterable[dict[str, Any]], new: Iterable[str], now: Iterable[str]) -> None:
+    """The products the family put on a plan's list themselves, not sent yet, were chosen
+    without these allergies (``new``); what is no longer an allergy (``now``) is forgotten."""
+    new, now = list(new), set(now)
     for plan in plans:
         for line in plan.get("shopping") or []:
             if isinstance(line, dict) and line.get("added") and not line.get("sent"):
                 said = [*(line.get("new_rules") or []), *new]
                 _put(line, "new_rules", [key for key in dict.fromkeys(said) if key in now])
+
+
+def stamp_old(settings: dict[str, Any], plans: Iterable[dict[str, Any]]) -> None:
+    """Choices kept from before 3.2, which didn't keep when an allergy was told: nobody
+    knows whether it came after them, and 3.1 never read the shops' ingredient texts. Once,
+    when such a store is first loaded, every one of them waits for a yes for each allergy
+    the family has, as a choice made before it would."""
+    now = allergy_keys(settings)
+    for item in settings.get("must_haves") or []:
+        if isinstance(item, dict):
+            said = [*(item.get("new_rules") or []), *now]
+            _put(item, "new_rules", list(dict.fromkeys(said)))
+    stamp_lines(plans, now, now)
 
 
 def new_rules_of(line: Mapping[str, Any], settings: Mapping[str, Any]) -> list[str]:
@@ -791,13 +924,21 @@ def new_rules_of(line: Mapping[str, Any], settings: Mapping[str, Any]) -> list[s
 
 
 def heard(line: dict[str, Any], settings: dict[str, Any]) -> list[str]:
-    """The family said yes to a choice of theirs: it is chosen knowing every allergy now.
-    Returns what was forgotten (``unheard`` puts it back)."""
-    said = new_rules_of(line, settings)
-    line.pop("new_rules", None)
-    if (item := _must_have_of(line, settings)) is not None:
-        item.pop("new_rules", None)
+    """The family said yes to a choice of theirs for the reasons it waits for
+    (``line["unsafe"]``): it is chosen knowing those allergies. An allergy it was chosen
+    without that is no reason now (another product may have it) still holds. Returns what
+    was forgotten (``unheard`` puts it back)."""
+    shown = set(line.get("unsafe") or [])
+    said = [key for key in new_rules_of(line, settings) if _label(key) in shown]
+    for where in (line, _must_have_of(line, settings)):
+        if where is not None:
+            _put(where, "new_rules", [k for k in where.get("new_rules") or [] if k not in said])
     return said
+
+
+def _label(key: str) -> str:
+    """An allergy key (``allergy_keys``) as a line's reasons say it."""
+    return key[4:] if key.startswith("own:") else FOOD_LABELS.get(key, key)
 
 
 def unheard(line: dict[str, Any], settings: dict[str, Any], said: Iterable[str]) -> None:
@@ -882,19 +1023,12 @@ def _mark_days(
             for what in looked.may:
                 maybe.setdefault(what, []).append(str(item["name"]))
         # The dish itself, as the recipe screen reads it: its name, steps and tip
-        # ("Rør peanutbutter i ..." isn't always among the ingredients). What an ingredient
-        # is named for is judged by what is bought for it: "pesto" may be a nut-free one.
-        named = {
-            why
-            for item in day.get("ingredients") or []
-            if isinstance(item, dict)
-            for why in look({"name": str(item.get("name") or "")}, settings).why
-        }
-        said = {"name": day.get("dish"), "steps": day.get("steps"), "tip": day.get("tip")}
-        for what, label in recipe_conflicts(said, settings):
-            why = label if label in _LABELS else label.removeprefix("ikke ")
-            if why not in named and what not in found.setdefault(why, []):
+        # ("Rør peanutbutter i ..." isn't always among the ingredients).
+        for what, why in dish_conflicts(day, settings):
+            if what not in found.setdefault(why, []):
                 found[why].append(what)
+        for what, words in dish_free_words(day, settings).items():
+            maybe.setdefault(what, []).extend(words)
         if maybe:
             day["may"] = [
                 {"what": what, "items": list(dict.fromkeys(items))[:4]}
