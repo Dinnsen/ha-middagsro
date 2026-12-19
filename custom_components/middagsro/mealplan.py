@@ -2186,8 +2186,15 @@ class MealPlanner(ProductMatcher):
             )
         if plan is None:
             return
+        await needs.async_name_sent(self, sent)  # sent by 3.1, and not named at the start
         await self.async_settle_sending(plan, sent)
         await needs.take_back(self, plan, sent)
+
+    async def async_name_sent(self) -> None:
+        """At the start: the names that lines sent before 3.2 were written with, so every
+        way of taking one off finds it on the shop's list (needs.py)."""
+        if await needs.async_name_sent(self, needs.every_line(self.store.plans)):
+            await self.store.async_save()
 
     # ------------------------------------------------------------- the shop's list
 
@@ -2254,6 +2261,7 @@ class MealPlanner(ProductMatcher):
         taking). The shop is asked first, without the lock (lock.py, rule 2): while it
         doesn't answer, nobody waits for it. After a day the family is told, and it is
         let go (``LIST_TRIES``)."""
+        await self.async_name_sent()  # the start couldn't read the list
         plans = [plan for plan in self.store.plans if waits_for_shop(plan)]
         if not plans:
             return
