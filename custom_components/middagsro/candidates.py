@@ -671,7 +671,7 @@ def shortlist(solver: Solver, every: list[Dish], most: int = IN_PROMPT) -> list[
     todo = [i for i, slot in enumerate(solver.slots) if slot.dish is None]
     worth = {id(d): max(solver.static(i, d) for i in todo) for d in dishes} if todo else {}
     ranked = sorted(dishes, key=lambda d: (-worth.get(id(d), 0), d.id))
-    wants = [w for w in solver.week.wants if w.kind != "not"]
+    wants = [w for w in solver.week.wants if w.kind not in ("not", "most")]
     keep = [d for d in ranked if d.due]
     for want in wants:
         keep += [d for d in ranked if fits_want(d, want) and d not in keep][:6]

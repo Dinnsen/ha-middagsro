@@ -93,3 +93,32 @@ def test_a_wish_against_the_familys_own_rule_says_so() -> None:
         settings={"allergies": [], "avoid": ["meat", "fish", "shellfish"]},
     )
     assert any("ikke spiser" in line["requirement"] for line in lines), lines
+
+
+def test_at_most_once() -> None:
+    """ "Pasta højst én gang": a limit, kept by the solver and checked on the plan."""
+    wants = read_note("Pasta højst én gang", XMAS)
+    assert [(w.kind, w.words, w.number) for w in wants] == [("most", ("pasta",), 1)]
+    one = Dish("1", "Pasta med kødsovs", {"ingredients": [{"name": "400 g spaghetti"}]})
+    two = Dish("2", "Pasta carbonara", {"ingredients": [{"name": "400 g spaghetti"}]})
+    days = {XMAS[1]: one, XMAS[3]: two}
+    lines = told(wants, days, _plan(XMAS, {d: x.name for d, x in days.items()}), by_ai=False)
+    assert [line["ok"] for line in lines] == [False]
+    lines = told(wants, {XMAS[1]: one}, _plan(XMAS, {XMAS[1]: one.name}), by_ai=False)
+    assert [line["ok"] for line in lines] == [True]
+
+
+def test_the_solver_keeps_at_most() -> None:
+    from custom_components.middagsro.week import Slot, Solver, Week  # noqa: PLC0415
+
+    pastas = [
+        Dish(str(n), f"Pasta nr {n}", {"ingredients": [{"name": "400 g spaghetti"}]})
+        for n in range(4)
+    ]
+    soups = [
+        Dish(f"s{n}", f"Suppe nr {n}", {"ingredients": [{"name": "1 kg kartofler"}]})
+        for n in range(4)
+    ]
+    week = Week([Slot(d) for d in XMAS[:4]], wants=read_note("Pasta højst én gang", XMAS))
+    chosen = Solver(week, [*pastas, *soups]).solve()
+    assert sum(d is not None and d.name.startswith("Pasta") for d in chosen) <= 1

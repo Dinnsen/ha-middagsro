@@ -638,7 +638,39 @@ def list_problems(
         buys = date.fromisoformat(str(line.get("buy_from") or plan["start_date"]))
         if not offer_fits(line, offer) or (ends and _local_day(ends) < buys):
             problems.append(f"Tilbuddet {named} passer ikke til {line['name']}")
+    problems += [too_big for line in lines if (too_big := _much_left(line))]
     return problems
+
+
+def _much_left(line: dict[str, Any]) -> str:
+    """Meat or fish bought in a package far bigger than the dinners use (a 1.45 kg roast for
+    one): said, so the family can freeze the rest or make it two dinners."""
+    product = line.get("product") or {}
+    size = package_size(product.get("underline")) if product else None
+    if (
+        line.get("skipped")
+        or line.get("unit") != "g"
+        or not size
+        or size[0] != "g"
+        or line.get("category") not in ("Kød", "Fisk")
+    ):
+        return ""
+    need = float(line.get("amount") or 0)
+    bought = size[1] * int(line.get("packages") or 1)
+    if not need or bought < 3 * need or bought - need < 500:
+        return ""
+    return (
+        f"{line['name']}: der købes {_grams(bought)}, retterne bruger {_grams(need)}. "
+        "Resten kan fryses eller blive til en dag mere"
+    )
+
+
+def _grams(grams: float) -> str:
+    return (
+        f"{grams / 1000:.2f}".rstrip("0").rstrip(".").replace(".", ",") + " kg"
+        if grams >= 1000
+        else f"{grams:.0f} g"
+    )
 
 
 def recipe_factor(settings: dict[str, Any], recipe: dict[str, Any], day: dict[str, Any]) -> float:

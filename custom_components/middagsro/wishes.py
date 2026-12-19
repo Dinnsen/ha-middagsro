@@ -44,7 +44,8 @@ class Want:
     """One thing the family wrote.
 
     kind: "dish" (a dish, a food or a kind of dinner), "not" (leave it out), "use" (use it
-    up), "quick", "slow", "cheap", "new", "away" (no dinner), "rest", "norest" (leftovers or
+    up), "most" (no more often than ``number``), "quick", "slow", "cheap", "new", "away"
+    (no dinner), "rest", "norest" (leftovers or
     not), "people" (so many eat), "guests" (so many more), "off" (about a day that isn't on
     the plan) or "remark" (for the AI, and said on the plan).
     """
@@ -424,6 +425,9 @@ _AFTER = re.compile(r"\b(?:efter|fra og med|tidligst|fra)\b")
 _ANY_DAY = re.compile(
     r"\b(?:en (?:af )?dagen?e?|en gang|en af dagene|i løbet af ugen|denne uge|i ugen|en aften)\b"
 )
+_MOST = re.compile(
+    rf"\b(?:højst|max\w*|maks\w*|ikke (?:mere|oftere|flere gange) end|kun) {_NUMBER}? ?(?:én|en|ét|et)? ?gang(?:e)?(?: om ugen| i ugen)?\b"
+)
 _TIMES = re.compile(
     rf"\b{_NUMBER} (?:gange|dage|aftener)(?: om ugen)?\b|\b(?:et )?(par) (?:gange|dage)\b"
 )
@@ -747,6 +751,7 @@ class _Part:
     loose: list[str] = field(default_factory=list)  # words nobody knows
     amount: tuple[float, str] = (0, "")
     times: int = 0
+    most: int = 0  # "pasta højst én gang": no more often than this
     less: bool = False  # "mindre pasta"
     neg: bool = False  # "ingen pasta"
     use: bool = False  # "brug pastaen"
@@ -1039,7 +1044,10 @@ def _read_sentence(sentence: str, days: list[date], names: frozenset[str]) -> li
             part.days, part.off = list(last.days), last.off
             part.raw = f"{last.raw}, så {part.raw}" if last.days else part.raw
         _special(part)
-        if found := _TIMES.search(part.low):
+        if found := _MOST.search(part.low):
+            part.most = _number(found) or 1
+            part.low = _blank(part.low, found)
+        elif found := _TIMES.search(part.low):
             part.times = _number(found)
             part.low = _blank(part.low, found)
         part.less = bool(_LESS.search(part.low))
@@ -1164,6 +1172,9 @@ def _meaning(part: _Part, last: _Part | None) -> None:
     if not part.words:
         return
     days: list[date | None] = list(part.days) or [None]
+    if part.most:
+        part.made += [Want("most", part.raw, (word,), number=part.most) for word in part.words]
+        return
     kind = "dish"
     if part.neg:
         kind = "not"

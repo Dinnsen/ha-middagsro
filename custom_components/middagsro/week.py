@@ -433,6 +433,7 @@ class Solver:
         self.cheap = any(w.kind == "cheap" for w in week.wants)
         self.dish_wants = [w for w in week.wants if w.kind == "dish" and w.day is None]
         self.use_wants = [w for w in week.wants if w.kind == "use"]
+        self.most_wants = [w for w in week.wants if w.kind == "most"]
 
     def fits(self, want: Want, dish: Dish) -> float:
         """How well a dish is a wish (cached: it is asked again and again)."""
@@ -605,6 +606,12 @@ class Solver:
             )
             times = max(1, int(want.number or 1))
             score += self.WISH * sum(hits[:times])
+        for want in self.most_wants:  # "pasta højst én gang"
+            many = sum(
+                d is not None and want.on(day) and self.fits(want, d) >= 1
+                for d, day in zip(chosen, days, strict=True)
+            )
+            score -= self.WISH * max(0, many - int(want.number or 1))
         for want in self.use_wants:
             score += self.FAVORITE * any(
                 d is not None and want.on(day) and self.fits(want, d)

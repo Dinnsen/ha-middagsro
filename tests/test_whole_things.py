@@ -78,3 +78,24 @@ def test_a_cheese_named_before_ost_is_that_cheese() -> None:
 
     assert spec_for("Parmesan ost").key == spec_for("140 g parmesan").key == "parmesan"
     assert spec_for("revet ost").key == "ost"
+
+
+def test_a_roast_far_too_big_is_said() -> None:
+    """A student's flæskesteg: 250 g used, a 1.45 kg roast bought - the plan says so."""
+    from custom_components.middagsro.mealplan import list_problems  # noqa: PLC0415
+
+    line = {
+        "name": "Flæskesteg",
+        "amount": 250,
+        "unit": "g",
+        "category": "Kød",
+        "packages": 1,
+        "product": {"id": 1, "name": "FLÆSKESTEG", "underline": "1450 GR. / DANSK"},
+    }
+    said = list_problems({"days": [], "shopping": [line]}, {})
+    assert said == [
+        "Flæskesteg: der købes 1,45 kg, retterne bruger 250 g. "
+        "Resten kan fryses eller blive til en dag mere"
+    ]
+    line["amount"] = 1200
+    assert list_problems({"days": [], "shopping": [line]}, {}) == []

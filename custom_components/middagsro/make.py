@@ -210,7 +210,9 @@ async def _async_frame(
     noted = len(wants)  # the note's, each told on the plan; the standing rules have their rows
     for rule in settings.get("rules") or []:
         wants += [
-            w for w in read_note(rule, window) if w.day is not None or w.kind in ("not", "norest")
+            w
+            for w in read_note(rule, window)
+            if w.day is not None or w.kind in ("not", "norest", "most")
         ]
     # "Vi er ikke hjemme fredag": no dinner; "rester torsdag": that day eats leftovers.
     away = [d for d in window for w in wants if w.kind == "away" and w.day == d]
@@ -1056,7 +1058,7 @@ class _Maker:
                 wants = [
                     w
                     for w in read_note(rule, self.frame.dates)
-                    if w.kind in ("dish", "not", "use", "quick")
+                    if w.kind in ("dish", "not", "use", "quick", "most")
                 ]
                 checked = told(wants, chosen, plan, by_ai=not alone)
                 ok = all(c["ok"] for c in checked) if checked else number not in self.answer.broken
@@ -1169,6 +1171,18 @@ def told(
                 )
             else:
                 say(f"Ønsket {quoted} er holdt", True)
+        elif want.kind == "most":
+            many = [(d, x) for d, x in here if fit(x, want) >= 1]
+            limit = int(want.number or 1)
+            say(
+                f"Ønsket {quoted} er "
+                + (
+                    "holdt"
+                    if len(many) <= limit
+                    else "ikke holdt: " + ", ".join(f"{_weekday(d)} {x.name}" for d, x in many)
+                ),
+                len(many) <= limit,
+            )
         elif want.kind == "use":
             if used := [(d, x) for d, x in here if fit(x, want)]:
                 day, dish = used[0]
