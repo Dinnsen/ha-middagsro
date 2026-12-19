@@ -46,7 +46,7 @@ from .api import RemaError, parse_time
 from .chains import SHOPS, ChainError, as_offer, query_words, runs_on, text_has
 from .const import DOMAIN
 from .errors import _invalid
-from .safety import async_clear, free_name
+from .safety import async_clear, async_clear_items, free_name
 from .store_selection import selected_entry
 
 if TYPE_CHECKING:
@@ -826,6 +826,12 @@ class EtilbudList:
         name = " ".join(name.split())
         if not name:
             raise _invalid("empty_quick_add")
+        if planner is not None:
+            # Through the one door: their own words keep the word they can't do without
+            # ("pasta (glutenfri)"); an offer they tapped is theirs, as it is called.
+            said = [{"name": name}]
+            await async_clear_items(planner, said)
+            name = name if offer is not None else said[0]["name"]
         line = {"name": name, "etilbud": {"id": str(uuid.uuid4())}, "packages": 1}
         if offer is not None and not str(offer.get("id") or "").startswith("bilka-"):
             item = line_item(line, shop, {**offer, "heading": name})
