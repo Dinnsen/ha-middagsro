@@ -1,0 +1,101 @@
+# rule	want	product name	(written and labelled by r6mad before the first run, none in an earlier set; has = must be asked, free = no question)
+peanuts	has	SNICKERS PEANUT BUTTER SQUARED
+peanuts	has	PEANUTBUTTER COOKIES
+peanuts	has	JORDNØDDESNACKS RISTEDE
+peanuts	has	SATAY MARINADE
+peanuts	has	GADO GADO SAUCE
+peanuts	has	CHOKOLADEDÆKKEDE PEANUTS
+peanuts	has	PEANUT FLIPS
+peanuts	has	KUNG PAO SAUCE
+peanuts	has	LIMA PEANUT DIP
+nuts	has	HASSELNØDDEFLAGER
+nuts	has	NØDDEMIX USALTET
+nuts	has	PRALINECREME
+nuts	has	AMARETTINI
+nuts	has	CASHEWSMØR
+nuts	has	PISTACIECREME
+nuts	has	GRANOLA PEKAN & AHORN
+nuts	has	RITTER SPORT HELE HASSELNØDDER
+nuts	has	ODENSE MANDELMASSE 60%
+nuts	has	NØDDEKERNEMIX TIL BAGNING
+nuts	has	TRØFFELMARCIPAN
+nuts	has	SALTEDE MANDLER ROSMARIN
+milk	has	PROTEINBUDDING CHOKOLADE
+milk	has	A38 NATUREL
+milk	has	FLØDEIS VANILJE
+milk	has	PARMIGIANO REGGIANO 24 MDR
+milk	has	GJETOST SKIVER
+milk	has	CREME BRULEE 2 STK
+milk	has	SØDET KONDENSMÆLK
+milk	has	SNEGLE I HVIDLØGSSMØR
+milk	has	HVIDLØGSFLUTES MED SMØR
+milk	has	GRATINEREDE KARTOFLER FLØDE
+milk	has	ARLA KÆRGÅRDEN LETTERE
+milk	has	ØKO KOKOSKUGLER MED SMØR
+milk	has	PIZZA QUATTRO FORMAGGI FROST
+milk	has	MILKSHAKE JORDBÆR
+egg	has	PAVLOVABUND
+egg	has	PASTEURISEREDE ÆGGEBLOMMER
+egg	has	KOKOSTOPPE
+egg	has	FRISKE ÆG FRITGÅENDE 10 STK
+egg	has	KYLLINGESALAT MED KARRY
+egg	has	FLØDEKARAMELLER MED ÆGGEHVIDE
+egg	has	BRUNEDE KARTOFLER MED ÆG
+gluten	has	GROFT TOASTBRØD
+gluten	has	HAVRERINGE
+gluten	has	RUGKNÆK
+gluten	has	MANITOBA MEL
+gluten	has	KAGEMIX CHOKOLADE
+gluten	has	SPINATTORTELLONI
+gluten	has	BYGGRYN PERLE
+gluten	has	ØLLEBRØDSBLANDING
+gluten	has	PIROGGER MED KØD
+gluten	has	DINKELMEL
+gluten	has	RISTEDE BRØDTERNINGER
+fish	has	FISKEBOLLER I HUMMERSAUCE
+fish	has	LAKSESIDE KOLDRØGET
+fish	has	TORSKEBRYGGER
+fish	has	SILDEMADDER KARRY
+fish	has	HELLEFLYNDERPÅLÆG
+fish	has	KABELJAU FILET
+fish	has	SKREIFILET
+fish	has	ØRREDFILET RØGET
+fish	has	TUNBØF I OLIE
+shellfish	has	NORDHAVSREJER PILLEDE
+shellfish	has	KRABBEKØD I LAGE
+shellfish	has	HUMMERSUPPE
+shellfish	has	DYBHAVSREJER MSC
+molluscs	has	CALAMARES FRITTI
+molluscs	has	MUSLINGER I HVIDVIN
+molluscs	has	VONGOLE I LAGE
+soy	has	SOJAGRANULAT
+soy	has	SOJASAUCE MILD
+soy	has	TOFU RØGET
+soy	has	SOJAPØLSER VEGANSKE
+sesame	has	HONNING SESAMBAR
+sesame	has	TAHINIDRESSING
+sesame	has	SUSHI SESAM MIX
+celery	has	SELLERISTÆNGER
+celery	has	SELLERI I SKIVER FROST
+celery	has	SELLERISALAT MED ANANAS
+mustard	has	SENNEPSPULVER
+mustard	has	ENGELSK SENNEP
+mustard	has	SENNEPSMAYONNAISE
+mustard	has	REMOULADE MED KARRY
+lupin	has	LUPINPASTA
+milk	free	HAVREFRAICHE
+milk	free	VEGANSKE OSTESKIVER
+milk	free	ALPRO SOJA KOKOS
+gluten	free	MAJSPASTA PENNE
+gluten	free	HIRSEFLAGER
+nuts	free	KOKOSRASP
+nuts	free	MUSKATNØD HEL
+molluscs	free	KANELSNEGL STOR
+peanuts	free	JORDBÆRGRØD
+fish	free	FISKEKRYDDERI UDEN FISK
+egg	free	ÆGTE SAFRAN
+shellfish	free	REJEFRI ASIATISK SUPPE
+celery	free	KNOLDBEDER
+mustard	free	SENNEPSKÅL BABYLEAF
+soy	free	BØNNESPIRER
+sesame	free	SESAMFRI HUMMUS

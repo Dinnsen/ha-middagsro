@@ -19,9 +19,12 @@ Everything here is pure: no Home Assistant, no network.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 import re
 from typing import Any
 
+from .letters import fold
+from .lexicon import THINGS, is_known, parts, split
 from .words import _tokens, canned_tomatoes, ingredient_name, is_tap_water
 
 # ------------------------------------------------------------------ kinds
@@ -107,6 +110,7 @@ _CATEGORY_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     (("mælk", "fløde", "yoghurt", "skyr", "smør", "margarine", "creme", "kvark", "mejeri", "syrnede"), frozenset({DAIRY})),
     # fruit & vegetables
     (("krydderurt", "smagsforstærker"), frozenset({HERB, VEG})),
+    (("nødder", "tørret frugt", "kerner", "frø"), frozenset({NUTS})),  # before "frugt"
     (("pære", "æble", "banan", "citrus", "frugt", "bær", "melon", "drue"), frozenset({FRUIT, VEG})),
     # Nemlig.com's shelves of cans: "Tomater, hakkede og flåede", "Tomater, puré og koncentrat"
     (("tomater, hakkede", "tomater, puré", "tomater, passata"), frozenset({CANNED, SAUCE})),
@@ -119,7 +123,6 @@ _CATEGORY_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     (("nem mad",), frozenset({SAUCE, STOCK, READY})),
     (("krydderi",), frozenset({SPICE, STOCK})),
     (("mel", "sukker", "bagning", "bage"), frozenset({BAKING})),
-    (("nødder", "tørret frugt", "kerner", "frø"), frozenset({NUTS})),
     (("olie", "eddike"), frozenset({OIL})),
     (("morgenmad", "müsli", "gryn", "cornflakes"), frozenset({CEREAL})),
     (("asiatisk", "mexicansk", "verdens", "international", "tex mex", "texmex"), frozenset({SAUCE, CANNED, PASTA, SPICE, BREAD})),
@@ -141,6 +144,7 @@ _DEPARTMENT_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
 )  # fmt: skip
 
 
+@lru_cache(maxsize=2048)
 def _match_rules(
     text: str, rules: tuple[tuple[tuple[str, ...], frozenset[str]], ...]
 ) -> frozenset[str] | None:
@@ -406,7 +410,7 @@ _ENTRIES: tuple[Entry, ...] = (
     _e("boller", BREAD, "burgerboller", "briocheboller", "grovboller", piece_g=75, not_words=("kød", "fiske", "fars", "karry", "lakrids")),
     _e("pitabrød", BREAD, "pita", "fladbrød", piece_g=47),
     _e("tortilla", BREAD, "tortillas", "tortillabrød", "wraps", "madpandekager", piece_g=46, not_words=("chips", "dip")),
-    _e("tacoskaller", BREAD, "taco skaller", "tacos", piece_g=12, not_words=("sauce", "krydderi", "mix")),
+    _e("tacoskaller", BREAD, "taco skaller", "tacos", query="taco shells", piece_g=12, not_words=("sauce", "krydderi", "mix")),
     _e("naanbrød", BREAD, "naan"),
     # --- pasta, rice, noodles
     _e("pasta", PASTA, "pastaskruer", "penne", "fusilli", "farfalle", "pastaskaller", "tagliatelle", "fettuccine", "linguine", "makaroni",
@@ -438,7 +442,7 @@ _ENTRIES: tuple[Entry, ...] = (
     _e("kapers", CANNED, canned=True),
     _e("ananas", (FRUIT, CANNED), "ananas på dåse", "ananasringe", not_words=("juice", "saft", "brus")),
     _e("artiskok", CANNED, "artiskokker", "artiskokhjerter", canned=True),
-    _e("baked beans", CANNED, canned=True),
+    _e("baked beans", CANNED, "bønner i tomat", "bønner i tomatsauce", "hvide bønner i tomat", "hvide bønner i tomatsauce", canned=True),
     # --- sauces and condiments
     _e("sojasauce", SAUCE, "soja", "soya", "sojasovs", "soy sauce", "soja sauce", "tamari", not_words=("bønner", "mælk", "drik", "olie", "mel")),
     _e("fiskesauce", SAUCE, "fishsauce", "fish sauce", "fiskesovs", "nam pla", not_words=("bearnaise", "hollandaise", "pasta")),
@@ -485,7 +489,7 @@ _ENTRIES: tuple[Entry, ...] = (
     _e("hvidløgspulver", SPICE, "hvidløgs pulver", "tørret hvidløg", "granuleret hvidløg", query="hvidløg", dried=True, ok_words=("pulver", "granuleret")),
     _e("løgpulver", SPICE, dried=True, ok_words=("pulver",)),
     _e("garam masala", SPICE, dried=True),
-    _e("tacokrydderi", SPICE, "taco krydderi", "taco mix", "tacomix", "fajita krydderi", dried=True),
+    _e("tacokrydderi", SPICE, "taco krydderi", "taco mix", "tacomix", "fajita krydderi", query="taco spice mix", dried=True),
     _e("muskatnød", SPICE, "muskat", "stødt muskat", dried=True),
     _e("kardemomme", SPICE, dried=True),
     _e("nelliker", SPICE, "stødt nellike", dried=True),
@@ -514,7 +518,7 @@ _ENTRIES: tuple[Entry, ...] = (
     _e("solsikkekerner", NUTS, "solsikkefrø"),
     _e("græskarkerner", NUTS, "græskarfrø"),
     _e("rosiner", NUTS, "rosin"),
-    _e("dadler", NUTS, "daddel", not_words=("bar", "chokolade")),
+    _e("dadler", (NUTS, FRUIT), "daddel", not_words=("bar", "chokolade")),
     _e("kokosmel", (NUTS, BAKING), "kokos", "revet kokos", "kokosflager"),
     # --- oil and vinegar
     _e("olivenolie", OIL, "oliven olie", "ekstra jomfru olivenolie", "jomfruolie", not_words=("chili", "hvidløg", "trøffel", "spray")),
@@ -554,9 +558,9 @@ _ENTRIES: tuple[Entry, ...] = (
 CATALOG: dict[str, Entry] = {entry.key: entry for entry in _ENTRIES}
 _ALIASES: dict[str, Entry] = {}
 for _entry in _ENTRIES:
-    _ALIASES.setdefault(_entry.key, _entry)
+    _ALIASES.setdefault(fold(_entry.key), _entry)
     for _alias in _entry.aliases:
-        _ALIASES.setdefault(_alias, _entry)
+        _ALIASES.setdefault(fold(_alias), _entry)  # as a name is read: "tomatpuré" is "tomatpure"
 # Longest aliases first, so "frisk basilikum" is tried before "basilikum".
 _ALIAS_ORDER = sorted(_ALIASES, key=len, reverse=True)
 
@@ -565,6 +569,16 @@ def _normal(text: str) -> str:
     return " ".join(_tokens(text))
 
 
+# The aliases of more than one word, as they stand in a cleaned name.
+_PHRASES = tuple((a, f" {_normal(a)} ") for a in _ALIAS_ORDER if " " in a)
+
+
+_MADE_WITH = re.compile(r" (?:med|m|i) ")
+# Words for a whole kind of thing, which another word of the name may say more of.
+_GENERAL = frozenset({"ost"})
+
+
+@lru_cache(maxsize=8192)
 def lookup(text: str) -> Entry | None:
     """The catalogue entry an ingredient is written as ("2 fed hvidløg, pressede" -> hvidløg).
 
@@ -577,23 +591,56 @@ def lookup(text: str) -> Entry | None:
     if name in _ALIASES:
         return _ALIASES[name]
     padded = f" {name} "
-    for alias in _ALIAS_ORDER:
-        if " " in alias and f" {_normal(alias)} " in padded:
+    for alias, written in _PHRASES:
+        if written in padded:
             return _ALIASES[alias]
+    head = _MADE_WITH.split(name, maxsplit=1)[0].strip()
+    if head != name and head:
+        # "GYOZA M/KYLLING" is gyoza, not a chicken; "makrel i tomat" a mackerel.
+        return lookup(head)
     words = name.split()
     # The thing a Danish phrase is about comes last ("grønne bønner", "hakket oksekød").
-    for word in reversed(words):
+    for at in range(len(words) - 1, -1, -1):
+        word = words[at]
         # "hønsebouillonterninger": the cubes of a stock the catalogue knows.
         stem = re.sub(r"terning(?:er)?$", "", word)
         if len(word) >= 2 and (found := _ALIASES.get(word) or _ALIASES.get(stem)):
-            return found
-    return next(
+            return _which(found, words[:at])
+    found = next(
         (entry for word in reversed(words) if (entry := _compound_of(word)) is not None), None
     )
+    # Written in another way, or not quite right ("gulerøder", "black beans").
+    return found or made_of(frozenset(parts(name)))
+
+
+def _which(found: Entry, before: list[str]) -> Entry:
+    """ "Parmesan ost" is parmesan: a kind before its own general word says which."""
+    if found.key in _GENERAL:
+        for word in before:
+            if (one := _ALIASES.get(word)) is not None and one.kinds & found.kinds:
+                return one
+    return found
+
+
+def made_of(said: frozenset[str]) -> Entry | None:
+    """The catalogue entry with a name of just these parts (lexicon.py)."""
+    return _by_parts().get(said)
+
+
+@lru_cache(maxsize=1)
+def _by_parts() -> dict[frozenset[str], Entry]:
+    """The catalogue by what its names are made of."""
+    table: dict[frozenset[str], Entry] = {}
+    for alias, entry in _ALIASES.items():
+        table.setdefault(frozenset(parts(alias)), entry)
+    return table
 
 
 def _compound_of(word: str) -> Entry | None:
-    """The entry a compound word ends in ("laksefilet" is laks), if it is not another thing."""
+    """The entry a compound word ends in ("laksefilet" is laks), if it is not another thing:
+    a word of its own only happens to end so ("rucola" is no cola)."""
+    if len(split(word)) < 2 and is_known(split(word)[0]):
+        return None
     for key in _ALIAS_ORDER:
         if " " not in key and len(key) > 3 and word.endswith(key) and len(word) > len(key):
             entry = _ALIASES[key]
@@ -632,8 +679,15 @@ COUNT_WORDS: dict[str, int] = {
 _FORM_FROZEN = {"frost", "frossen", "frosne", "frosset", "dybfrost", "dybfrossen", "dybfrosne"}
 _FORM_FRESH = {"frisk", "friske", "fersk", "ferske"}
 _FORM_DRIED = {"tørret", "tørrede", "stødt", "pulver", "krydderi"}
-_FORM_CANNED = {"dåse", "dåser", "konserves", "glas", "hakkede", "flåede", "knuste"}
+_FORM_CANNED = {"dåse", "dåser", "konserves", "glas"}
 _BOUILLON = re.compile(r"bouil[li]on|fond\b")
+# What the dinner gives itself: "3 dl fond fra anden", "sky fra stegen", "lidt pastavand".
+_OWN_JUICES = re.compile(
+    r"^(?:\w+ )?(?:sky|skyen|fond|fonden|fedt|fedtet|\w*fedt|stegesky|stegefond|saft|saften|kogevand\w*|vand\w*|væde\w*|sovs\w*)"
+    r"(?: \w+)? fra (?:stegen|steg|anden|gåsen|kyllingen|kalkunen|fadet|panden|gryden|bradepanden|kødet|retten"
+    r"|kartoflerne|pastaen|risene|risen|grøntsagerne|fisken|flæsket|svinestegen|ribbenstegen)\b"
+    r"|^(?:lidt |noget )?(?:pastavand|pastavandet|kogevand|kogevandet|kartoffelvand|kartoffelvandet)\b"
+)
 
 
 @dataclass
@@ -682,6 +736,8 @@ def spec_for(
     cleaned = ingredient_name(raw)
     if is_tap_water(cleaned):
         return Spec(key="vand", kinds=frozenset(), form="any", skip="water")
+    if _OWN_JUICES.search(cleaned.lower()):
+        return Spec(key=_normal(cleaned), kinds=frozenset(), form="any", skip="from the dish")
     words = _tokens(cleaned)
     while len(words) > 1 and words[0] in _HEDGES:
         words = words[1:]
@@ -690,7 +746,9 @@ def spec_for(
         return Spec(key=_normal(cleaned), kinds=frozenset(), form="any", skip="remark")
     search_words = _tokens(ingredient_name(search or ""))
     all_words = set(words) | set(search_words)
-    if words and (words[0] in _EQUIPMENT or _head(cleaned) in _EQUIPMENT):
+    # "Wok sauce" is something to buy, "fad til lasagne" and "wok med låg" are not.
+    food = len(words) > 1 and any(p in THINGS for p in parts(words[1]))
+    if words and (_head(cleaned) in _EQUIPMENT or (words[0] in _EQUIPMENT and not food)):
         return Spec(key=_normal(cleaned), kinds=frozenset(), form="any", skip="equipment")
     entry = lookup(cleaned) or (lookup(search) if search else None)
     guessed = False
@@ -703,7 +761,11 @@ def spec_for(
     form = "any"
     if all_words & _FORM_FROZEN:
         form, explicit = "frozen", {FROZEN}
-    elif all_words & _FORM_CANNED or canned_tomatoes(cleaned):
+    elif (
+        all_words & _FORM_CANNED
+        or canned_tomatoes(cleaned)
+        or any({"dåse", "glas"} & set(parts(word)) for word in words)  # glaskartofler
+    ):
         form, explicit = "canned", {CANNED}
     elif all_words & _FORM_DRIED:
         form, explicit = "dried", {SPICE}
@@ -761,7 +823,7 @@ def spec_for(
 
 
 def _head(cleaned: str) -> str | None:
-    from .mealplan import head_word  # noqa: PLC0415 - mealplan imports this module
+    from .matching import head_word  # noqa: PLC0415 - matching imports this module
 
     return head_word(cleaned)
 
@@ -827,12 +889,6 @@ def variety_conflict(asked: str, product_name: str) -> bool:
     has = _varieties(product_name)
     groups = {g for g, _ in wanted}
     return any(g in groups and (g, k) not in wanted for g, k in has) and not wanted & has
-
-
-def variety_missing(asked: str, product_name: str) -> bool:
-    """The line asks for a kind the product doesn't say it is ("ØKO. PEBER" for red)."""
-    wanted = _varieties(asked)
-    return bool(wanted) and not wanted & _varieties(product_name)
 
 
 def other_thing(spec: Spec, product_name: str) -> bool:

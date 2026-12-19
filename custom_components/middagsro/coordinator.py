@@ -56,6 +56,8 @@ _LOGGER = logging.getLogger(__name__)
 # What a shop answers for a product it doesn't have (any longer).
 _REFUSED = (400, 404, 409, 410, 422)
 
+type BeforeWrite = Callable[[list[dict[str, Any]]], Awaitable[None]]
+
 
 @dataclass
 class RemaRuntimeData:
@@ -137,11 +139,15 @@ class RemaShoppingListCoordinator(DataUpdateCoordinator[ShoppingList]):
         self,
         items: list[dict[str, Any]],
         on_added: Callable[[dict[str, Any]], None] | None = None,
+        before_write: BeforeWrite | None = None,
     ) -> None:
         """Add items ({product_id|name, amount}) to the primary list.
 
         ``on_added`` is told about each item as soon as it is on the list, so a
-        caller knows what got there if a later item fails.
+        caller knows what got there if a later item fails. ``before_write`` gets the
+        items before the first write, each with ``want``: how many of it should be on
+        the list once it is there (so an answer that is lost, or a power cut, can be
+        looked up on the list instead of sent again).
         """
         added: list[dict[str, Any]] = []
         cart = isinstance(self.client, BilkaStoreClient) and self.client.cart is not None
@@ -152,10 +158,26 @@ class RemaShoppingListCoordinator(DataUpdateCoordinator[ShoppingList]):
                     "ingredienser, før listen sendes"
                 )
             shopping_list = await self.client.async_get_primary_list()
+            totals: dict[Any, int] = {}
+            for item in items:
+                key = item.get("product_id") or str(item.get("name")).strip().casefold()
+                if key not in totals:
+                    totals[key] = shopping_list.held(item)
+                totals[key] += int(item.get("amount") or 1)
+                item["want"] = totals[key]
+            if before_write is not None:
+                await before_write(items)
             # BilkaToGo: written one by one, confirmed together with one read of the cart.
             pending: list[dict[str, Any]] = []
+            put: set[Any] = set()
             try:
                 for item in items:
+                    key = item.get("product_id") or str(item.get("name")).strip().casefold()
+                    if key in put and not cart:
+                        # The same once more (what was sent first, and the rest of it): read
+                        # again, so it is added to that item and not a second one.
+                        shopping_list = await self.client.async_get_primary_list()
+                    put.add(key)
                     if isinstance(self.client, BilkaStoreClient) and item.get("transfer_id"):
                         await self.client.async_add_once(
                             shopping_list,
@@ -192,29 +214,63 @@ class RemaShoppingListCoordinator(DataUpdateCoordinator[ShoppingList]):
                     f"{label} bekræftede ikke alle varer i kurven. Send listen igen for resten"
                 )
 
-    async def async_take_items(self, items: list[dict[str, Any]]) -> int:
+    async def async_take_items(
+        self, items: list[dict[str, Any]], before_write: BeforeWrite | None = None
+    ) -> int:
         """Take items ({product_id|name, amount}) off the primary list again: the
         amount is lowered, and a line that gets to nothing is removed. A line that
-        is bought already is left as it is. Returns how many lines were changed."""
+        is bought already is left as it is. Returns how many lines were changed.
+
+        Each item is told its ``state`` once it is known: "off", "bought" or "gone"
+        (it wasn't there); an item without one when this fails was not taken off.
+        ``until``: how many should be left of it, set before the first write and told
+        to ``before_write``. An item that comes with it (tried before, and the answer
+        was lost) is only lowered when the list has more than that.
+        """
         changed = 0
         async with self._change:
             shopping_list = await self.client.async_get_primary_list()
-            gone: list[int] = []
+            gone: list[tuple[dict[str, Any], ShoppingListItem]] = []
+            writes: list[tuple[dict[str, Any], ShoppingListItem, int]] = []
+            ids: set[int] = set()  # the lines that leave
             for item in items:
                 found = shopping_list.find(product_id=item.get("product_id"), name=item.get("name"))
-                if found is None or found.bought or found.id in gone:
+                until = item.get("until")
+                if found is None or found.bought or found.id in ids:
+                    item["state"] = (
+                        "bought"
+                        if found and found.bought
+                        else "off"
+                        if until is not None and found is None
+                        else "gone"
+                    )
+                    continue
+                if until is not None and found.amount <= until:
+                    item["state"] = "off"  # it was taken off last time
                     continue
                 left = found.amount - int(item.get("amount") or 1)
+                item["until"] = max(left, 0)
                 if left > 0:
-                    await self.client.async_update_item(shopping_list.id, found.id, amount=left)
+                    writes.append((item, found, left))
                     found.amount = left
                 else:
-                    gone.append(found.id)
-                changed += 1
-            if gone:
-                await self.client.async_delete_items(shopping_list.id, gone)
-            if changed:
-                await self.async_refresh()
+                    gone.append((item, found))
+                    ids.add(found.id)
+            if before_write is not None and (writes or gone):
+                await before_write(items)
+            try:
+                for item, found, left in writes:
+                    await self.client.async_update_item(shopping_list.id, found.id, amount=left)
+                    item["state"] = "off"
+                    changed += 1
+                if gone:
+                    await self.client.async_delete_items(shopping_list.id, list(ids))
+                    for item, _found in gone:
+                        item["state"] = "off"
+                    changed += len(gone)
+            finally:
+                if changed:
+                    await self.async_refresh()
         return changed
 
     async def async_change_item(

@@ -1,0 +1,41 @@
+# rule|want|dish|steps (;)|tip|ingredients (;)|own words   (40 ordinary weekday dinners, written by r6mad before the first run; all free of the family's allergy: a mark is a false alarm)
+nuts|free|Frikadeller med kartofler og brun sovs|Rør farsen med løg og æg;Steg frikadellerne på panden;Kog kartoflerne|Server med rødkål|hakket svinekød;løg;æg;kartofler;rødkål;mel|
+nuts|free|Spaghetti bolognese|Brun kødet;Tilsæt hakkede tomater og lad det simre|Drys med lidt persille|hakket oksekød;løg;hvidløg;hakkede tomater;spaghetti;gulerod|
+peanuts|free|Kyllingewok med grøntsager|Skær kyllingen i strimler;Steg grøntsagerne ved høj varme;Smag til med sojasauce|Server med ris|kyllingebryst;broccoli;peberfrugt;sojasauce;ris|
+peanuts|free|Pebernødder og risengrød|Kog grøden langsomt;Rør jævnligt|Server med smør og kanel|grødris;mælk;kanel;smør|
+milk|free|Kylling i ovn med rodfrugter|Skær rodfrugterne i tern;Bag kyllingen og rodfrugterne ved 200 grader i 45 minutter|Server med salat|kyllingelår;kartofler;gulerødder;pastinak;olivenolie|
+milk|free|Chili sin carne|Steg løg og hvidløg;Tilsæt bønner og tomater;Lad retten simre i 20 minutter|Server med ris|kidneybønner;sorte bønner;hakkede tomater;løg;hvidløg;ris;spidskommen|
+milk|free|Laks med ris og broccoli|Bag laksen i ovnen;Kog risene;Damp broccolien|Pres citron over|laks;ris;broccoli;citron|
+milk|free|Thai rød karry med kylling|Steg karrypastaen;Tilsæt kokosmælk og kylling;Lad det simre|Server med jasminris|kyllingebryst;kokosmælk;rød karrypasta;bambusskud;jasminris|
+milk|free|Kødboller i tomatsauce|Form kødbollerne;Brun dem på panden;Lad dem simre i saucen|Server med pasta|hakket oksekød;æg;rasp;hakkede tomater;pasta|
+milk|free|Tomatsuppe med brød|Steg løgene;Blend suppen|Server med groft brød|tomater;løg;bouillon;groft brød|
+egg|free|Svensk pølseret|Steg pølserne og løgene;Tilsæt fløde og tomatpuré|Server med ris|pølser;løg;fløde;tomatpuré;ris|
+egg|free|Stegt flæsk med persillesovs|Steg flæsket sprødt;Lav sovsen af smør, mel og mælk|Server med kartofler|flæsk;kartofler;persille;smør;mel;mælk|
+egg|free|Tacos med oksekød|Brun kødet med krydderier;Skær grøntsagerne|Server med salsa|hakket oksekød;tacoskaller;salat;tomat;majs;revet ost|
+egg|free|Kartoffelsuppe med porrer|Kog kartofler og porrer;Blend suppen|Server med brød|kartofler;porrer;bouillon;fløde|
+fish|free|Hakkebøf med bløde løg|Steg bøfferne;Steg løgene bløde|Server med kartofler og sovs|hakket oksekød;løg;kartofler|
+fish|free|Kyllingesalat med pasta|Kog pastaen;Vend kylling og grøntsager i|Server lun|pasta;kyllingebryst;agurk;cherrytomater;salat|
+fish|free|Pasta med pesto og kylling|Kog pastaen;Steg kyllingen;Vend pesto i|Drys med parmesan|pasta;kyllingebryst;pesto;parmesan|
+fish|free|Pasta med tomatsauce og basilikum|Kog pastaen;Lav en hurtig tomatsauce|Drys med basilikum|pasta;hakkede tomater;basilikum;hvidløg|
+shellfish|free|Mørbradgryde|Brun mørbraden;Tilsæt champignon og fløde;Lad det simre|Server med ris|svinemørbrad;champignon;fløde;ris|
+shellfish|free|Lasagne|Lav kødsovsen;Lag lasagnen med bechamel;Bag i ovnen i 40 minutter|Server med salat|hakket oksekød;lasagneplader;mælk;mel;smør;revet ost;hakkede tomater|
+shellfish|free|Kyllingespyd med tzatziki|Grill spydene;Rør tzatziki|Server med pitabrød|kyllingebryst;græsk yoghurt;agurk;hvidløg;pitabrød|
+gluten|free|Kylling med ris og karry|Steg kyllingen;Tilsæt karry og kokosmælk|Server med ris|kyllingebryst;karry;kokosmælk;ris|
+gluten|free|Bagte kartofler med kyllingefyld|Bag kartoflerne i ovnen;Fyld dem med kylling og creme fraiche|Server med salat|bagekartofler;kyllingebryst;creme fraiche;salat|
+gluten|free|Omelet med grøntsager|Pisk æggene;Steg omeletten på panden|Server med salat|æg;peberfrugt;løg;spinat|
+gluten|free|Laks med kartofler og dildsauce|Bag laksen;Kog kartoflerne;Rør dild i creme fraiche|Pres citron over|laks;kartofler;dild;creme fraiche;citron|
+soy|free|Hakkebøf med kartofler|Steg bøfferne;Kog kartoflerne|Server med ærter|hakket oksekød;kartofler;ærter;løg|
+soy|free|Ovnbagt torsk med grøntsager|Læg torsken i et fad;Bag i ovnen|Server med kartofler|torsk;squash;cherrytomater;kartofler|
+soy|free|Kartoffelmos med medisterpølse|Kog kartoflerne og mos dem;Steg pølsen|Server med rødkål|medisterpølse;kartofler;mælk;smør;rødkål|
+sesame|free|Pizza med skinke|Ælt dejen;Fordel tomatsauce og fyld;Bag pizzaen|Server med salat|pizzadej;tomatsauce;skinke;mozzarella|
+sesame|free|Kyllingesuppe med nudler|Kog kyllingen;Tilsæt grøntsager og nudler|Server varm|kyllingelår;gulerødder;nudler;bouillon|
+sesame|free|Grøntsagslasagne|Steg grøntsagerne;Lag lasagnen;Bag i ovnen|Server med salat|squash;aubergine;lasagneplader;tomatsauce;mozzarella|
+celery|free|Frikadeller med kartoffelsalat|Steg frikadellerne;Lav kartoffelsalaten med purløg|Server med agurkesalat|hakket svinekød;æg;kartofler;purløg;agurk|
+celery|free|Wienerschnitzel|Paner kødet;Steg det på panden|Server med kartofler og ærter|kalvekød;rasp;æg;kartofler;ærter|
+celery|free|Pastasalat med skinke|Kog pastaen;Vend skinke og ærter i|Server kold|pasta;skinke;ærter;majs|
+mustard|free|Kyllingelår i ovn|Krydr lårene;Bag dem ved 200 grader|Server med ris og salat|kyllingelår;ris;salat;paprika|
+mustard|free|Pasta carbonara|Steg baconen;Pisk æg og parmesan;Vend med pastaen|Drys med peber|spaghetti;bacon;æg;parmesan|
+mustard|free|Hakkebøf med ris og grønt|Steg bøfferne;Kog risene|Server med grøntsager|hakket oksekød;ris;gulerødder|
+molluscs|free|Tortilla med kylling og bønner|Steg kyllingen;Varm bønnerne|Server med salsa og creme fraiche|tortillas;kyllingebryst;sorte bønner;salsa;creme fraiche|
+molluscs|free|Kanelsnegle til dessert og kyllingesuppe|Kog suppen;Bag kanelsneglene|Server suppen varm|kyllingelår;gulerødder;bouillon;kanelsnegle|
+nuts|free|Muskatkartofler med hamburgerryg|Kog kartoflerne;Riv muskatnød over;Varm ryggen i ovnen|Server med ærter|hamburgerryg;kartofler;muskatnød;ærter|

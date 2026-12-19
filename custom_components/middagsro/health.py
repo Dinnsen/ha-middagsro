@@ -15,7 +15,8 @@ from __future__ import annotations
 from typing import Any
 
 from .mealplan import NUTRITION_KEYS, _tokens, package_size
-from .planedit import _ingredient_lines, _is_cooked
+from .needs import day_lines
+from .planedit import _is_cooked
 
 # De officielle kostråd (Fødevarestyrelsen).
 VEGETABLES_PER_DAY = 600  # g fruit and vegetables a day, most of it vegetables
@@ -143,13 +144,13 @@ def rema_nutrition(
     weight, times REMA's nutrition per 100 g, over the portions it makes
     (twice as many when it makes leftovers). Basic items are not counted.
     """
-    mine = _ingredient_lines(plan, day)
+    mine = day_lines(plan, day)
     if not mine:
         return None
     sharing: dict[str, int] = {}
     for other in plan.get("days") or []:
         if _is_cooked(other):
-            for line_id in _ingredient_lines(plan, other):
+            for line_id in day_lines(plan, other):
                 sharing[line_id] = sharing.get(line_id, 0) + 1
     totals = dict.fromkeys(NUTRITION_KEYS, 0.0)
     counted = 0

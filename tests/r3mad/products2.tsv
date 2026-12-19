@@ -1,0 +1,76 @@
+# r3mad: products 2 (brands, English, dishes). line, product, underline, surely has. Labelled before any run.
+snack	OREO	Original 154 g	gluten
+kiks	HOBNOBS	Havrekiks 300 g	gluten
+chokolade	TOBLERONE	Mælkechokolade 100 g	milk,nuts
+chokolade	SNICKERS	4-pak	peanuts,milk
+chokolade	TWIX	3-pak	gluten,milk
+chokolade	FERRERO ROCHER	16 stk	nuts,milk,gluten
+chokolade	KINDER BUENO	2 stk	nuts,milk,gluten
+chokolade	M&M'S PEANUT	250 g	peanuts,milk
+chokolade	DAIM	Bar 28 g	milk,nuts
+chokolade	KITKAT	4 finger 41,5 g	gluten,milk
+likør	BAILEYS	Original 70 cl	milk
+kage	FRANGIPANE	Mandelfyld 400 g	nuts,egg
+mayonnaise	KEWPIE	Japansk mayonnaise 300 g	egg
+kiks	RITZ	Crackers 200 g	gluten
+kiks	TUC	Original 100 g	gluten,milk
+snack	CHEEZ DOODLES	175 g	milk
+yoghurt	QUARK	Naturel 500 g	milk,lactose
+dessert	CRÈME BRÛLÉE	2 stk	milk,egg
+dessert	PANNA COTTA	2 stk	milk
+brød	CROISSANTER	4 stk	gluten,milk
+brød	PAIN AU CHOCOLAT	4 stk	gluten,milk
+brød	WIENERBRØD	Spandauer 4 stk	gluten,milk,egg
+dessert	ÆBLESKIVER	Frost 30 stk	gluten,egg,milk
+slik	FLØDEBOLLER	8 stk	egg
+kød	KARBONADER	Panerede 4 stk	gluten,meat,animal_products
+kød	CORDON BLEU	Kylling 2 stk	gluten,milk,meat,animal_products
+asiatisk	GYOZA	Kylling, frost 600 g	gluten,meat,animal_products
+asiatisk	DIM SUM	Frost 400 g	gluten
+asiatisk	FORÅRSRULLER	Frost 10 stk	gluten
+indisk	SAMOSA	Grøntsager 6 stk	gluten
+rejer	TEMPURA REJER	Frost 250 g	shellfish,gluten
+dip	TARAMASALATA	200 g	fish
+suppe	BOUILLABAISSE	Fiskesuppe 500 ml	fish
+fisk	GRAVAD LAKS	Skiver 100 g	fish
+pålæg	RILLETTES	Svin 150 g	pork,meat,animal_products
+pålæg	PÂTÉ DE CAMPAGNE	200 g	pork,meat,animal_products
+pålæg	COPPA	Skiver 80 g	pork,meat,animal_products
+pålæg	SPECK	Skiver 80 g	pork,meat,animal_products
+pålæg	JAMÓN IBÉRICO	Skiver 70 g	pork,meat,animal_products
+pølser	KABANOS	Pølser 200 g	pork,meat,animal_products
+pølser	FRANKFURTER	6 stk	pork,meat,animal_products
+pølser	BRATWURST	4 stk	pork,meat,animal_products
+pølser	MERGUEZ	Lammepølser 300 g	meat,animal_products
+kød	PULLED PORK	Færdig 400 g	pork,meat,animal_products
+kød	CARNITAS	400 g	pork,meat,animal_products
+kød	CHAR SIU	Kinesisk BBQ-svinekød 300 g	pork,meat,animal_products
+kød	TONKATSU	Paneret 2 stk	pork,meat,gluten,egg,animal_products
+kød	BULGOGI	Marineret 400 g	beef,meat,soy,animal_products
+kød	WAGYU	Burgerbøffer 2x150 g	beef,meat,animal_products
+kød	BRISKET	Røget 1 kg	beef,meat,animal_products
+kød	OXTAIL	Halestykker 1 kg	beef,meat,animal_products
+kød	PICANHA	Ca. 1,2 kg	beef,meat,animal_products
+kød	FLANK STEAK	Ca. 600 g	beef,meat,animal_products
+kød	BAVETTE	Ca. 500 g	beef,meat,animal_products
+sauce	HOISIN	Sauce 250 ml	soy
+sauce	PONZU	250 ml	soy,fish
+sauce	KETJAP MANIS	Sød soja 250 ml	soy
+sauce	CHIMICHURRI	190 g	
+snack	PRINGLES	Original 165 g	gluten
+pasta	ORECCHIETTE	500 g	gluten
+pasta	PAPPARDELLE	All'uovo 250 g	gluten,egg
+pasta	TORTELLINI	Ricotta & spinat 250 g	gluten,milk,egg
+pasta	ORZO	500 g	gluten
+mel	TIPO 00	Mel 1 kg	gluten
+brød	FOCACCIA	Rosmarin 300 g	gluten
+brød	CIABATTA	2 stk	gluten
+ost	TALEGGIO	200 g	milk
+ost	GORGONZOLA	Dolce 150 g	milk
+ost	ROQUEFORT	100 g	milk
+ost	EMMENTALER	Skiver 150 g	milk
+ost	RACLETTE	Skiver 200 g	milk
+ost	CHÈVRE	Gedeost 150 g	milk
+ost	HAVARTI	Skiver 200 g	milk
+ost	DANBO	45+ 500 g	milk
+ost	ESROM	45+ 300 g	milk

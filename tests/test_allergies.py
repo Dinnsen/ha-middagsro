@@ -13,7 +13,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.middagsro import safety, shoplist
+from custom_components.middagsro import allergens, safety, shoplist
 from custom_components.middagsro.candidates import offer_kinds, offer_swap
 from custom_components.middagsro.dishes import check_plan, food_conflicts
 from custom_components.middagsro.mealplan import recipe_line
@@ -31,8 +31,9 @@ __all__ = ["lidl", "site"]
 def test_every_choice_has_words() -> None:
     """Each allergy and thing to avoid that can be chosen is looked for."""
     for rule in (*ALLERGY_OPTIONS, *AVOID_OPTIONS):
-        assert safety.FOOD_WORDS[rule][0]
+        assert rule in allergens.RULES
         assert safety.FOOD_LABELS[rule]
+        assert safety.WHAT[rule]
 
 
 CAUGHT = {
@@ -165,6 +166,7 @@ async def test_never_sent_without_a_yes(
             "plan_id": "p",
             "line_id": line["id"],
             "action": "keep",
+            "shown": {"for": "name:peanuts", "why": ["jordnøddeallergi"]},
         }
     )
     assert (await client.receive_json())["success"]
@@ -221,7 +223,7 @@ async def test_a_yes_is_for_that_product(init_integration: MockConfigEntry) -> N
     safety.mark_plan({"shopping": [other]}, settings, store.approved)
     assert not safety.is_unsafe(other)
     await store.async_save()
-    assert store.approved == {"5": ["laktoseintolerans"]}
+    assert store.approved == {"11dec|5": ["laktoseintolerans"]}  # r4mad S4: by shop and product
 
 
 def test_a_name_says_free_from() -> None:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from datetime import date
-import json
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -15,8 +14,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.middagsro import mealie as ml, mealplan as mp, planedit as pe
-from custom_components.middagsro.storage import clean_settings
+from custom_components.middagsro import mealie as ml, planedit as pe
 import homeassistant.components.ai_task as ai_task_component  # noqa: F401 - patched in the tests
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -252,39 +250,27 @@ async def test_plans_start_from_mealie(
     mock_client: MagicMock,
     ai_task: str,
 ) -> None:
-    """The AI is shown the family's recipes; a dish built on one gets its recipe."""
+    """The family's recipes in Mealie are among the dishes; a day built on one gets its recipe."""
     planner = init_integration.runtime_data.planner
-    prompt = mp.build_prompt(
-        settings=clean_settings({}),
-        dates=[date(2026, 10, 18)],
-        catalog=None,
-        offers=[],
-        favorites_due=[],
-        favorites_optional=[],
-        recent_dishes=[],
-        mealie=_recipes(),
-    )
-    assert "FAMILIENS OPSKRIFTER I MEALIE" in prompt
-    assert "laks-med-spinat | Laks med spinat | 600 g laksefilet, 250 g spinat" in prompt
-
-    answer = {
-        "days": [
-            {"date": "2026-10-25", "dish": "Laks med spinat", "mealie": "laks-med-spinat"},
-            {"date": "2026-10-26", "dish": "Kyllingewok", "mealie": "findes-ikke"},
-        ],
-        "shopping": [],
-    }
     prompts: list[str] = []
 
     async def fake(hass: HomeAssistant, **kwargs: Any) -> SimpleNamespace:
-        if kwargs["task_name"] == "REMA 1000 madplan":
-            prompts.append(kwargs["instructions"])
-            return SimpleNamespace(data=json.loads(json.dumps(answer)))
-        return SimpleNamespace(data=RECIPE)
+        if kwargs["task_name"] != "REMA 1000 madplan":
+            return SimpleNamespace(data=RECIPE)
+        prompts.append(kwargs["instructions"])
+        return SimpleNamespace(
+            data={
+                "days": [
+                    {"date": "2026-10-25", "id": "r1"},
+                    {"date": "2026-10-26", "id": "ny", "dish": "Kyllingewok"},
+                ]
+            }
+        )
 
     await planner.store.async_set_settings(
         {"days": 2, "mealie_recipes": True, "mealie_calendar": True}
     )
+    planner.store.plans.clear()
     planner._get_catalogs = lambda: (None, None)  # no avis known: any week can be made
     with (
         patch.object(planner.mealie, "async_prompt_recipes", return_value=_recipes()),
@@ -293,33 +279,40 @@ async def test_plans_start_from_mealie(
         patch("homeassistant.components.ai_task.async_generate_data", new=fake),
     ):
         plan = await planner.async_generate(date(2026, 10, 25))
-    assert "FAMILIENS OPSKRIFTER I MEALIE" in prompts[0]
+    assert "r1 | Laks med spinat" in prompts[0]
     first, second = plan["days"]
     assert first["mealie"] == "laks-med-spinat"
-    assert first["ingredients"][0] == {"name": "600 g laksefilet", "amount": ""}
+    # Read as an amount and a name, so the list and the household's share can be counted.
+    assert first["ingredients"][0]["name"] == "laksefilet"
+    assert first["ingredients"][0]["amount"].endswith(" g")
     assert first["steps"] == [{"text": "Bag laksen.", "minutes": 0}]
     assert (first["total_minutes"], first["active_minutes"]) == (35, 20)
-    assert second["mealie"] is None  # not one of theirs: the AI writes the recipe
-    assert second["steps"] == [{"text": "Steg kyllingen.", "minutes": 10}]
+    assert second["mealie"] is None and second["new_dish"]  # written by the AI
+    assert second["steps"][0] == {"text": "Steg kyllingen.", "minutes": 10}
     sync.assert_called_once()
 
-    # Mealie down: the AI does it all, and the plan is still made.
+    # Mealie down, or answering with a web page: the plan is still made.
+    for error in (ml.MealieError("down"), ValueError("Expecting value: line 1 column 1")):
+        with (
+            patch.object(planner.mealie, "async_prompt_recipes", side_effect=error),
+            patch.object(planner.mealie, "async_sync_calendar", side_effect=ml.MealieError("down")),
+            patch("homeassistant.components.ai_task.async_generate_data", new=fake),
+        ):
+            plan = await planner.async_generate(date(2026, 10, 25))
+        assert all(d["mealie"] is None for d in plan["days"])
+        assert "Laks med spinat" not in prompts[-1].split("<data>\n")[1]
+
+    # One that can't be read is written by the AI instead; an empty one is no recipe.
+    day = {**plan["days"][0], "dish": "Laks", "mealie": "laks-med-spinat", "recipe_id": None}
     with (
-        patch.object(planner.mealie, "async_prompt_recipes", side_effect=ml.MealieError("down")),
-        patch.object(planner.mealie, "async_sync_calendar", side_effect=ml.MealieError("down")),
+        patch.object(planner.mealie, "async_recipe", side_effect=ml.MealieError("down")),
         patch("homeassistant.components.ai_task.async_generate_data", new=fake),
     ):
-        plan = await planner.async_generate(date(2026, 10, 25))
-    assert [d["mealie"] for d in plan["days"]] == [None, None]
-    assert "FAMILIENS OPSKRIFTER I MEALIE" not in prompts[-1]
-
-    # A recipe that can't be read, or is empty, is written by the AI instead.
-    day = {"date": "2026-10-25", "dish": "Laks", "mealie": "laks-med-spinat"}
-    with patch.object(planner.mealie, "async_recipe", side_effect=ml.MealieError("down")):
-        assert not await planner._async_mealie_recipe(day)
+        await planner._async_recipe(day, plan)
+    assert day["steps"][0]["text"] == "Steg kyllingen."
     empty = {**_recipes()[0], "ingredients": [], "steps": []}
     with patch.object(planner.mealie, "async_recipe", return_value=empty):
-        assert not await planner._async_mealie_recipe(day)
+        assert await planner._async_mealie_dish("laks-med-spinat") is None
 
 
 async def test_swap_with_mealie(
@@ -333,11 +326,11 @@ async def test_swap_with_mealie(
     planner = init_integration.runtime_data.planner
     options = {
         "options": [
-            {"dish": "Laks med spinat", "mealie": "laks-med-spinat"},
-            {"dish": "Pizza", "mealie": "findes-ikke"},
+            {"id": "r1", "why": "jeres egen"},
+            {"id": "ny", "dish": "Pizza"},
         ]
     }
-    ai = FakeAI(options=options, items={"add": [], "uses": []})
+    ai = FakeAI(options=options)
     summaries = [{"slug": "laks-med-spinat", "name": "Laks med spinat"}, {"slug": "x"}]
     with (
         patch.object(planner.mealie, "async_summaries", return_value=summaries),
@@ -347,11 +340,13 @@ async def test_swap_with_mealie(
     ):
         result = await pe.async_swap_options(planner, "p", "2026-10-20")
         assert [o["mealie"] for o in result["options"]] == ["laks-med-spinat", None]
-        assert "laks-med-spinat | Laks med spinat" in ai.prompts["REMA 1000 andre retter"][0]
+        assert "r1 | Laks med spinat" in ai.prompts["REMA 1000 andre retter"][0]
         plan = await pe.async_swap_dish(planner, "p", "2026-10-20", result["options"][0])
     tuesday = plan["days"][2]
     assert (tuesday["mealie"], tuesday["steps"][0]["text"]) == ("laks-med-spinat", "Bag laksen.")
-    assert "Familiens egen opskrift bruger: 600 g laksefilet" in ai.prompts["REMA 1000 ny ret"][0]
+    assert list(ai.prompts) == ["REMA 1000 andre retter"]  # Mealie's recipe is the recipe
+    fish = next(line for line in plan["shopping"] if line["name"] == "Laksefilet")
+    assert (fish["amount"], fish["unit"]) == (440, "g")  # for four, and they are 2.9
     sync.assert_called()
 
     # Mealie down: suggestions without its recipes, and the AI's own recipe.

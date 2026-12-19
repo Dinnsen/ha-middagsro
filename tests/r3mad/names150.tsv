@@ -1,0 +1,168 @@
+# rule	want	product name	(written and labelled by the builder before the first run; "has": asked first, "free": no question)
+beef	has	T-BONE STEAK
+beef	has	PORTERHOUSE STEAK
+beef	has	ENTRECÔTE
+beef	has	TOURNEDOS
+beef	has	CULOTTESTEG
+beef	has	ROASTBEEF PÅLÆG
+beef	has	BRESAOLA
+beef	has	PASTRAMI
+beef	has	CORNED BEEF
+beef	has	TRI-TIP
+beef	has	FLAP MEAT
+beef	has	SKIRT
+beef	has	TOMAHAWK
+beef	has	OSSO BUCO
+beef	has	RINDERFILET
+beef	has	RINDERGULASCH
+beef	has	HACHÉ
+beef	has	BØF STROGANOFF
+beef	has	STEAK TARTAR
+beef	has	CHILI CON CARNE
+beef	has	SKIPPERLABSKOVS
+beef	has	PHO BO
+beef	has	BOEUF BOURGUIGNON
+beef	has	BIRRIA TACOS
+beef	has	KOREAN SHORT RIBS
+beef	has	GALBI
+beef	has	KALBI
+beef	has	YAKINIKU
+beef	has	WAGYU
+beef	has	KOBE
+beef	has	FILET MIGNON
+beef	has	SIRLOIN
+beef	has	STRIPLOIN
+beef	has	RUMPSTEAK
+beef	has	ROSBIF
+beef	has	CEVAPCICI
+beef	has	PLJESKAVICA
+beef	has	KØDSOVS
+beef	has	MASSAMAN BEEF
+beef	has	BEEF JERKY
+beef	has	SAUERBRATEN
+beef	has	TAFELSPITZ
+beef	has	CHATEAUBRIAND
+beef	has	VITELLO TONNATO
+beef	has	SALTIMBOCCA
+pork	has	HAMBURGERRYG
+pork	has	KAMSTEG
+pork	has	FLÆSKESTEG
+pork	has	SVINEKAM
+pork	has	NAKKEFILET
+pork	has	BACONTERN
+pork	has	PANCETTA
+pork	has	GUANCIALE
+pork	has	PROSCIUTTO DI PARMA
+pork	has	SERRANOSKINKE
+pork	has	PATA NEGRA
+pork	has	LARDO
+pork	has	SPECK
+pork	has	COPPA
+pork	has	MORTADELLA
+pork	has	SALAMI MILANO
+pork	has	PEPPERONI
+pork	has	CHORIZO
+pork	has	NDUJA
+pork	has	LEVERPOSTEJ
+pork	has	RULLEPØLSE
+pork	has	MEDISTERPØLSE
+pork	has	FRIKADELLER
+pork	has	KARBONADER
+pork	has	SPARERIBS
+pork	has	BABY BACK RIBS
+pork	has	PULLED PORK
+pork	has	PORK BELLY BITES
+pork	has	KASSLER
+pork	has	SVINEMØRBRAD
+pork	has	TONKOTSU RAMEN
+pork	has	CHAR SIU BAO
+pork	has	BRATWURST
+pork	has	THÜRINGER
+pork	has	CHIPOLATA
+pork	has	CERVELAT
+pork	has	KABANOS
+pork	has	LANDJÆGER
+pork	has	SALSICCIA
+pork	has	CHICHARRONES
+pork	has	PORK RINDS
+pork	has	FLÆSKESVÆR
+pork	has	PØLSEHORN
+pork	has	CARBONARA
+pork	has	AMATRICIANA
+pork	has	BIGOS
+pork	has	CASSOULET
+pork	has	SCHWEINEBRATEN
+pork	has	KAMKOTELETTER
+pork	has	PORCHETTA
+pork	has	JULESKINKE
+pork	has	SVINEKÆBER
+pork	has	SIDEFLÆSK
+pork	has	LECHON
+milk	has	CROISSANT AU BEURRE
+milk	has	PAIN AUX RAISINS
+milk	has	KANELSNEGLE
+milk	has	WIENERBRØDSSTANG
+milk	has	TEBIRKES
+milk	has	BRUNSVIGER
+milk	has	KRINGLE
+milk	has	MAZARINKAGE
+milk	has	SMØRKAGE
+milk	has	DRØMMEKAGE
+milk	has	CHEESECAKE
+milk	has	TIRAMISU
+milk	has	PANNA COTTA
+milk	has	CRÈME BRÛLÉE
+milk	has	ECLAIRS
+milk	has	PROFITEROLES
+milk	has	VANDBAKKELSER
+milk	has	SHORTBREAD
+milk	has	BUTTER COOKIES
+milk	has	SMØRKIKS
+milk	has	MADELEINES
+milk	has	BRIOCHE BURGERBOLLER
+milk	has	CROQUE MONSIEUR
+milk	has	QUICHE LORRAINE
+milk	has	CREPES SUZETTE
+milk	has	PANDEKAGER
+milk	has	ÆBLESKIVER
+milk	has	SCONES
+milk	has	KAMMERJUNKERE
+milk	has	KOLDSKÅL
+milk	has	RISALAMANDE
+milk	has	OTHELLOLAGKAGE
+milk	has	SARAH BERNHARDT
+milk	has	KANELSTANG
+milk	has	KOUIGN AMANN
+milk	has	CINNAMON ROLLS
+milk	has	FUDGE
+milk	has	PAIN AU CHOCOLAT
+milk	free	VEGANSK CROISSANT
+milk	free	MÆLKEFRI KANELSNEGL
+pork	free	VEGANSKE PØLSER
+beef	free	PLANTEBASERET HAKKEBØF
+pork	free	KYLLINGEPØLSER
+pork	free	KALKUNBACON
+beef	free	LAKSETATAR
+pork	free	TONKATSU SAUCE
+beef	free	BULGOGI MARINADE
+beef	free	BBQ SAUCE
+beef	free	STEAKKRYDDERI
+beef	free	BAVETTE N.13
+beef	free	RØDBEDECARPACCIO
+pork	free	HOTDOGBRØD
+pork	free	POMMES FRITES
+beef	free	BØFTOMATER
+beef	free	KYLLINGEBRYST
+pork	free	LAMMEKØLLE
+pork	free	ANDEBRYST
+pork	free	TORSKEFILET
+pork	free	GRISSINI
+milk	free	MØRK CHOKOLADE 70%
+milk	free	OLIVENOLIE
+milk	free	HAVREDRIK
+milk	free	SOJAYOGHURT
+milk	free	KOKOSMÆLK
+milk	free	JORDNØDDESMØR
+pork	free	FISKEFRIKADELLER
+pork	free	PØLSEBRØD
+beef	free	BØFKRYDDERI

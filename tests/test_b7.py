@@ -11,8 +11,8 @@ from unittest.mock import MagicMock
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.middagsro import dishes as ds, mealplan as mp, rema_catalog as rc
-from custom_components.middagsro.recipes import clean_recipe, prompt_recipes
+from custom_components.middagsro import dishes as ds, rema_catalog as rc
+from custom_components.middagsro.recipes import clean_recipe
 from custom_components.middagsro.storage import RemaPlanStore, clean_settings
 from homeassistant.core import HomeAssistant
 
@@ -132,16 +132,6 @@ def test_kinds_of_days() -> None:
         plan, {**clean_settings({}), **dated, "leftover_days": 0}, recent=[], due_ids=set()
     )
     assert any("vegetarret" in p for p in problems)
-    prompt = mp.build_prompt(
-        settings={**clean_settings({}), **dated},
-        dates=WEEK,
-        catalog=None,
-        offers=[],
-        favorites_due=[],
-        favorites_optional=[],
-        recent_dishes=[],
-    )
-    assert "mandag 2026-10-19: en vegetarret" in prompt
 
 
 async def test_plan_with_rye_and_skip_days(
@@ -150,10 +140,10 @@ async def test_plan_with_rye_and_skip_days(
     """A rye bread day is written on the plan with nothing bought; a skipped day is skipped."""
     planner = init_integration.runtime_data.planner
     store = init_integration.runtime_data.store
-    await store.async_set_settings({**store.settings, "recipe_planner": False, "fixed_days": []})
+    await store.async_set_settings({**store.settings, "fixed_days": []})
     days = {"2026-10-21": {"kind": "rye"}, "2026-10-24": {"kind": "skip"}}
     dates = [d for d in WEEK if d.isoformat() not in days]
-    ai = FakeAI(ai_answer(dates, []))
+    ai = FakeAI(ai_answer(dates))
     await _generate(planner, ai, day_kinds=days)
     plan = store.latest_plan
     assert plan is not None
@@ -197,7 +187,6 @@ async def test_favourites_and_dislikes_become_recipes(
     assert ("fav3", "Pizza", "monthly") in [
         (f["id"], f["text"], f["frequency"]) for f in store.favorites
     ]
-    assert "Tacos" in [r["name"] for r in prompt_recipes(store)]
 
     # A plan with a favourite marks when it was last used.
     plan = {

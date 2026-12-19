@@ -20,8 +20,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from collections.abc import Iterable, Iterator
-from contextlib import suppress
+from collections.abc import Coroutine, Iterable, Iterator
+from contextlib import AsyncExitStack, suppress
 from datetime import UTC, datetime, timedelta
 import json
 import logging
@@ -42,14 +42,16 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .amounts import to_base
-from .api import parse_time
+from .api import RemaError, parse_time
 from .chains import SHOPS, ChainError, as_offer, query_words, runs_on, text_has
 from .const import DOMAIN
 from .errors import _invalid
-from .safety import free_name, stop_unsafe
+from .safety import async_clear, async_clear_items, sent_name
 from .store_selection import selected_entry
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from .coordinator import RemaConfigEntry
     from .mealplan import MealPlanner
 
@@ -68,8 +70,18 @@ DEBOUNCE = 2.0
 NOTE_SEP = " · "
 MAX_NAME = 250
 MAX_COUNT = 99
+_KEEP_MOVES = 200  # moves to eTilbudsavis remembered, for a new try
 MAX_LOOKUPS = 20  # offers whose products are looked up for one item
 _KEY = f"{DOMAIN}_etilbud"
+
+# Where a line's item is once it has left the list here (``leave``).
+SHOP = "shop"  # moved to the shop's own list or basket: still sent, and followed there
+NOWHERE = "nowhere"  # taken off because the plan doesn't want it: not sent any more
+# The family took it off here itself, or it stays on a list Middagsro doesn't follow any
+# more: it still counts as sent, but Middagsro never takes it off a shop's list
+# (``etilbud_left``): what is there now is the family's own.
+FAMILY = "family"
+_NOTED = {"taken": SHOP, "off": NOWHERE}  # ``removing`` as 3.2's betas noted it
 
 
 class EtilbudError(HomeAssistantError):
@@ -246,6 +258,8 @@ def _heading(line: dict[str, Any]) -> str:
     ingredient: "Broccoli" in a recipe is not the week's offer on broccoli for sure.
     """
     own = "" if line.get("id") and not line.get("added") else line.get("name")
+    if line.get("free"):
+        return ""  # "Spaghetti (glutenfri)": no offer's name says that for it
     if line.get("buy_at"):
         return str(line.get("chain_heading") or own or "")
     if line.get("offer_name") and not line.get("offer_missed"):
@@ -315,6 +329,19 @@ def _size(line: dict[str, Any]) -> str | None:
     return f"i alt {need}" if (to_base(1, line["unit"]) or ("",))[0] in ("g", "ml") else None
 
 
+def leave(line: dict[str, Any], now: str) -> None:
+    """The one way a line lets go of its item here. ``now``: where the item is now
+    (SHOP, NOWHERE or FAMILY); every way an item leaves this list says which."""
+    line.pop("etilbud", None)
+    if now == FAMILY:
+        if line.get("sent") and not line.get("buy_at"):
+            line["etilbud_left"] = True
+        return
+    line.pop("etilbud_left", None)
+    if now == NOWHERE and not line.get("buy_at"):
+        line.pop("sent", None)
+
+
 def last_day(plan: dict[str, Any]) -> str:
     """The last day a plan is for."""
     days = [str(day["date"]) for day in plan.get("days") or [] if day.get("date")]
@@ -339,16 +366,20 @@ def came_from(plan: dict[str, Any], line: dict[str, Any]) -> dict[str, Any]:
 
 
 def line_item(
-    line: dict[str, Any], dealer_id: str | None, offer: dict[str, Any] | None
+    line: dict[str, Any],
+    dealer_id: str | None,
+    offer: dict[str, Any] | None,
+    settings: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """A shopping line as it goes on the list: under its shop, and as its offer if it is one."""
+    """A shopping line as it goes on the list: under its shop, and as its offer if it is one.
+    ``settings``: the family's, for the word a name can't be without (safety.sent_name)."""
     own = str(line.get("name") or "").strip()
+    if line.get("free"):
+        offer = None  # the word the family can't do without is never lost to an offer's name
     if offer is not None:
         name = " ".join(str(offer["heading"]).split())
-    elif line.get("buy_at"):
-        name = str(line.get("chain_heading") or own).strip()
     else:
-        name = free_name(line)
+        name = sent_name(line, settings)
     note = []
     if own and own.casefold() not in name.casefold():
         note.append(own)
@@ -405,6 +436,7 @@ class EtilbudList:
         self._otp: tuple[str, str] | None = None
         self._client: EtilbudClient | None = None
         self._lock = asyncio.Lock()
+        self._jobs = 0  # how many times the list or the login was used (async_refresh)
         self._entries: dict[str, CALLBACK_TYPE] = {}
         self._stop_poll: CALLBACK_TYPE | None = None
         self._debounce = Debouncer(
@@ -544,7 +576,7 @@ class EtilbudList:
     async def async_load_lists(self) -> None:
         """Read the account's lists again (to choose another)."""
         async with self._lock:
-            await self._async_guard(self._async_read_lists())
+            await self._async_guard(self._async_read_lists(), lists=True)
 
     async def _async_read_lists(self) -> None:
         self.lists = await self._api().async_lists()
@@ -582,11 +614,18 @@ class EtilbudList:
             await self._store.async_save({})
 
     async def _async_drop_refs(self) -> None:
-        """Let go of the items that were sent: they stay on the list, and aren't followed."""
+        """Let go of the items that were sent: they stay on the list, and aren't followed
+        (FAMILY)."""
         planners = {}
+        self._jobs += 1  # a refresh that read the list before this doesn't apply it
         for planner, _plan, line in list(self._lines()):
-            del line["etilbud"]
+            leave(line, FAMILY)
             planners[planner.entry_id] = planner
+        for planner, plan in self._plans():
+            for line in plan.get("shopping") or []:
+                if line.get("put_again") == "etilbud":
+                    del line["put_again"]  # to go back on there: in the basket, for the shop
+                    planners[planner.entry_id] = planner
         self.data.pop("refs", None)
         for planner in planners.values():
             await planner.store.async_save()
@@ -648,19 +687,52 @@ class EtilbudList:
                 await self.async_refresh(force=True)
 
     async def async_refresh(self, force: bool = False) -> None:
-        """Read the list, and bring the plans and the list in step."""
+        """Read the list, and bring the plans and the list in step.
+
+        The list is read before the plans are locked (lock.py, rule 2), and what was read is
+        applied only if nothing used the list meanwhile; else it is read again (three times
+        at most, then the next time)."""
         if not self.ready:
             return
         if not force and self._read_at and time.monotonic() - self._read_at < FRESH_SECONDS:
             return
-        async with self._lock:
-            if self.ready:
-                await self._async_guard(self._async_sync())
+        for _ in range(3):
+            async with self._lock:
+                if not self._seen()[1]:
+                    return  # logged out, or the list taken out, meanwhile
+                remote = await self._async_guard(self._async_read())
+                seen = self._seen()
+            async with AsyncExitStack() as stack:
+                await self._async_lock_plans(stack)
+                async with self._lock:
+                    if self._seen() == seen and self.ready:
+                        await self._async_guard(self._async_apply(remote))
+                        return
 
-    async def _async_guard(self, job: Any) -> None:
-        """Run a job; remember what went wrong, and a login that has run out."""
+    def _seen(self) -> tuple[Any, ...]:
+        """What tells whether the list was used, or another one chosen, since a read."""
+        return (self._jobs, self.ready and self.data["list_id"], self.data.get("email"))
+
+    async def _async_lock_plans(self, stack: AsyncExitStack) -> None:
+        """Following the list changes plans: not while a command changes them (lock.py).
+        In the shops' one order; a command that refreshes holds its own already."""
+        entries: list[RemaConfigEntry] = self.hass.config_entries.async_loaded_entries(DOMAIN)
+        locks = [entry.runtime_data.planner._send_lock for entry in entries]
+        if any(lock.held_here() for lock in locks):
+            return
+        for entry in sorted(entries, key=lambda entry: entry.entry_id):
+            await stack.enter_async_context(entry.runtime_data.planner._send_lock)
+
+    async def _async_guard[T](self, job: Coroutine[Any, Any, T], *, lists: bool = False) -> T:
+        """Run a job; remember what went wrong, and a login that has run out. Without a
+        login and a list (logged out, or the list taken out meanwhile) no job runs; one that
+        reads the account's ``lists`` needs the login only."""
+        if not (self.data.get("token") if lists else self.ready):
+            job.close()
+            raise EtilbudError("Forbind først eTilbudsavis under Indstillinger.")
+        self._jobs += 1
         try:
-            await job
+            result = await job
         except EtilbudAuthError as err:
             self.error = str(err)
             self.data.pop("token", None)
@@ -674,6 +746,7 @@ class EtilbudList:
         if token and token != self.data.get("token"):
             self.data["token"] = token
             await self._store.async_save(self.data)
+        return result
 
     async def _async_read(self) -> dict[str, dict[str, Any]]:
         self.items = await self._api().async_items(self.data["list_id"])
@@ -682,8 +755,13 @@ class EtilbudList:
         return {item["client_id"]: item for item in self.items if item["client_id"]}
 
     async def _async_sync(self) -> None:
-        remote = await self._async_read()
-        changed = await self._async_settle(remote)
+        await self._async_apply(await self._async_read())
+
+    async def _async_apply(self, remote: dict[str, dict[str, Any]]) -> None:
+        """Bring the plans and the list as it was read in step."""
+        # Taken off before, and only the answer was lost.
+        changed = self._let_go({c for c in self.data.get("removing") or {} if c not in remote})
+        changed |= await self._async_settle(remote)
         await self._async_take_orphans(remote)
         await self._async_saved(changed)
 
@@ -696,6 +774,12 @@ class EtilbudList:
         for planner, plan, line in list(self._lines()):
             ref = line["etilbud"]
             item = remote.get(ref["id"])
+            if item is None and not ref.get("on"):
+                # On its way there when the answer (or the power) was lost, and it never
+                # got there: in the basket again, to be sent anywhere.
+                del line["etilbud"]
+                changed[planner.entry_id] = planner
+                continue
             if item is None:
                 continue
             if not ref.get("on"):  # sent before, but the answer was lost
@@ -725,6 +809,8 @@ class EtilbudList:
 
         if count != _count(line):
             line["packages"] = max(1, min(MAX_COUNT, count))
+            line["packages_set"] = line["packages"]  # the family's own number, set there
+            line.pop("covers", None)
             price = line.get("chain_price")
             if price is None:
                 price = (line.get("product") or {}).get("price")
@@ -734,6 +820,7 @@ class EtilbudList:
     def _arrived(self, plan: dict[str, Any], line: dict[str, Any], item: dict[str, Any]) -> None:
         """The item is on the list: from now on its line is followed."""
         line["etilbud"].update(on=True, ticked=item["ticked"], count=item["count"])
+        line.pop("etilbud_left", None)  # followed here again
         if not line.get("buy_at"):
             line["sent"] = dt_util.now().isoformat()
         self.data.setdefault("refs", {})[item["client_id"]] = plan["id"]
@@ -755,10 +842,12 @@ class EtilbudList:
                 del refs[client_id]
 
     async def _async_saved(self, changed: dict[str, MealPlanner]) -> None:
-        await self._store.async_save(self.data)
+        # The plans first: what this list still notes (``removing``) is found again after a
+        # power cut between the two.
         for planner in changed.values():
             await planner.store.async_save()
             planner._notify()
+        await self._store.async_save(self.data)
 
     # -------------------------------------------------------------- one item, and emptying
 
@@ -776,6 +865,12 @@ class EtilbudList:
         name = " ".join(name.split())
         if not name:
             raise _invalid("empty_quick_add")
+        if planner is not None:
+            # Through the one door: their own words keep the word they can't do without
+            # ("pasta (glutenfri)"); an offer they tapped is theirs, as it is called.
+            said = [{"name": name}]
+            await async_clear_items(planner, said)
+            name = name if offer is not None else said[0]["name"]
         line = {"name": name, "etilbud": {"id": str(uuid.uuid4())}, "packages": 1}
         if offer is not None and not str(offer.get("id") or "").startswith("bilka-"):
             item = line_item(line, shop, {**offer, "heading": name})
@@ -805,34 +900,62 @@ class EtilbudList:
     async def _async_change(self, client_id: str, count: int | None, delete: bool) -> None:
         remote = await self._async_read()
         item = remote.get(client_id)
+        if item is None and delete:
+            # Gone already: the answer was lost.
+            await self._async_saved(self._let_go({client_id}, FAMILY))
+            return
         if item is None:
             raise EtilbudError("Varen er ikke længere på listen i eTilbudsavis.")
         if delete:
-            await self._async_take([item])
+            await self._async_take([item], FAMILY)
         elif count is not None and count != item["count"]:
             count = max(1, min(MAX_COUNT, count))
             await self._api().async_update(self.data["list_id"], client_id, item["ticked"], count)
             item["count"] = count
             await self._async_saved(await self._async_settle(remote))
 
-    async def _async_take(self, items: list[dict[str, Any]]) -> None:
-        """Take items off the list, and let go of the lines they came from."""
-        gone = set()
+    async def _async_take(self, items: list[dict[str, Any]], now: str) -> None:
+        """Take items off the list, and let go of the lines they came from; ``now``: where
+        the items are then (``leave``)."""
+        gone: set[str] = set()
+        if not items:
+            return
+        # Noted first: if the answers are lost (or the power goes), the next read of the
+        # list tells which of them went (_async_sync).
+        removing: dict[str, str] = self.data.setdefault("removing", {})
+        for item in items:
+            removing.setdefault(item["client_id"], now)
+        await self._store.async_save(self.data)
         try:
             for item in items:
                 await self._api().async_remove(self.data["list_id"], item["id"])
                 gone.add(item["client_id"])
+        except EtilbudError:
+            # The answer may be lost, and the item gone all the same: look.
+            with suppress(EtilbudError):
+                remote = await self._async_read()
+                gone |= {item["client_id"] for item in items if item["client_id"] not in remote}
+            raise
         finally:
-            self.items = [item for item in self.items if item["client_id"] not in gone]
-            changed = {}
-            for planner, _plan, line in list(self._lines()):
-                if line["etilbud"]["id"] in gone:
-                    del line["etilbud"]
-                    changed[planner.entry_id] = planner
-            for client_id in gone:
-                (self.data.get("refs") or {}).pop(client_id, None)
-                (self.data.get("products") or {}).pop(client_id, None)
-            await self._async_saved(changed)
+            await self._async_saved(self._let_go(gone, now))
+
+    def _let_go(self, gone: set[str], now: str | None = None) -> dict[str, MealPlanner]:
+        """Items that are off the list: their lines let go of them (``leave``). Where each
+        is now: as noted before it was taken off (``removing``), else ``now``."""
+        removing: dict[str, str] = self.data.get("removing") or {}
+        self.items = [item for item in self.items if item["client_id"] not in gone]
+        changed = {}
+        for planner, _plan, line in list(self._lines()):
+            if (ref := line["etilbud"])["id"] in gone:
+                noted = removing.get(ref["id"])
+                where = NOWHERE if ref.get("off") else _NOTED.get(noted or "", noted) or now
+                leave(line, where or SHOP)
+                changed[planner.entry_id] = planner
+        for client_id in gone:
+            (self.data.get("refs") or {}).pop(client_id, None)
+            (self.data.get("products") or {}).pop(client_id, None)
+            removing.pop(client_id, None)
+        return changed
 
     def product_of(self, client_id: str, dealer_id: str) -> int | None:
         """The product an own item was on the shop's list, before it was moved here."""
@@ -849,16 +972,66 @@ class EtilbudList:
         return [i for i in self.items if i["client_id"] in wanted and not i["ticked"]]
 
     async def async_take(self, client_ids: Iterable[str]) -> None:
-        """Take items off the list that are on another list now."""
+        """Take items off the list that are on a shop's list now (SHOP)."""
         wanted = set(client_ids)
 
         async def take() -> None:
             remote = await self._async_read()
-            await self._async_take([item for cid, item in remote.items() if cid in wanted])
+            items = [item for cid, item in remote.items() if cid in wanted]
+            await self._async_take(items, SHOP)
 
         if wanted:
             async with self._lock:
                 await self._async_guard(take())
+
+    async def async_off(self, line: dict[str, Any]) -> str:
+        """Take a line's item off the list: "off", or "bought" (it stays, ticked), or "stuck"
+        when the list can't be reached."""
+        ref, state = line["etilbud"], "off"
+
+        async def off() -> None:
+            nonlocal state
+            item = (await self._async_read()).get(ref["id"])
+            if item is not None and item["ticked"]:
+                state = "bought"
+            elif item is not None:
+                await self._async_take([item], NOWHERE)
+
+        if not self.ready:
+            return "stuck"
+        try:
+            async with self._lock:
+                await self._async_guard(off())
+        except EtilbudError as err:
+            _LOGGER.warning("Could not take %s off the list: %s", line.get("name"), err)
+            if "etilbud" in line:
+                line["etilbud"]["off"] = True  # wanted off: when it is found gone, it is
+                return "stuck"
+            # It is off all the same (the answer was lost): _async_take looked.
+        if state == "off":
+            leave(line, NOWHERE)
+            line.pop("sent", None)
+        return state
+
+    async def async_again(
+        self, planner: MealPlanner, plan: dict[str, Any], line: dict[str, Any]
+    ) -> bool:
+        """Put a line that was on the list on it again, as it is now. If that fails (False)
+        it is in the basket; the caller tries again later. Without eTilbudsavis (logged out,
+        or the list taken out) it is in the basket for the shop's own list (True)."""
+        if not self.ready:
+            return True
+        last = plan.get("last_sent")
+        done = True
+        try:
+            async with self._lock:
+                await self._async_guard(self._async_send(planner, plan, [line["id"]]))
+        except (HomeAssistantError, RemaError) as err:
+            _LOGGER.warning("Could not put %s on the list again: %s", line["name"], err)
+            done = bool((line.get("etilbud") or {}).get("on"))
+        if last is not None:
+            plan["last_sent"] = last
+        return done
 
     async def async_bring(
         self,
@@ -866,26 +1039,40 @@ class EtilbudList:
         dealer_id: str,
         rows: list[tuple[dict[str, Any] | None, dict[str, Any]]],
         counts: list[int],
+        keys: list[str],
     ) -> list[int]:
         """Put items from a shop's own list on this one: (the plan, its line or an own item).
 
+        ``keys``: what each row is in the shop, the same in a new try. The items' ids are
+        saved under them before the first is written, so a try after a lost answer (or
+        one whose last step failed) finds them instead of putting them on twice; they
+        are forgotten with ``async_brought`` once the move is done.
         Returns the numbers of the rows that can be read back from the list.
         """
         if not self.ready:
             raise EtilbudError("Forbind først eTilbudsavis under Indstillinger.")
         there: list[int] = []
+        bringing: dict[str, str] = self.data.setdefault("bringing", {})
+        for key in keys:
+            bringing[key] = bringing.get(key) or str(uuid.uuid4())
+        for key in list(bringing)[: max(0, len(bringing) - _KEEP_MOVES)]:
+            del bringing[key]
         new = [
-            {**line, "packages": count, "etilbud": {"id": str(uuid.uuid4())}}
-            for (_plan, line), count in zip(rows, counts, strict=True)
+            {**line, "packages": count, "etilbud": {"id": bringing[key]}}
+            for (_plan, line), count, key in zip(rows, counts, keys, strict=True)
         ]
+        await self._store.async_save(self.data)
 
         async def bring() -> None:
             offers = await self._async_offers(planner, new)
             failure: EtilbudError | None = None
+            already = await self._async_read()
             for line in new:
+                if line["etilbud"]["id"] in already:
+                    continue  # it got there the last time
                 offer = await self._async_offer_of(planner, line, offers)
                 try:
-                    await self._async_add(line_item(line, dealer_id, offer))
+                    await self._async_add(line_item(line, dealer_id, offer, planner.store.settings))
                 except EtilbudError as err:
                     failure = err
                     break
@@ -914,6 +1101,21 @@ class EtilbudList:
             await self._async_guard(bring())
         return there
 
+    async def async_moved(self, client_ids: Iterable[str]) -> None:
+        """Items that were moved to a shop's list and are off this one now."""
+        if changed := self._let_go(set(client_ids), SHOP):
+            await self._async_saved(changed)
+
+    async def async_save(self) -> None:
+        """Save what is kept about the list (``data``)."""
+        await self._store.async_save(self.data)
+
+    async def async_brought(self, keys: Iterable[str]) -> None:
+        """A move (``async_bring``) is done: its rows are forgotten."""
+        bringing = self.data.get("bringing") or {}
+        if any(bringing.pop(key, None) for key in keys):
+            await self._store.async_save(self.data)
+
     async def async_empty(
         self,
         ticked_only: bool,
@@ -922,6 +1124,7 @@ class EtilbudList:
         taken: list[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
         """Take the ticked items, or all, off the list; a shop's only (\"\": in no shop).
+        The family's own doing: their lines' items are FAMILY.
 
         Returns the items, so they can be put back; ``taken`` gets them too when the
         website stops answering halfway.
@@ -938,7 +1141,7 @@ class EtilbudList:
                 and (client_ids is None or item["client_id"] in client_ids)
             ]
             try:
-                await self._async_take(wanted)
+                await self._async_take(wanted, FAMILY)
             finally:
                 left = {item["client_id"] for item in self.items}
                 taken.extend(item for item in wanted if item["client_id"] not in left)
@@ -998,13 +1201,15 @@ class EtilbudList:
 
         if not self.ready:
             raise EtilbudError("Forbind først eTilbudsavis under Indstillinger.")
-        async with planner._send_lock, self._lock:
+        async with planner._send_lock:
             plan = planner.store.get_plan(plan_id)
             if plan is None:
                 raise _invalid("plan_not_found")
             if waiting := waiting_dishes(plan):
                 raise _invalid("new_dishes_waiting", dishes=", ".join(waiting))
-            await self._async_guard(self._async_send(planner, plan, line_ids))
+            await planner.async_follow([plan])  # a household saved before a power cut
+            async with self._lock:
+                await self._async_guard(self._async_send(planner, plan, line_ids))
             planner._notify()
             return plan
 
@@ -1022,7 +1227,7 @@ class EtilbudList:
         ]
         if not lines:
             raise EtilbudError("Der er ikke flere varer at sende – de er sendt i forvejen.")
-        stop_unsafe(lines)
+        lines = await async_clear(planner, lines, plan=plan)
         offers = await self._async_offers(planner, lines)
         for line in lines:
             line["etilbud"] = {"id": str(uuid.uuid4())}
@@ -1032,7 +1237,7 @@ class EtilbudList:
             dealer_id = line.get("buy_at") or planner.dealer_id
             offer = await self._async_offer_of(planner, line, offers)
             try:
-                await self._async_add(line_item(line, dealer_id, offer))
+                await self._async_add(line_item(line, dealer_id, offer, planner.store.settings))
             except EtilbudError as err:
                 failure = err
                 break
@@ -1042,8 +1247,11 @@ class EtilbudList:
         except EtilbudError as err:
             raise failure or err from err
         there = [line for line in lines if line["etilbud"]["id"] in remote]
-        for line in there:
-            self._arrived(plan, line, remote[line["etilbud"]["id"]])
+        for line in lines:
+            if line in there:
+                self._arrived(plan, line, remote[line["etilbud"]["id"]])
+            else:
+                del line["etilbud"]  # never got there: in the basket, for any list
         if basket := [line["id"] for line in there if not line.get("buy_at")]:
             plan["last_sent"] = {"at": dt_util.now().isoformat(), "ids": basket}
         await self._store.async_save(self.data)

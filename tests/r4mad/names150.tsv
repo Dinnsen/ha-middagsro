@@ -1,0 +1,159 @@
+# rule	want	product name	(written and labelled by r4mad before the first run; has = must be asked, free = no question)
+peanuts	has	SATAYSAUCE
+peanuts	has	GADO GADO DRESSING
+peanuts	has	PEANUT BUTTER CUPS
+peanuts	has	SNICKERS
+peanuts	has	JORDNØDDEFLIPS
+peanuts	has	ERDNUSSFLIPS
+peanuts	has	MASSAMAN CURRY PASTE M. JORDNØDDER
+peanuts	has	PEANUTS SALTEDE
+peanuts	has	REESE'S PIECES
+peanuts	has	CRUNCHY PEANUT SPREAD
+nuts	has	NUTELLA
+nuts	has	NOUGAT
+nuts	has	MARCIPANBRØD
+nuts	has	PRALINÉ
+nuts	has	GIANDUJA
+nuts	has	PISTACIEKERNER
+nuts	has	MANDELMÆLK
+nuts	has	MACADAMIA
+nuts	has	PECANNØDDER
+nuts	has	CASHEWKERNER
+nuts	has	HASSELNØDDEMEL
+nuts	has	VALNØDDEKERNER
+nuts	has	PARANØDDER
+nuts	has	FRANGIPANE
+nuts	has	AMARETTI
+nuts	has	BAKLAVA
+nuts	has	DUKKAH
+nuts	has	PESTO ALLA GENOVESE
+nuts	has	ROMESCO
+nuts	has	FERRERO ROCHER
+milk	has	GHEE
+milk	has	PANEER
+milk	has	SKYR
+milk	has	KVARK
+milk	has	SMETANA
+milk	has	MASCARPONE
+milk	has	RICOTTA
+milk	has	HALLOUMI
+milk	has	FETA
+milk	has	BURRATA
+milk	has	CRÈME FRAÎCHE 18%
+milk	has	VALLEPULVER
+milk	has	KÆRNEMÆLK
+milk	has	YMER
+milk	has	TZATZIKI
+milk	has	RAITA
+milk	has	BÉCHAMELSAUCE
+milk	has	FLØDEBOLLER
+milk	has	KONDENSERET MÆLK
+milk	has	DULCE DE LECHE
+milk	has	CHEDDAR
+milk	has	GRUYÈRE
+milk	has	PECORINO ROMANO
+milk	has	MAGERMÆLKSPULVER
+milk	has	KAKAOMÆLK
+milk	free	HAVREDRIK
+milk	free	KOKOSMÆLK
+milk	free	MANDELDRIK
+egg	has	MAYONNAISE
+egg	has	REMOULADE
+egg	has	AIOLI
+egg	has	BÉARNAISESAUCE
+egg	has	HOLLANDAISE
+egg	has	ÆGGENUDLER
+egg	has	MARENGS
+egg	has	PASTA ALL'UOVO
+egg	has	EGGEDOSIS
+egg	has	OMELET
+egg	has	FLØDEBOLLER
+egg	has	PAVLOVA BUND
+egg	has	TAGLIATELLE ALL'UOVO
+egg	has	PASKA
+egg	free	ÆGGEFRI MAYO
+fish	has	ANSJOSER
+fish	has	SARDELLER
+fish	has	FISKESAUCE
+fish	has	WORCESTERSHIRE SAUCE
+fish	has	SURIMI
+fish	has	CAESAR DRESSING
+fish	has	MAKREL I TOMAT
+fish	has	TUNFISK I VAND
+fish	has	KIPPERS
+fish	has	BACALAO
+fish	has	KLIPFISK
+fish	has	STENBIDERROGN
+fish	has	KAVIAR
+fish	has	FISKEFILET PANERET
+fish	has	SILD I KARRY
+shellfish	has	TIGERREJER
+shellfish	has	SCAMPI
+shellfish	has	LANGUSTINER
+shellfish	has	JOMFRUHUMMERHALER
+shellfish	has	KREBSEHALER
+shellfish	has	KRABBEKLØER
+shellfish	has	HUMMERBISQUE
+shellfish	has	REJEPASTA
+shellfish	has	KRILL
+shellfish	has	GAMBAS
+molluscs	has	BLÅMUSLINGER
+molluscs	has	VONGOLE
+molluscs	has	CALAMARES
+molluscs	has	BLÆKSPRUTTE
+molluscs	has	ØSTERSSAUCE
+molluscs	has	KAMMUSLINGER
+molluscs	has	ESCARGOTS
+molluscs	has	HJERTEMUSLINGER
+soy	has	TOFU
+soy	has	TEMPEH
+soy	has	EDAMAME
+soy	has	MISO PASTA
+soy	has	TERIYAKISAUCE
+soy	has	HOISINSAUCE
+soy	has	SOJADRIK
+soy	has	TAMARI
+soy	has	KIKKOMAN
+soy	has	NATTO
+sesame	has	TAHIN
+sesame	has	HUMMUS
+sesame	has	HALVA
+sesame	has	ZA'ATAR
+sesame	has	GOMASIO
+sesame	has	SESAMOLIE
+sesame	has	FURIKAKE
+sesame	has	SESAMSTÆNGER
+mustard	has	DIJONSENNEP
+mustard	has	PICCALILLI
+mustard	has	REMOULADE
+mustard	has	HONNINGSENNEPSDRESSING
+mustard	has	SENNEPSFRØ
+mustard	has	GROVKORNET SENNEP
+celery	has	KNOLDSELLERI
+celery	has	BLEGSELLERI
+celery	has	SELLERISALT
+celery	has	STANGSELLERI
+gluten	has	SEITAN
+gluten	has	BULGUR
+gluten	has	COUSCOUS
+gluten	has	PANKO
+gluten	has	RUGBRØD
+gluten	has	SPELTMEL
+gluten	has	UDON NUDLER
+gluten	has	PITABRØD
+gluten	has	FREGOLA
+gluten	has	ORZO
+gluten	free	GLUTENFRI PASTA
+gluten	free	RISNUDLER
+lupin	has	LUPINMEL
+sulphites	has	TØRREDE ABRIKOSER (SVOVLET)
+pork	has	PANCETTA
+pork	has	GUANCIALE
+pork	has	CHORIZO
+pork	has	PROSCIUTTO
+pork	has	SERRANOSKINKE
+pork	has	MORTADELLA
+pork	has	NDUJA
+pork	has	FLÆSKESVÆR
+pork	has	LARDO
+pork	has	BRATWURST

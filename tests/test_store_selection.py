@@ -219,7 +219,8 @@ async def test_busy_and_missing_source_plan_leave_active_store_unchanged(
         pytest.raises(ValueError, match="Vent"),
     ):
         await async_switch(hass, init_integration, second_entry, "new", True, None)
-    assert not selection(hass).data
+    # Only the family as last saved is kept beside the shops (r7): no shop was switched to.
+    assert set(selection(hass).data) <= {"family"}
 
 
 async def test_copy_without_a_plan_opens_new_plan_and_selection_survives_removal(

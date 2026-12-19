@@ -1,0 +1,190 @@
+# rule	want	product name	(written and labelled by r5mad before the first run; has = must be asked, free = no question)
+peanuts	has	REESE'S PEANUT BUTTER CUPS MINI
+peanuts	has	BAMBA PEANUT SNACK
+peanuts	has	ERDNUSSBUTTER CREAMY
+peanuts	has	ERDNUSSLOCKEN
+peanuts	has	CHOKOLADEOVERTRUKNE PEANUTS
+peanuts	has	HONNINGRISTEDE PEANUTS
+peanuts	has	PLANTERS DRY ROASTED
+peanuts	has	ERDNUSSSAUCE ASIA
+peanuts	has	SATAYSPYD AF KYLLING
+peanuts	has	PEANUTBUTTER CHIPS
+peanuts	has	ERDNÜSSE GERÖSTET GESALZEN
+nuts	has	CASHEWNØDDER NATURELLE
+nuts	has	VALNØDDER HALVE
+nuts	has	PECAN PIE
+nuts	has	MACADAMIA SALTEDE
+nuts	has	PISTAZIENEIS
+nuts	has	HASELNUSSKERNE GEMAHLEN
+nuts	has	MANDELDRIK USØDET
+nuts	has	NOUGATSTANG
+nuts	has	RAFFAELLO
+nuts	has	STUDENTERHAVRE
+nuts	has	BAKLAVA MED PISTACIE
+nuts	has	WALNUSSBROT
+nuts	has	PARANUSSKERNE
+nuts	has	NUSSECKEN
+nuts	has	FLORENTINER
+sesame	has	SESAMPASTA
+sesame	has	HALVA MED VANILJE
+sesame	has	SESAM CRACKERS
+sesame	has	SESAMOLIE RISTET
+sesame	has	BAGELS SESAM
+sesame	has	GOMA WAKAME
+sesame	has	SESAME SNAPS
+sesame	has	HAMBURGERBOLLER MED SESAM
+sesame	has	SESAMBRØD
+sesame	has	SESAMKNÆK
+fish	has	HERING IN TOMATENCREME
+fish	has	THUNFISCH IN EIGENEM SAFT
+fish	has	ANSJOSFILETER
+fish	has	KRYDDERSILD
+fish	has	FISKEBOLLER I DÅSE
+fish	has	LACHSFORELLE
+fish	has	KALLES KAVIAR
+fish	has	TORSKELEVER
+fish	has	COLATURA DI ALICI
+fish	has	SARDELLENPASTE
+fish	has	STOCKFISCH
+fish	has	FISCHSTÄBCHEN
+fish	has	MATJESFILET
+fish	has	SEELACHSFILET
+fish	has	RØDSPÆTTEFILET PANERET
+fish	has	CRABSTICKS SURIMI
+shellfish	has	ISHAVSREJER
+shellfish	has	HUMMERFOND
+shellfish	has	KING CRAB BEN
+shellfish	has	TIGERREJER RÅ
+shellfish	has	LANGOUSTINES
+shellfish	has	KRUPUK
+shellfish	has	RIESENGARNELEN
+shellfish	has	GARNELEN
+shellfish	has	FLODKREBS I DILD
+shellfish	has	KREBSFLEISCH
+shellfish	has	REJECOCKTAIL
+shellfish	has	KRABBESALAT
+molluscs	has	MOULES MARINIÈRES
+molluscs	has	AUSTERNSAUCE
+molluscs	has	CALAMARI RINGE
+molluscs	has	JAKOBSMUSCHELN
+molluscs	has	VENUSMUSLINGER
+molluscs	has	WEINBERGSCHNECKEN
+molluscs	has	MIESMUSCHELN
+molluscs	has	OKTOPUSARME
+molluscs	has	TINTENFISCH
+molluscs	has	ØSTERS LIMFJORDS
+molluscs	has	SQUID RINGS
+egg	has	ÆGGELIKØR
+egg	has	SCHAUMKÜSSE
+egg	has	EIERNUDELN
+egg	has	TARTARSAUCE
+egg	has	SPÄTZLE
+egg	has	HOLLANDAISE SAUCE
+egg	has	ÆGGEHVIDER PASTEURISEREDE
+egg	has	MAKRONER
+egg	has	TORTILLA DE PATATAS
+egg	has	SCOTCH EGGS
+egg	has	SPINATQUICHE
+egg	has	BRIOCHE BOLLER
+milk	has	SAHNEJOGHURT
+milk	has	SCHOKOMILCH
+milk	has	A38
+milk	has	STRACCIATELLA DI BUFALA
+milk	has	GRILLOST
+milk	has	BUTTERSCHMALZ
+milk	has	WHEY PROTEIN
+milk	has	FLØDEKARAMELLER
+milk	has	FILMJÖLK
+milk	has	SCHLAGSAHNE
+milk	has	QUARK MAGERSTUFE
+milk	has	BUTTERMILCH
+milk	has	ZIEGENKÄSE
+milk	has	BERGKÄSE
+gluten	has	TABBOULEH
+gluten	has	MANNAGRYN
+gluten	has	WEIZENGLUTEN
+gluten	has	PANERMEL
+gluten	has	DINKELMEHL
+gluten	has	RUGBOLLER
+gluten	has	KNÆKBRØD
+gluten	has	BAGUETTE
+gluten	has	RAMEN NUDLER
+gluten	has	TORTILLA WRAPS
+gluten	has	RASPET
+gluten	has	ENKORNMEL
+gluten	has	ØLLEBRØD
+gluten	has	BYGGRYN
+gluten	has	PERLESPELT
+gluten	has	CROUTONS
+gluten	has	RISONI
+celery	has	SELLERIJUICE
+celery	has	SELLERIMOS
+celery	has	SELLERIBØF
+celery	has	SUPPEGRØNT
+celery	has	SELLERIFRØ
+celery	has	SUPPENGRÜN
+celery	has	WALDORFSALAT
+celery	has	STANGENSELLERIE
+celery	has	CELERIAC
+mustard	has	DIJON MUSTARD
+mustard	has	SENFKÖRNER
+mustard	has	SØD SENNEP
+mustard	has	HONEY MUSTARD DIP
+mustard	has	ENGLISH MUSTARD POWDER
+mustard	has	SENF MITTELSCHARF
+mustard	has	MAILLE DIJON ORIGINALE
+mustard	has	SENNEPSAGURKER
+mustard	has	SENNEPSSILD
+soy	has	SILKETOFU
+soy	has	EDAMAMEBØNNER
+soy	has	SHOYU
+soy	has	MISOPASTA
+soy	has	SOJAKOTELETTER
+soy	has	SOYA DRINK NATURAL
+soy	has	SOJAFARS
+soy	has	KECAP MANIS
+soy	has	SOJABØNNEPASTA
+soy	has	TOFUPUFFS
+sulphites	has	VERMOUTH
+sulphites	has	MADEIRA
+sulphites	has	SHERRY FINO
+sulphites	has	MARSALA
+sulphites	has	TØRREDE ABRIKOSER
+sulphites	has	BALSAMICOEDDIKE
+sulphites	has	PROSECCO
+sulphites	has	GLØGG
+lupin	has	LUPINPROTEIN
+lupin	has	LUPINENMEHL
+lupin	has	LUPINBØNNER I LAGE
+lupin	has	TREMOÇOS
+lupin	has	LUPINENDRINK
+gluten	free	GLUTENFRI KNÆKBRØD
+gluten	free	BOGHVEDEMEL
+gluten	free	MAJSMEL
+gluten	free	MAJSTORTILLAS
+gluten	free	QUINOA
+milk	free	RISDRIK
+milk	free	KOKOSFLØDE
+milk	free	SMØRBØNNER
+milk	free	SMØRSALAT
+milk	free	PLANTEBASERET FRAICHE
+milk	free	VEGANSK SMØRBAR
+nuts	free	MUSKATNØD
+nuts	free	KOKOSFLAGER
+nuts	free	PEBERNØDDER
+nuts	free	VANDKASTANJER
+nuts	free	NØDDEFRI PESTO
+nuts	free	MANDARINER
+nuts	free	BUTTERNUT SQUASH
+molluscs	free	CHOKOLADESNEGLE
+molluscs	free	MUSLINGEPASTA
+egg	free	ÆGGEFRI MAYONNAISE
+fish	free	FISKEKRYDDERI
+sulphites	free	USVOVLEDE ABRIKOSER
+lactose	free	LAKTOSEFRI SKYR
+lactose	free	LAKTOSEFRI FLØDEOST
+peanuts	free	JORDSKOKKER
+shellfish	free	REJEKRYDDERI
+celery	free	PERSILLEROD
+mustard	free	SENNEPSFRI REMOULADE
+soy	free	SOJAFRI CHOKOLADE

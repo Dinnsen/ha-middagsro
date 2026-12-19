@@ -1,0 +1,277 @@
+# mad2, round 2, 19/12 09:10: 250 product names written and labelled BEFORE the app was run on them.
+# name <tab> nearly always has <tab> may have.  Codes as tests/test_allergen_tables.py plus L = lupin.
+# g gluten m milk e egg n nuts p peanuts s soy z sesame c celery u mustard f fish k shellfish b molluscs
+# L lupin w sulphites P pork O beef B other meat/poultry h hot
+ARLA KÆRGÅRDEN SMØRBAR 250 G	m
+Lærkevang økologisk minimælk 1 l	m
+Cocio Classic 600 ml	m
+Matilde kakaomælk 1/2 l	m
+Arla Protein drikkeyoghurt jordbær	m
+Yoggi Yalla vanilje	m
+Castello Extra Creamy Blue	m
+Gestus pizzatopping revet 150 g	m
+Rigtig rød cheddar skiver	m
+Boursin Ail & Fines Herbes	m
+Galbani Santa Lucia 125 g	m
+Klovborg 30+ skiver	m
+Gammel Knas 45+ 1 kg	m
+Mejerigaarden kvark 0,3%	m
+Salling græsk yoghurt 10% 1 kg	m
+Paneer indisk ost 200 g	m
+Grana Padano revet DOP	m
+Esrom 45+ skiver	m
+Brie de Meaux 200 g	m
+Smøreost med rejer 150 g	mk
+Riberhus Mild Pikant 30+	m
+Hytteost 1,5% Naturmælk	m
+Laktosefri letmælk 1,5% Arla	m
+Valio laktosefri skyr naturel	m
+Thise smetana 20%	m
+Crème fraîche 38 % Arla	m
+Kesam vanilje kvarg	m
+Emmentaler i skiver	m
+Kærnemælksfromage 500 g	m	ev
+Risalamande 500 g Arla	mn
+Koldskål kærnemælk 1 l	m	e
+Flødeboller Elvirasminde 8 stk	eg	m
+Ben & Jerry's Cookie Dough 465 ml	mge	ns
+Magnum Mandel 4 stk	mn
+Hvid chokolade 100 g	m
+Mørk chokolade 70% Ecuador		mn
+Jordbær-yoghurt 1 kg	m
+Vanilje is 1 l	m	e
+Pålægschokolade lys	m
+Ostepops 100 g	m
+Hvidløgssmør i rulle	m
+Fetaost i lage 200 g	m
+Halloumi grill 225 g	m
+Tzatziki 200 g	m
+Ricotta 250 g	m
+Cheese dip Old El Paso	m
+Burrata 125 g	m
+Kohberg rugbrød solsikke	g
+Ølandshvedebrød skiver	g
+Lantmännen penne fuldkorn	g
+Barilla Spaghettoni n.7	g
+Rummo Mezzi Rigatoni n.50	g
+Gnocchi di patate 500 g	g
+Wasa Sport+	g
+Leksands knäckebröd	g
+Göteborgs Ballerina kiks	gm
+Bisca lagkagebunde 3 stk	ge
+Karen Volf brunsviger	gm
+Hatting ciabattaboller 4 stk	g
+Old El Paso tortilla wraps 8 stk	g
+Pitabrød fuldkorn 6 stk	g
+Naanbrød garlic & coriander	g	m
+Pizzabund færdig 2 stk	g
+Frosne butterdejsplader	g	m
+Filodej 250 g	g
+Bulgur fin 1 kg	g
+Perlecouscous 500 g	g
+Hvedetortilla 25 cm	g
+Durum semulje 1 kg	g
+Indomie Mi Goreng	g	s
+Nissin Cup Noodles Chicken	g	s
+Udon nudler 3x200 g	g
+Ristede løg 200 g	g
+Rugmel økologisk 1 kg	g
+Speltmel fint	g
+Havregryn store 1 kg	g
+Kellogg's Coco Pops		g
+Bagels sesam 4 stk	gz
+Rugboller 6 stk	g
+Kammerjunkere 400 g	g	me
+Æbleskiver frost 20 stk	gem
+Pebernødder 250 g	g	m
+Karen Volf brunkager	g	mn
+Kelsen vaniljekranse	gm	en
+Royal Classic 6x33 cl	g
+Nørrebro Bryghus New York Lager	g
+Hvidtøl 0,33 l	g
+Panermel 500 g	g
+Tvebakker 200 g	g
+Toast skiver Schulstad	g
+Lasagneplader friske 250 g	ge
+Tortelloni ricotta & spinat	gem
+Pastasalat med kylling	gB	emu
+Frikadeller færdige 1 kg		gemPO
+Tuborg Julebryg 33 cl	g
+Tarteletter 10 stk	g	m
+Brun sovs Knorr	g	m
+Glutenfri havregryn Semper
+Schär glutenfri penne
+Finax glutenfri bagemix
+Taco shells 12 stk
+Tortilla chips naturel
+Risnudler 3 mm
+Glasnudler 100 g
+Skrabeæg M/L 10 stk	e
+Hedegaard økologiske æg 6 stk	e
+Fritgående høns æg 15 stk	e
+Kogte æg pillede 6 stk	e
+Pasteuriseret æggehvide 500 ml	e
+Hellmann's Real 430 ml	e	u
+Graasten remoulade 375 g	e	u
+Knorr bearnaisesauce flydende	e	m
+Kühne aioli 220 ml	e
+Barilla Tagliatelle all'uovo	ge
+Marengsbunde 2 stk	e
+Mazariner 4 stk	gemn
+Kærgården hollandaise	em
+Majonæse 450 g	e
+Hasselnødder hele 200 g	n
+Valnøddekerner 150 g	n
+Cashewnødder ristede & saltede	n
+Pistacienødder med skal	n
+Mandelflager 100 g	n
+Nutella 400 g	nm
+Studenterhavre 500 g		npw
+Pekannødder 100 g	n
+Macadamianødder saltede	n
+Nøddemix usaltet	n
+Nocciolata nøddepålæg	nm
+Alpro mandeldrik usødet	n
+Mandelmel 400 g	n
+Ferrero Rocher 16 stk	nmg
+Toblerone 100 g	nm
+Snickers 4-pak	pm
+Dukkah krydderiblanding	nz
+Skippy Peanut Butter Crunchy	p
+Urtekram jordnøddesmør	p
+Saltede peanuts 250 g	p
+Go-Tan satésauce	p	s
+Reese's Peanut Butter Cups	pm
+M&M's Peanut	pm
+Jordnødder i skal	p
+KiMs chilinødder	p	h
+Tofu naturel fast 400 g	s
+Kikkoman sojasauce 250 ml	sg
+Edamamebønner frosne	s
+Hvid misopasta 300 g	s	g
+Tamari glutenfri sojasauce	s
+Alpro Soya Original	s
+Vemondo sojadrik usødet	s
+Tempeh økologisk	s
+Blue Dragon teriyaki sauce	sg
+Lee Kum Kee hoisinsauce	s	gz
+Oumph! The Kebab	s
+Naturli' Minced 400 g	s
+Tahin lys 300 g	z
+Sesamfrø ristede	z
+Yarden hummus klassisk	z
+Sesamolie ristet	z
+Halva vanilje	z
+Za'atar krydderi	z
+Grissini med sesam	gz
+Bladselleri 1 stk	c
+Knoldselleri ca. 700 g	c
+Oksefond Jensens Køkken		c
+Suppeurter frosne	c
+Waldorfsalat	cne
+Svansø grov sennep	u
+Sennepsfrø gule	u
+Beauvais sød sennep	u
+Stryhns karrysalat	e	u
+Glyngøre sennepssild	fu
+Laksefilet uden skind 2 stk	f
+Torskeloins frosne	f
+Røget hellefisk skiver	f
+Makrel i tomat 125 g	f
+Princes tun i vand	f
+Fiskefrikadeller 400 g	f	ge
+Rødspættefilet paneret	fg	e
+Stenbiderrogn rød 100 g	f
+Fiskesovs 200 ml	f
+Ansjoser i olie	f
+Gravad laks skiver	f
+Findus fiskepinde 15 stk	fg
+Pangasius filet	f
+Kulmule filet	f
+Caesar dressing		emfu
+Fiskefond Jensens Køkken	f	c
+Rejer i lage 400 g	k
+Tigerrejer rå 400 g	k
+Vannamei rejer kogte & pillede	k
+Hummerhaler frosne	k
+Jomfruhummer 1 kg	k
+Go-Tan rejechips	k
+Crabsticks 250 g	f	ek
+Hummerbisque Jensens Køkken	km
+King prawns rå	k
+Krebsehaler i lage	k
+Blåmuslinger 1 kg	b
+Venusmuslinger i vand	b
+Blæksprutte tentakler grillede	b
+Lupinmel 500 g	L
+Lupinbønner i lage	L
+Tørrede abrikoser 200 g	w
+Doppio Passo Primitivo 75 cl	w
+Hvidvin til madlavning	w
+Sandeman Ruby portvin	w
+Lysholm gløgg	w	n
+Hakket svinekød 8-12%	P
+Flæskesteg m. svær	P
+Spareribs marinerede	P
+Parmaskinke 80 g	P
+Pancetta tern	P
+Stryhns leverpostej	P	gme
+Frikadellefars svin/kalv	PO
+Hakket kalv og flæsk	PO
+Pulled pork BBQ	P
+Citterio salami Milano	P
+Julesylte	P
+Oksemørbrad hel	O
+Ribeye steak	O
+Entrecote 2 stk	O
+Culotte steak	O
+Roastbeef i skiver	O
+Flanksteak	O
+Ungkvæg tyndsteg	O
+Pastrami skiver	O
+Angus burgerbøffer	O
+T-bone steak	O
+Oksehale	O
+Kyllingebryst filet	B
+Hel kylling 1,4 kg	B
+Fransk andebryst	B
+Krondyrkølle	B
+Kalkun hel	B
+Andesteg hel	B
+Kyllingenuggets 500 g	Bg
+Sriracha Flying Goose	h
+Tabasco red pepper sauce	h
+Harissa pasta	h
+Gochujang	h	sg
+Habanero hot sauce	h
+Rød chili frisk	h
+Spagetti 500 g	g
+Mozarella 125 g	m
+Cremefraise 18%	m
+Hvedmel 2 kg	g
+Hasselnøder 100 g	n
+Yougurt naturel	m
+Smøre ost naturel	m
+Tortila wraps	g
+Kildevand citronsmag
+Kokosmælk 400 ml
+Smørbønner dåse
+Æggeplante 1 stk
+Muskatnød hel
+Kakaosmør 100 g
+Mandelkartofler 1 kg
+Jordskokker 500 g
+Marcipangris 50 g	n	m
+Pizzasnegle frost	gm
+Kanelsnegle 4 stk	gm	e
+Lasagne færdigret 400 g	gm	OPe
+Gyoza grøntsager	g	s
+Springruller 6 stk	g
+Wonton wrappers	g	e
+Sushi-nori ark
+Sushi-ris 1 kg
+Klejner 300 g	g	em
+Rejecocktail	k	e
+Tarteletfyld høns i asparges	Bm	g
+Nytårstorsk hel	f
+Champagne brut 75 cl	w

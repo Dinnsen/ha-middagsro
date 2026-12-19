@@ -20,22 +20,22 @@ from datetime import timedelta
 import logging
 import re
 from typing import TYPE_CHECKING, Any
-import uuid
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .api import RemaError, ShoppingListItem
-from .baskets import ShopMatcher, async_find, async_transfer
-from .chains import REMA_ID, async_add_offer, async_cheaper, async_put_in_shop
+from .baskets import ShopMatcher, async_find, async_not_for_us, async_transfer
+from .chains import _AT_CHAIN, REMA_ID, async_add_offer, async_cheaper, async_put_in_shop
 from .const import DOMAIN
 from .errors import _invalid
-from .etilbud import NOTE_SEP, came_from, etilbud_list, last_day
+from .etilbud import NOTE_SEP, NOWHERE, came_from, etilbud_list, last_day, leave
 from .matching import needs_review
 from .mealplan import list_entry, on_a_list, waiting_dishes
 from .messages import async_danish
-from .safety import stop_unsafe
+from .needs import async_sync
+from .safety import async_clear, is_unsafe, sent_name, stop_unsafe
 from .store_client import REMA, store_name, store_of
 
 if TYPE_CHECKING:
@@ -43,6 +43,9 @@ if TYPE_CHECKING:
     from .mealplan import MealPlanner
 
 _LOGGER = logging.getLogger(__name__)
+
+# How long the panel tells what was let go after a day without an answer (needs.py).
+GAVE_UP_SHOWN = timedelta(days=2)
 _EMPTIED = f"{DOMAIN}_emptied"
 # Something on the shop's list is from a plan this recent, or the family's own.
 _PLAN_DAYS = 21
@@ -119,14 +122,18 @@ async def async_to_shop(
             and line.get("buy_at") == dealer_id
             and not any(line.get(key) for key in ("bought", "skipped", "cart"))
         ]
-        stop_unsafe(lines)
+        lines = await async_clear(planner, lines, plan=plan)
         matcher = ShopMatcher(planner, target.runtime_data.client)
         products: dict[str, int] = {}
+        refused: dict[str, str] = {}
         for line in lines:
             if line.get("chain_product_id"):
                 products[line["id"]] = int(line["chain_product_id"])
             elif found := await async_find(matcher, _wanted(line)):
-                products[line["id"]] = int(found["product"]["id"])
+                if why := await async_not_for_us(planner, line, found, target):
+                    refused[line["id"]] = f"{line['name']} ({found['product']['name']}: {why})"
+                else:
+                    products[line["id"]] = int(found["product"]["id"])
         known = [line for line in lines if line["id"] in products]
         sent = known
         if store_of(target.data) == REMA:
@@ -137,7 +144,7 @@ async def async_to_shop(
                         **(
                             {"product_id": products[line["id"]]}
                             if line["id"] in products
-                            else {"name": str(line.get("chain_heading") or line["name"])}
+                            else {"name": _by_name(planner, line, refused)}
                         ),
                         "amount": int(line.get("packages") or 1),
                     }
@@ -156,6 +163,7 @@ async def async_to_shop(
                     }
                     for line in known
                 ],
+                judged=True,
             )
             lost = set(result["failed"])
             sent = [line for line in known if products[line["id"]] not in lost]
@@ -169,8 +177,16 @@ async def async_to_shop(
     return {
         "store": store_name(store_of(target.data)),
         "sent": len(sent),
-        "missing": [str(line["name"]) for line in lines if line not in sent],
+        "missing": [
+            refused.get(line["id"]) or str(line["name"]) for line in lines if line not in sent
+        ],
     }
+
+
+def _by_name(planner: MealPlanner, line: dict[str, Any], refused: dict[str, str]) -> str:
+    """A line written on a list by its name: the other shop's product that was refused is
+    not named, and the word the family can't do without is kept ("Pesto (glutenfri)")."""
+    return sent_name(line, planner.store.settings, bare=line["id"] in refused)
 
 
 # ------------------------------------------------------------------ from the plan's basket
@@ -218,7 +234,30 @@ def lists(planner: MealPlanner) -> dict[str, Any]:
             if not _counts(plan, line) or (line.get("sent") and not line.get("etilbud")):
                 continue
             lines.append({k: v for k, v in line.items() if k != "alternatives"} | {"came": about})
-    return {"weeks": sorted(weeks, key=lambda w: str(w["start"])), "lines": lines}
+    return {
+        "weeks": sorted(weeks, key=lambda w: str(w["start"])),
+        "lines": lines,
+        **_waiting_for_shop(planner),
+    }
+
+
+def _waiting_for_shop(planner: MealPlanner) -> dict[str, Any]:
+    """What the family must know of the shop's list: what is still on it until the shop
+    answers (``unlisting``: left the plan), and what was let go after a day (needs.py)."""
+    since = (dt_util.now() - GAVE_UP_SHOWN).isoformat()
+    plans = list(recent_plans(planner))
+    unlisting = [
+        {"name": line["name"], "plan_id": plan["id"]}
+        for plan in plans
+        for line in plan.get("unlisting") or []
+    ]
+    gave_up = [
+        name
+        for plan in plans
+        if str((plan.get("list_gave_up") or {}).get("at") or "") >= since
+        for name in plan["list_gave_up"].get("names") or []
+    ]
+    return {"unlisting": unlisting, "gave_up": list(dict.fromkeys(gave_up))}
 
 
 async def async_list(
@@ -267,6 +306,14 @@ async def async_list(
                     pick.get("packages"),
                 )
             line["listed"] = stamp
+        # What is bought in the other shop is another product: looked at as that too.
+        planner.store.mark(plan)
+        if any(is_unsafe(line) for line in chosen):
+            for line in chosen:
+                line.pop("listed", None)
+            await planner.store.async_save()
+            planner._notify()
+            stop_unsafe(chosen)
         plan["last_listed"] = {"at": stamp, "lines": before}
         update_total(plan)
         await planner.store.async_save()
@@ -279,7 +326,6 @@ async def async_unlist_last(entry: RemaConfigEntry, plan_id: str) -> int:
 
     What has been sent to an app or is bought since stays where it is.
     """
-    from .planedit import update_total  # noqa: PLC0415
 
     planner = entry.runtime_data.planner
     plan = planner.store.get_plan(plan_id)
@@ -287,15 +333,25 @@ async def async_unlist_last(entry: RemaConfigEntry, plan_id: str) -> int:
         raise _invalid("plan_not_found")
     before = {line["id"]: line for line in (plan.get("last_listed") or {}).get("lines") or []}
     count = 0
-    for n, line in enumerate(plan["shopping"]):
+    for line in plan["shopping"]:
         there = any(line.get(key) for key in ("sent", "bought", "done", "cart", "cleared"))
         if line.get("id") in before and not there and not (line.get("etilbud") or {}).get("on"):
-            plan["shopping"][n] = before[line["id"]]
+            # In the basket again, as it was there; what was changed since stays.
+            then = before[line["id"]]
+            if line.get("home_packages"):
+                line["packages"] = line["home_packages"]
+            for key in ("listed", "skipped", "home_packages", *_AT_CHAIN):
+                line.pop(key, None)
+                if key in then:
+                    line[key] = then[key]
+            price = (line.get("product") or line.get("avis_item") or {}).get("price")
+            if price is not None and not line.get("buy_at"):
+                line["cost"] = round(float(price) * int(line.get("packages") or 1), 2)
             count += 1
     if not count:
         raise ValueError("Varerne er sendt videre eller købt. Ret dem under Lister.")
     plan.pop("last_listed", None)
-    update_total(plan)
+    await async_sync(planner, plan)
     await planner.store.async_save()
     planner._notify()
     return count
@@ -390,7 +446,7 @@ async def async_buy_in(
     ``item``: {plan_id, line_id}, {item_id} (the shop's own list) or {client_id}
     (eTilbudsavis). It is on the new shop's list here, to be sent from there.
     """
-    from .planedit import async_add_text, update_total  # noqa: PLC0415
+    from .planedit import async_add_text  # noqa: PLC0415
 
     data = entry.runtime_data
     planner = data.planner
@@ -398,6 +454,7 @@ async def async_buy_in(
     home = not dealer_id or dealer_id == planner.dealer_id
     plan: dict[str, Any] | None = None
     line: dict[str, Any] | None = None
+    more: list[tuple[dict[str, Any], dict[str, Any]]] = []  # that are on the same item
     name, count = "", 1
     if item.get("line_id"):
         plan = planner.store.get_plan(str(item.get("plan_id")))
@@ -422,25 +479,28 @@ async def async_buy_in(
         if here is not None:
             name = here.name.capitalize() if here.name.isupper() else here.name
             count = here.amount
-            plan, line = _sent_lines(planner, items).get(here.id, (None, None))
+            if found := _lines_of(planner, items).get(here.id):
+                (plan, line), *more = found
+                count = max(1, here.amount - sum(int(x.get("packages") or 1) for _p, x in more))
     if line is None and not name:
         raise _invalid("line_not_found")
     ref = (line or {}).get("etilbud") or {}
     if line is not None and plan is not None:
         if count > 1 and not item.get("line_id"):
             line["packages"] = count
-        line.pop("sent", None)
-        line.pop("etilbud", None)
-        await async_put_in_shop(
-            planner,
-            line,
-            None if home else dealer_id,
-            offer.get("price"),
-            offer.get("heading"),
-            offer.get("offer_id"),
-            offer.get("packages"),
-        )
-        update_total(plan)
+        for its_plan, one in [(plan, line), *more]:
+            leave(one, NOWHERE)  # to be sent from the new shop's list
+            one.pop("sent", None)
+            await async_put_in_shop(
+                planner,
+                one,
+                None if home else dealer_id,
+                offer.get("price"),
+                offer.get("heading"),
+                offer.get("offer_id"),
+                None if more else offer.get("packages"),
+            )
+            await async_sync(planner, its_plan)
         await planner.store.async_save()
     else:
         latest = planner.store.latest_plan
@@ -472,30 +532,70 @@ def _sent_lines(
     planner: MealPlanner, items: list[ShoppingListItem]
 ) -> dict[int, tuple[dict[str, Any], dict[str, Any]]]:
     """The plan and line each item on the shop's list came from, the newest plan first."""
+    return {key: found[0] for key, found in _lines_of(planner, items).items()}
+
+
+def _same(item: ShoppingListItem, put: dict[str, Any]) -> bool:
+    """Is an item on the shop's list the one a line puts there (list_entry)?"""
+    if put.get("product_id"):
+        return bool(item.product_id == put["product_id"])
+    name = str(put.get("name") or "").strip().casefold()
+    return not item.product_id and item.name.strip().casefold() == name
+
+
+def _lines_of(
+    planner: MealPlanner, items: list[ShoppingListItem]
+) -> dict[int, list[tuple[dict[str, Any], dict[str, Any]]]]:
+    """Every plan and line an item on the shop's list came from: two weeks' milk, or what
+    was sent first and the rest of it later, is one item there."""
     plans = sorted(recent_plans(planner), key=lambda p: str(p["start_date"]), reverse=True)
-    found: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+    found: dict[int, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
+    room = {item.id: item.amount for item in items}
     for plan in plans:
         for line in plan.get("shopping") or []:
             if not line.get("sent") or line.get("buy_at") or line.get("etilbud"):
                 continue
             put = list_entry(line)
-            name = str(put.get("name") or "").strip().casefold()
-            for item in items:
-                if item.id not in found and (
-                    item.product_id == put["product_id"]
-                    if put.get("product_id")
-                    else not item.product_id and item.name.strip().casefold() == name
-                ):
-                    found[item.id] = (plan, line)
+            same = [item for item in items if _same(item, put)]
+            if same:  # there twice: each line is the one that has room for it
+                item = next((i for i in same if room[i.id] > 0), same[0])
+                room[item.id] -= int(put.get("amount") or 1)
+                found.setdefault(item.id, []).append((plan, line))
     return found
 
 
 def list_origins(planner: MealPlanner, items: list[ShoppingListItem]) -> dict[int, dict[str, Any]]:
-    """What the panel shows of where the items on the shop's list came from."""
-    return {
-        key: {**came_from(plan, line), "replaced": is_replaced(planner, plan)}
+    """What the panel shows of where the items on the shop's list came from. ``waits``:
+    the shop didn't answer about it yet; ``leaving``: its line left the plan, and it is
+    taken off when the shop answers (needs.py)."""
+    found = {
+        key: {
+            **came_from(plan, line),
+            "replaced": is_replaced(planner, plan),
+            **{k: line[k] for k in ("has", "may") if line.get(k)},
+            # What the plan counted it at, and from which day (an offer that starts later):
+            # the list shows the plan's price until then, so the two pages agree.
+            "cost": line.get("cost"),
+            "packages": line.get("packages"),
+            "price_day": line.get("buy_from") or plan.get("start_date"),
+            **({"waits": True} if waits(line) else {}),
+        }
         for key, (plan, line) in _sent_lines(planner, items).items()
     }
+    for plan in recent_plans(planner):
+        for line in plan.get("unlisting") or []:
+            put = list_entry(line)
+            if item := next((i for i in items if _same(i, put)), None):
+                found[item.id] = {**(found.get(item.id) or came_from(plan, line)), "leaving": True}
+    return found
+
+
+def waits(line: dict[str, Any]) -> bool:
+    """Is a line waiting for the shop to answer (stuck, taking, put_again, sending)?"""
+    return any(
+        line.get(key) is not None and line.get(key) is not False  # ``taking`` 0: all of it
+        for key in ("stuck", "taking", "put_again", "sending")
+    )
 
 
 async def async_move(
@@ -524,6 +624,11 @@ async def async_move(
     return result
 
 
+def came_ids(items: list[dict[str, Any]]) -> set[str]:
+    """The client ids of items read from the list in eTilbudsavis."""
+    return {str(item["client_id"]) for item in items}
+
+
 async def _async_from_shared(
     hass: HomeAssistant, entry: RemaConfigEntry, target: RemaConfigEntry, client_ids: list[str]
 ) -> dict[str, Any]:
@@ -536,10 +641,26 @@ async def _async_from_shared(
     matcher = ShopMatcher(planner, data.client) if data.client.has_prices else None
     moves: list[tuple[str, dict[str, Any], dict[str, Any] | None]] = []
     missing: list[str] = []
+    # Noted before the first write (how many the shop's list should have then), so a new
+    # try after a lost answer, or one whose last step failed, doesn't put them on twice.
+    returning: dict[str, Any] = shared.data.setdefault("returning", {})
+    there: list[str] = []
+    if moved := [c for c in client_ids if c in returning and c not in came_ids(items)]:
+        # On the shop's list, and off this one, the last time: only the answer was lost.
+        await shared.async_moved(moved)
+        for client_id in moved:
+            returning.pop(client_id, None)
+        await shared.async_save()
+    known = None
+    if any(item["client_id"] in returning for item in items):
+        known = await data.client.async_get_primary_list()
     for item in items:
         line = came.get(item["client_id"])
+        shop = (line.get("buy_at") or planner.dealer_id) if line is not None else item["shop"]
+        if shop != (planner.dealer_id if target is entry else dealer_of(target)):
+            continue  # another shop's (a phone that wasn't up to date): it stays here
         name = item["name"].split(NOTE_SEP)[0]
-        put: dict[str, Any] = {"amount": item["count"], "transfer_id": f"move:{uuid.uuid4()}"}
+        put: dict[str, Any] = {"amount": item["count"], "transfer_id": f"move:{item['client_id']}"}
         product = None
         if line is not None and not line.get("buy_at") and target is entry:
             put = {**list_entry(line), **put}
@@ -553,20 +674,34 @@ async def _async_from_shared(
                 wanted = _wanted(line or {"id": item["client_id"], "name": name})
                 found = await async_find(matcher, {**wanted, "packages": item["count"]})
                 # The family's own words: only a product that surely is it.
-                if found and (line is not None or found["confidence"] == "high"):
+                if (
+                    found
+                    and (line is not None or found["confidence"] == "high")
+                    and not await async_not_for_us(planner, line or {"name": name}, found, target)
+                ):
                     product = found["product"]["id"]
             put |= {"product_id": int(product)} if product else {"name": name}
         if cart and not put.get("product_id"):
             missing.append(name)
             continue
+        note = returning.get(item["client_id"])
+        if note is not None and known is not None and known.held(put) >= int(note):
+            there.append(item["client_id"])  # it got there the last time
+            continue
         moves.append((item["client_id"], put, line))
-    there: list[str] = []
     ids = {id(put): client_id for client_id, put, _line in moves}
+
+    async def noted(puts: list[dict[str, Any]]) -> None:
+        for put in puts:
+            returning[ids[id(put)]] = put["want"]
+        await shared.async_save()
+
     try:
         if moves:
             await data.shopping_list.async_add_items(
                 [put for _client_id, put, _line in moves],
                 lambda put: there.append(ids[id(put)]),
+                noted,
             )
     finally:
         stamp = dt_util.now().isoformat()
@@ -576,6 +711,9 @@ async def _async_from_shared(
                 if put.get("product_id"):
                     line["chain_product_id"] = put["product_id"]
         await shared.async_take(there)
+        for client_id in there:
+            returning.pop(client_id, None)
+        await shared.async_save()
     return {"moved": len(there), "missing": missing}
 
 
@@ -593,12 +731,20 @@ async def _async_to_shared(
     here = data.shopping_list.data.items if data.shopping_list.data else []
     rows: list[tuple[dict[str, Any] | None, dict[str, Any]]] = []
     takes: list[dict[str, Any]] = []
+    keys: list[str] = []  # each row as the shop has it: the same in a new try
     if target is entry:
         items = [item for item in here if item.id in item_ids and not item.bought]
-        came = _sent_lines(planner, here)
+        came = _lines_of(planner, here)
         for item in items:
-            plan, line = came.get(item.id, (None, None))
-            if line is None:
+            if lines := came.get(item.id):
+                # Each line is followed there by itself.
+                rest = item.amount - sum(int(x.get("packages") or 1) for _p, x in lines)
+                for n, (its_plan, one) in enumerate(lines):
+                    rows.append((its_plan, one))
+                    count = int(one.get("packages") or 1) + (rest if n == 0 else 0)
+                    takes.append({"id": item.id, "amount": max(1, count)})
+                    keys.append(f"{dealer_id}:{item.id}:{n}")
+            else:
                 name = item.name.capitalize() if item.name.isupper() else item.name
                 line = {
                     "name": name,
@@ -609,13 +755,17 @@ async def _async_to_shared(
                         "is_on_discount": item.is_on_discount,
                     },
                 }
-                plan = None
-            rows.append((plan, line))
-            takes.append({"id": item.id, "amount": item.amount})
+                rows.append((None, line))
+                takes.append({"id": item.id, "amount": item.amount})
+                keys.append(f"{dealer_id}:{item.id}:0")
     else:
         for plan in planner.store.plans:
             for line in plan.get("shopping") or []:
-                if line.get("id") in line_ids and line.get("cart"):
+                if (
+                    line.get("id") in line_ids
+                    and line.get("cart")
+                    and line.get("buy_at") == dealer_id
+                ):
                     rows.append((plan, line))
                     takes.append(
                         {
@@ -624,18 +774,44 @@ async def _async_to_shared(
                             "amount": int(line.get("packages") or 1),
                         }
                     )
+                    keys.append(f"{dealer_id}:line:{line['id']}")
     if not rows:
         raise HomeAssistantError("Varerne er ikke længere på listen.")
-    there = await etilbud_list(hass).async_bring(
-        planner, dealer_id, rows, [take["amount"] for take in takes]
-    )
+    shared = etilbud_list(hass)
+    there = await shared.async_bring(planner, dealer_id, rows, [t["amount"] for t in takes], keys)
     if target is entry:
-        await data.shopping_list.async_remove_items([takes[n]["id"] for n in there])
+        # An item two lines share goes when both are there.
+        waits = {take["id"] for n, take in enumerate(takes) if n not in there}
+        moved = {takes[n]["id"] for n in there}
+        await data.shopping_list.async_remove_items(sorted(moved - waits))
+        for item in (i for i in here if i.id in moved & waits):
+            left = item.amount - sum(takes[n]["amount"] for n in there if takes[n]["id"] == item.id)
+            await data.shopping_list.async_change_item(item.id, amount=max(1, left))
     else:
-        for n in there:
-            rows[n][1].pop("cart", None)
-        await planner.store.async_save()
-        await data.shopping_list.async_take_items([takes[n] for n in there])
+        # Out of the basket. Noted first, so a new try after a lost answer doesn't take
+        # them out twice (coordinator.py).
+        picked = [(rows[n][1], takes[n]) for n in there]
+        for line, take in picked:
+            if line.get("taking") is not None:
+                take["until"] = line["taking"]
+
+        async def noted(_items: list[dict[str, Any]]) -> None:
+            for line, take in picked:
+                line["taking"] = take.get("until")
+            await planner.store.async_save()
+
+        try:
+            await data.shopping_list.async_take_items([take for _line, take in picked], noted)
+        finally:
+            for line, take in picked:
+                if take.get("state"):
+                    line.pop("cart", None)
+                    line.pop("taking", None)
+            await planner.store.async_save()
+    await shared.async_brought(keys[n] for n in there)
+    if len(there) < len(rows):
+        # The rest is where it was; a new try finds what got there (keys).
+        raise HomeAssistantError("Ikke alle varer kom over i eTilbudsavis. Prøv igen for resten")
     return {"moved": len(there), "missing": []}
 
 
@@ -712,7 +888,7 @@ async def async_empty(
     changed = 0
     stamp = dt_util.now().isoformat()
     for plan in plans:
-        kept = []
+        kept, so_far = [], changed
         for line in plan["shopping"]:
             mine = shop is None or (line.get("buy_at") or planner.dealer_id) == shop
             mine = mine and (only is None or line.get("id") in (only.get("line_ids") or []))
@@ -723,6 +899,8 @@ async def async_empty(
             changed += was != (bool(line.get("done")), line.get("cleared"))
             kept.append(line)
         plan["shopping"] = kept
+        if changed != so_far:
+            await async_sync(planner, plan)  # what is left out, is so for these dinners
         update_total(plan)
     if plans:
         await planner.store.async_save()
@@ -754,6 +932,8 @@ def _as_before(
                         line[key] = today[key]
                     else:
                         line.pop(key, None)
+            if then.get("cleared") and today.get("skipped") and not today.get("cleared"):
+                line["skipped"] = True  # emptied, and then left out by the family itself
         lines.append(line)
     old = {line["id"] for line in before}
     return [*lines, *(line for line in now if line["id"] not in old)]
@@ -761,7 +941,6 @@ def _as_before(
 
 async def async_undo_empty(hass: HomeAssistant, entry: RemaConfigEntry) -> None:
     """Put everything back that was just taken off, where it was."""
-    from .planedit import update_total  # noqa: PLC0415
 
     before: _Emptied | None = hass.data.get(_EMPTIED, {}).get(entry.entry_id)
     if before is None:
@@ -783,14 +962,16 @@ async def async_undo_empty(hass: HomeAssistant, entry: RemaConfigEntry) -> None:
                 line["etilbud"]["id"] = ids[line["etilbud"]["id"]]
         etilbud_list(hass).follow(plan_id, ids.values(), shopping)
         plan["shopping"] = _as_before(shopping, before.after.get(plan_id) or [], plan["shopping"])
-        update_total(plan)
+        for line in plan["shopping"]:
+            if line.get("sized") is False:
+                line["sized"] = True  # it is on the shop's list again
+        await async_sync(planner, plan)  # the dinners may be others now
     await planner.store.async_save()
     planner._notify()
 
 
 async def async_refill(entry: RemaConfigEntry, plan_id: str) -> int:
     """Put the planned items that were emptied back in the plan's basket. Returns how many."""
-    from .planedit import update_total  # noqa: PLC0415
 
     planner = entry.runtime_data.planner
     plan = planner.store.get_plan(plan_id)
@@ -801,8 +982,9 @@ async def async_refill(entry: RemaConfigEntry, plan_id: str) -> int:
         if (how := line.pop("cleared", None)) and how == "list":
             for key in ("skipped", "listed"):
                 line.pop(key, None)
+            line.pop("covers", None)
             count += 1
-    update_total(plan)
+    await async_sync(planner, plan)
     await planner.store.async_save()
     planner._notify()
     return count

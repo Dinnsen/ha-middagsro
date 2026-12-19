@@ -10,7 +10,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.middagsro import planedit as pe, recipes as rc, rema_recipes as rr
+from custom_components.middagsro import recipes as rc, rema_recipes as rr
 from custom_components.middagsro.api import RemaApiError
 from custom_components.middagsro.storage import clean_settings
 from homeassistant.core import HomeAssistant
@@ -129,6 +129,7 @@ def test_card_and_recipe() -> None:
         "image": "https://images.ctfassets.net/x/kylling.jpg?w=480&fm=webp&q=80",
         "servings": 4,
         "total_minutes": 30,
+        "time_about": False,
         "tags": ["Aftensmad"],
         "vegetarian": False,
         "ingredients": 4,
@@ -161,9 +162,6 @@ def test_card_and_recipe() -> None:
     assert [s["text"] for s in recipe["steps"]] == ["Kog risene.", "Steg kyllingen."]
     assert recipe["tip"] == "Server med frisk persille."  # last week's avis is left out
     assert rr.to_recipe(VEGGIE)["type"] == "vegetar"
-    assert rc.ingredient_texts(recipe)[2] == (
-        "olivenolie (REMA-vare: OLIVENOLIE 400 GR. / REMA 1000) (basisvare)"
-    )
 
 
 async def test_list_and_get(
@@ -241,25 +239,6 @@ async def test_collection_keeps_rema_links(
     )
     assert "image" not in odd
     assert odd["ingredients"] == [{"name": "salt", "amount": ""}]
-
-
-def test_swap_prompt_names_rema_products() -> None:
-    """The AI is told to search for the very product a REMA recipe is made for."""
-    plan = make_plan("p", start="2026-10-18")
-    kwargs: dict[str, Any] = {
-        "settings": clean_settings({}),
-        "plan": plan,
-        "day": plan["days"][0],
-        "dish": "Kylling",
-        "offer_lines": [],
-        "known_uses": True,
-    }
-    with_products = pe.build_swap_items_prompt(
-        **kwargs, ingredients=rc.ingredient_texts(rr.to_recipe(ENTITY))
-    )
-    assert "brug den vares navn som søgeord" in with_products
-    plain = pe.build_swap_items_prompt(**kwargs, ingredients=["600 g laks"])
-    assert "brug den vares navn som søgeord" not in plain
 
 
 async def test_commands(

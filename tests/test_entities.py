@@ -125,7 +125,7 @@ async def test_dinner_today(
     assert state.state == "Rester af spaghetti bolognese"
     assert state.attributes["leftovers"] is True
     assert state.attributes["tomorrow"] == "Kyllingewok med broccoli"
-    assert state.attributes["ingredients"] == ["500 g hakket oksekød"]
+    assert state.attributes["ingredients"] == []  # only to be warmed
     assert state.attributes["plan"] == "Madplan uge 42"
 
     freezer.move_to(NOW + timedelta(days=1))

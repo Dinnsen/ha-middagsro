@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .amounts import add_amounts, package_size, pieces_per_package, to_base
 from .api import Offer, Product
+from .gate import asked_for, in_offer, may_be, says_more, search_words, shop_words
 from .ingredients import FISH, MEAT, POULTRY, Spec, spec_for
 from .safety import is_unsafe
 from .words import (
@@ -136,36 +137,18 @@ _FRACTION_SIZE = re.compile(r"(\d+)\s*/\s*(\d+)\s*(kg|l|liter)\b", re.IGNORECASE
 _EXTRA_SIZE = re.compile(
     r"\+\s*\d+(?:[.,]\d+)?\s*(?:KG|GR|G|LTR|LITER|L|ML|CL|DL|STK)\b", re.IGNORECASE
 )
-# What makes an offer another thing than the plain item ("Røget laks" is not for
-# the oven, "oksekød med grønt" not plain mince), unless the line says so too.
-_MADE_OF = {
-    "røget", "røgede", "gravad", "gravet", "saltet", "saltede", "syltet", "syltede", "paneret",
-    "panerede", "marineret", "marinerede", "tørret", "tørrede", "brune", "brunede", "glas", "dåse",
-    "grønt", "lage",
-}  # fmt: skip
-_FRESH = {"fersk", "ferske", "frisk", "friske"}
 
 
 def offer_fits(line: dict[str, Any], offer: Offer) -> bool:
     """Is an avis offer for what a line asks for? The AI names it by number, and can
     take the wrong one (burger buns for the chicken breast)."""
-    asked = set(_tokens(f"{line.get('name') or ''} {line.get('search') or ''}"))
-    key = str(line.get("key") or line_spec(line).key or "")
-    heading = re.sub(r"^REMA 1000\s+", "", offer.heading.strip(), flags=re.IGNORECASE)
-    wanted = [
-        [w for w in _tokens(str(text or "")) if len(w) > 1 and w not in _NEUTRAL_WORDS]
-        for text in (line.get("search"), line.get("name"))
-    ]
-    fresh = bool(_FRESH & set(_tokens(heading)))
-    for part in re.split(r",|\beller\b", heading, flags=re.IGNORECASE):
-        words = set(_tokens(part))
-        if (words & _MADE_OF) - asked and not fresh:
-            continue
-        if (key and spec_for(part).key == key) or any(
-            w and (fit := name_fit(w, part))[0] == len(w) and fit[1] < 5 for w in wanted
-        ):
-            return True
-    return False
+    return in_offer(asked_for(line), offer.heading, offer_print(offer)) is not None
+
+
+def offer_print(offer: Offer) -> str:
+    """The small print of an offer, for what it says of the thing: its size, and the
+    words under the heading ("Frost")."""
+    return f"{offer.quantity or ''} / {offer.description or ''}"
 
 
 def avis_size(offer: Offer, kind: str) -> tuple[float, float] | None:
@@ -214,10 +197,13 @@ def avis_match(name: str, underline: str | None, organic: bool, offer: Offer) ->
       variety),
     - the size is within the offer's size or range,
     - fat percentages (8-12%) are the same,
-    - organic matches organic.
+    - organic matches organic,
+    - and nothing in it contradicts the gate (gate.py): no other meat, colour or %.
     """
-    return _avis_name_fits(name, underline, offer) and _avis_details_fit(
-        name, underline, organic, offer
+    return (
+        _avis_name_fits(name, underline, offer)
+        and _avis_details_fit(name, underline, organic, offer)
+        and may_be({"name": name, "underline": underline}, offer.heading)
     )
 
 
@@ -328,11 +314,15 @@ _SPLIT_TAILS = ("dressing", "sauce", "sovs", "pasta", "creme", "pålæg", "pulve
 def search_queries(line: dict[str, Any]) -> list[str]:
     """What to search REMA for, best guess first.
 
-    REMA names minced meat "HK. ...KØD", so "kyllingefars" is also tried as
-    "hakket kylling", and the line's own name is tried last.
+    The search term is the catalogue's plain word. When the line's own name says more
+    ("parmaskinke" for "skinke"), that is searched first, else last. REMA names minced
+    meat "HK. ...KØD", so "kyllingefars" is also tried as "hakket kylling".
     """
     queries = [ingredient_name(line["search"])]
-    for word in _tokens(queries[0]):
+    own = ingredient_name(str(line["name"]))
+    if says_more(own, queries[0]):
+        queries.insert(0, own)
+    for word in _tokens(queries[-1]):
         if word.endswith("fars") and len(word) > 4:
             meat = word[:-4].rstrip("e")
             queries.append(f"hakket {meat}")
@@ -359,6 +349,8 @@ def search_queries(line: dict[str, Any]) -> list[str]:
             queries.append("mørbrad gris")
         if {"oksekød", "gryderet"} <= set(_tokens(query)):
             queries.extend(["oksekød tern", "gullasch"])
+    queries.append(search_words(own))
+    queries.extend(shop_words(own))
     unique: list[str] = []
     for query in queries:
         if query and query.lower() not in (q.lower() for q in unique):
@@ -589,9 +581,15 @@ def line_spec(line: dict[str, Any]) -> Spec:
 
 
 def choice_key(line: dict[str, Any], spec: Spec | None = None) -> str:
-    """What the family's choice for a line is remembered under: the ingredient,
-    and the words that say which one of it ("pasta fettuccine spinat" is not the
-    spaghetti for the bolognese, "peberfrugt rød" not the yellow one)."""
+    """What the family's choice for a line is remembered under: the ingredient as it is
+    called, % and all. "Hakket oksekød 8-12%" says nothing of "hakket oksekød 4-7%",
+    nor red pesto of green."""
+    return " ".join(ingredient_name(str(line.get("name") or "")).lower().split())
+
+
+def broad_choice_key(line: dict[str, Any], spec: Spec | None = None) -> str:
+    """What choices were remembered under before: the kind of thing and some of the
+    words ("hakket oksekød", whatever the %). Read still, never written."""
     spec = spec or line_spec(line)
     key = str(line.get("key") or spec.key)
     extra = distinguishing_words(str(line.get("name") or ""), spec)
@@ -707,6 +705,8 @@ def needs_review(line: dict[str, Any]) -> bool:
     they can't have (safety.py), whatever they said before."""
     if is_unsafe(line) and not line.get("skipped"):
         return True
+    if line.get("not_sold") and not line.get("product"):
+        return False  # the shop doesn't sell it: on the list as written, no question
     return (
         line.get("confidence") in ("medium", "low")
         and not line.get("reviewed")

@@ -2,6 +2,89 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.3.0b1] - 2026-12-19
+
+### Madplanen
+- **AI'en vælger blandt rigtige opskrifter.** Den får de opskrifter, der passer til ugen – jeres samling, REMA's opskrifter, jeres madsider og Mealie – og vælger blandt dem. Den finder ikke længere selv på retter, mængder eller varer: indkøbslisten bliver regnet ud fra opskrifterne.
+- **Madplanen virker uden AI.** Er der ingen AI, eller svarer den ikke, for sent eller forkert, bliver planen lavet efter jeres egne regler og får "Lavet uden AI".
+- **En ret, AI'en selv skriver,** kommer kun med, når I har bedt om den (et ønske, en fast dag, en favorit uden opskrift), eller når der er for få opskrifter. Den er mærket "AI-opskrift" og venter på jeres ja.
+- **Reglerne bliver tjekket af Middagsro, ikke af AI'en:** ingen ret fra de sidste uger, intet I ikke kan lide eller tåle, vegetarretter, faste dage, tid på hverdage og budget. En plan over budget bliver gjort billigere. Punkter under *Det skal AI'en huske* bliver også tjekket, når de kan læses.
+- **Ønsker bliver læst og holdt:** "fisk tirsdag", "fredag er vi ikke hjemme", "rester torsdag", "ingen rester", "brug fløden", "pasta højst én gang", "lav ekstra mandag", "tacofredag" og "6 gæster lørdag". Hvert ønske står på planen med ✓ eller ✗. Det, der ikke kan læses, bliver givet videre til AI'en og nævnt på planen.
+- **Mere variation:** ikke det samme tilbehør tre dage i træk (naan og ris tæller begge), fisk i ugen, når en ret passer, og samme kød højst to gange. Over 70 minutter på en hverdag kun, når I selv har bedt om retten den dag.
+- **Juleaften, juledag og nytårsaften er tomme fra start**, og en fast rugbrøds- eller restedag flytter ikke ind på en helligdag. Tryk på dagen, og jeres egen steg eller torsk bliver foreslået først – eller I får en idé.
+- **Gæster pr. dag:** "Spiser − 4 +" på retten, eller gæster i ønskerne. Mængderne følger med, og en dag med gæster bliver aldrig en restedag.
+- **Skift ret** viser tre rigtige opskrifter med tid, prisforskel ("+45 kr.") og tilbud – også uden AI – og desuden *Kun vegetar*, *Vælg i opskrifter* og *Skriv selv*. Efter skiftet står planens rigtige pris.
+- **Opdater madplan** beholder jeres retter, også det, I ændrede, mens den blev lavet.
+
+### Opskrifter og madsider
+- **Madsiderne bliver brugt i madplanen.** De sider, I har valgt, bliver søgt efter ugens tilbud, årstiden, jeres kost og de retter, I har nævnt. Højst seks nye sider pr. plan, to ad gangen, og sidens robots.txt bliver fulgt.
+- **En opskrift fra en madside bliver gemt med link** til siden og de varer, der passer. Næste gang bliver den brugt uden at læse siden igen, og vælger I en anden vare, husker opskriften det – med *Fortryd*.
+- **Første madplan i Lidl, Netto og andre butikker uden egne opskrifter:** madsiderne er hele kilden, så de bliver brugt, uanset kontakten, og der bliver læst flere sider. Uden AI er siderne valgt fra start. Er der for få opskrifter, står det én gang med siderne nævnt og *Find flere opskrifter*.
+- **En langsom eller ond side kan ikke stoppe Home Assistant:** den bliver læst i baggrunden med en tidsgrænse, og kun adresser på internettet bliver åbnet, aldrig noget i jeres eget netværk.
+- REMA's opskrifter får en tid ("cirka"), og indstillingerne viser, når en side ikke kan læses.
+
+### Varer og mængder
+- **Sikker betyder sikker.** En vare bliver kun valgt uden spørgsmål, når navn og vare passer begge veje: fedtprocent, økologi, frisk, frost eller dåse, "fri for" og hel eller udskåret. Ellers bliver I spurgt.
+- **Tilbud skifter kun til samme slags:** samme udskæring, fedt og type. Spegepølse er ikke pølser, og skrabeæg er ikke frilandsæg.
+- **Jeres valg gælder det præcise navn.** Et gammelt valg for en hel slags varer bliver foreslået og spurgt om én gang.
+- **Færre spørgsmål:** et antal, ingen behøver at tælle ("3 cm ingefær", "1 tærtedej"), er ikke et spørgsmål. De fleste uger med kendte opskrifter har højst to.
+- **"Ikke fundet hos REMA":** en vare, butikken ikke har, kommer på listen med sine egne ord og den note. Det er ikke et spørgsmål, og den stopper ikke sendingen.
+- **Mængderne kommer fra opskrifterne**, regnet om til jeres husstand. Rester er til 1 aften plus dem, der spiser resten. Kartofler, ris og pasta uden mængde er en portion pr. person.
+- **Hele ting er hele:** en hel and eller kylling er én fugl, en vaniljestang vejer 2,5 g, et bæger creme fraiche er et almindeligt bæger, og 11 gyoza er 2 poser. Det, retten selv giver (fond fra anden, pastavand), bliver ikke købt.
+- **Køkkenmål i opskriften:** "2½ spsk", "½ dl" og "310 g" i stedet for "37,5 ml" og "312 g".
+- **En pakke kød eller fisk, der er langt større end retterne bruger**, bliver nævnt på planen.
+- **Tjek hjemme** har *Har* og *Mangler*, og basisvarer, der ikke passer til en allergi, står som "mel (glutenfri)".
+
+### Allergier
+- **REMA's egen ingrediensliste bliver læst** for varer fra REMA, når nogen i familien ikke tåler noget. Varen viser listen under **Ingredienser** med allergenerne fremhævet som hos REMA og jeres egne i rødt.
+- **Har eller måske:** en vare, der har det i, sendes ikke uden jeres ja, og et ja gælder den vare, I så. En vare, der måske har det, bliver købt med "Læs på pakken".
+- **Mange flere varer bliver kendt på navnet:** bouillon (selleri), pesto (mælk og nødder), remoulade (æg og sennep), pizza, nuggets, frisk pasta med æg, ost efter fedtprocent ("45+"), stavefejl som "spagetti" og "parmasan", ord skrevet i to dele ("karry sauce"), E-numre som "E 220" og ingredienslister på engelsk.
+- **Det, I selv vælger, får en advarsel med det samme**, der hvor I valgte det (rød besked, svar fra servicen og en besked til telefonen). Faste varer og varer, I valgte, før en allergi kom til, venter på jeres ja – også efter Fortryd, et butiksskift og opdateringen fra 3.1.
+- **Retten bliver tjekket på det hele:** ingredienser, noter, navn, fremgangsmåde og tip, også frostretter og rester. "Steg i smør", aioli og pesto i trinene tæller, og en fri vare (fx kokosfløde) gør kun sin egen ingrediens fri.
+- **Et ja gælder den vare og den ret, I så**, i den butik I så den i. Et ja fra en skærm, der ikke er opdateret, bliver afvist med "Dagen har fået en anden ret, end I så".
+- **"(glutenfri)" og andre fri-for-ord følger med** på alle veje, en vare sendes ad som tekst (REMA-appen, Lister, eTilbudsavis og andre butikker). Familiens allergier gælder i alle butikker, også en butik, I har forladt.
+- **Retter, der ikke passer, bliver ikke valgt.** En opskrift fra en madside med det i ingredienserne eller trinene bliver sprunget over, og en ret, der ikke kan købes sikkert, bliver skiftet ud. Kommer allergien til bagefter, får retten "Skift ret" og "Vi laver den alligevel".
+- Andre allergier forstås i hele sætninger ("allergisk over for kylling"), og under feltet står, hvad Middagsro leder efter.
+- **Planen siger, hvad den er tjekket for**, og hver vare, om REMA's ingrediensliste er læst.
+- **Det kan ikke vides:** lupin, honning, gelatine og "ikke stærkt" bliver kun læst på navnet, og at intet er fundet, er intet løfte.
+
+### Indkøbslisten og sending
+- **Én liste, der følger retterne.** Hver ændring – skift, slet, flyt, rester, gæster, *Har det* – regner listen ud igen. Mangler der mere, kommer det som en ekstra linje. Skal der bruges mindre, bliver det, der er sendt og ikke købt, taget af butikkens liste.
+- **To telefoner:** den anden telefon viser ændringen med det samme, og trykker I på noget, der lige er ændret, står der "ændret på en anden skærm". Ændringer venter på hinanden, så ingen går tabt.
+- **Intet købes to gange.** Hver vare bliver noteret, før butikken får den, så et tabt svar, en genstart eller et strømsvigt midt i en sending ikke giver dobbelt.
+- **Når butikken ikke svarer:** "3 varer blev ikke fundet, fordi REMA ikke svarede" med *Prøv igen*. Det, butikken ikke tog af listen, bliver prøvet igen hvert 20. minut, og efter en dag får I besked. En natlig sending, der fejler, bliver prøvet igen hver time.
+- **En sendt vare beholder det navn, den blev sendt med**, så den altid kan tages af listen igen, også når en allergi kommer til bagefter.
+- **eTilbudsavis:** en vare er enten på eTilbudsavis eller på butikkens liste, aldrig begge. En sending, der fejler, eller et log ud gør varerne klar til butikken igen.
+- **Ændres husstanden, følger planerne med med det samme**, gemt i samme omgang, så et strømsvigt ikke kan skille dem ad.
+- **Fortryd i stedet for "Er du sikker?"** efter slet, spring over, rester, skift og flyt. Fortryd tager kun den ene ændring tilbage; det, der er sendt eller købt imens, bliver stående. *Genskab seneste kurv* er væk.
+- **Én sending:** *Send til butik* lægger varerne på Lister og spørger i samme ark **Send dem til REMA-appen nu** eller *Ikke nu*. Valget bliver husket.
+- **"Sendt ✓" betyder, at det er i appen.** Venter noget stadig, står der "3 varer mangler i REMA-appen" med en knap.
+- **Usikre varer bliver besvaret i sendearket:** *✓ Rigtig*, *Forkert vare* (viser valgene) eller *Har det*.
+- **Slet, spring over og skift siger, hvad der skete i appen** ("7 varer er taget af REMA-appen").
+- En vare, der er sendt, kan ikke få nyt antal eller ny vare i Middagsro. Flyttes den til en anden butik, bliver den taget af den første butiks liste først.
+- **Lister viser planens pris** for en vare til indkøbsdagen, så Madplan og Lister er enige.
+- Varer fra butikkens app har billeder på Lister.
+- En fuld disk bliver sagt, i stedet for at noget forsvinder. Kun administratorer kan ændre logins, butik og eTilbudsavis-konto.
+
+### Skærmene
+- **En ny familie bliver spurgt først:** hvem spiser med (voksne, børn og alder), hvad I ikke kan tåle, og hvilke madsider. Så bliver planen lavet.
+- **Dagene står først**, så den første ret kan ses på en lille telefon.
+- **En ret åbner som sin opskrift** med *Skift*, *Flyt*, *Rester* og *Mere*, og *Lav mad* åbner opskriften i store typer øverst. Tomme dage siger *Tilføj middag*.
+- **Rester siger, hvad de er til:** "Mængderne er til 3 aftener: onsdag, fredag og lørdag".
+- **Intet går tabt:** et antal bliver gemt, når I holder op med at trykke, og ønsker bliver gemt som kladde. Madsider i indstillingerne bliver gemt, når de krydses af, og forlader I siden med noget, der ikke er gemt, får I *Gem*.
+- **Advarsel, før en plan, der ikke er sendt, bliver erstattet**, med "Start lørdag i stedet", når det kan lade sig gøre. Hurtig tilføj går til den plan, der vises.
+- **Fejl på dansk** overalt, også på kortene.
+- Bedre kontrast, større knapper på touch, tastatur (fokus og Escape) og mindre bevægelse, når telefonen beder om det. Madplan viser én besked ad gangen.
+- Spar, Sundhed og Forside siger kun det, der er sandt, og der er ingen budgettale i butikker uden priser.
+
+### Notes
+- Beta.
+- **Familien er den samme i alle butikker.** Hvem der spiser med, allergier, ønsker og regler gælder i alle jeres butikker, og den nyeste ændring vinder – også efter et strømsvigt, eller når en butik starter sent.
+- **Fra 3.2.1 og tilbage igen:** en fil fra en ældre version kan ikke sige, hvor ny den er. Så gælder den valgte butiks familie, og alle allergier fra alle butikkerne bliver taget med. Har I fjernet en allergi i den ældre version, kan den komme igen én gang – fjern den igen i betaen.
+- **Det tjekkes ikke:** andre butikker end REMA bliver kun læst på varens navn, og en vare, der måske har noget i, bliver købt. Læs altid på pakken.
+- En madplan, der er lavet før opdateringen, beholder sine varer; de bliver ikke valgt om. Ændrer I i den, følger listen retterne derfra, og det, I har slettet, kommer ikke igen.
+- AI'ens svar bag de sidste 12 madplaner gemmes i jeres Home Assistant, så fejl kan findes. De sendes ingen steder.
+
 ## [3.2.1] - 2026-12-19
 
 ### Added

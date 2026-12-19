@@ -1,0 +1,122 @@
+# fix-mad2, 19/12: 100 new recipe lines in 19 dinners, written and labelled BEFORE the app ran on them.
+# line <tab> label.  S:re = it is sure, with a product whose name matches re (a question is only needless);
+# A = must be asked (high is clearly wrong);  E:re = either, but a sure one must match re;  P = not bought.
+# Kylling i karry
+600 g kyllingebrystfilet	E:KYLLING.*BRYST|BRYST.*KYLLING
+1 løg	S:^LØG|RØDLØG|ØKO\. LØG
+2 spsk karry	E:KARRY
+1 dl madlavningsfløde 13%	E:13
+1 æble	E:ÆBLE
+250 g basmatiris	E:BASMATI
+# Frikadeller med kartofler og brun sovs
+500 g hakket svine- og kalvekød	E:GRIS.*KALV|KALV.*GRIS|SVIN.*KALV
+1 æg	S:ÆG
+1 dl havregryn	E:HAVREGRYN
+1 dl mælk	E:MÆLK
+1 kg kartofler	E:KARTOFL
+1 pakke brun sovs	E:BRUN S
+1 glas rødbeder	E:RØDBEDE
+# Spaghetti carbonara
+400 g spaghetti	E:SPAGHETTI
+150 g bacon i tern	E:BACON
+3 æggeblommer	E:ÆG
+50 g parmesan	E:PARM|GRANA
+# Laks i ovn med grøntsager
+4 laksefileter	E:LAKS
+1 squash	E:SQUASH
+1 rød peberfrugt	E:RØD PEBER|PEBERFRUGT.*RØD|RØD.*PEBERFRUGT
+200 g cherrytomater	E:CHERRY
+1 citron	E:CITRON
+2 spsk olivenolie	P
+# Tacos
+500 g hakket oksekød 4-7 %	E:OKSE.*4-7|4-7.*OKSE
+1 pose tacokrydderi	E:TACO
+8 tortillas	E:TORTILLA
+1 dåse majs	E:MAJS
+1 avocado	E:AVOCADO
+100 g revet ost	E:OST|CHEDDAR|MOZZARELLA|PIZZATOP
+1 bæger creme fraiche 9%	E:9
+# Grøntsagssuppe
+2 porrer	E:PORRE
+4 gulerødder	E:GULERØD
+1 pastinak	E:PASTINAK
+1 l grøntsagsbouillon	E:GRØNTSAG
+1 dåse hakkede tomater	E:HAKKEDE TOMATER
+# Lasagne
+500 g hakket oksekød	E:OKSE
+1 dåse flåede tomater	E:FLÅEDE
+1 glas pastasauce	E:PASTA ?SAUCE|TOMATSAUCE
+12 lasagneplader	E:LASAGNE
+5 dl mælk	E:MÆLK
+2 spsk hvedemel	P
+150 g revet mozzarella	E:MOZZARELLA
+# Stegt flæsk med persillesovs
+1 kg stegeflæsk i skiver	E:STEGEFLÆSK|FLÆSK
+1 bundt persille	E:PERSILLE
+2 dl piskefløde	E:PISKEFLØDE|FLØDE 3[68]
+1 kg kartofler	E:KARTOFL
+# Kyllingelår med ris
+8 kyllingeunderlår	E:UNDERLÅR|KYLLINGEL
+300 g jasminris	E:JASMIN
+1 agurk	E:AGURK
+1 spsk paprika	P
+# Fiskefrikadeller med remoulade
+8 fiskefrikadeller	E:FISKEFRIKADEL
+1 glas remoulade	E:REMOULADE
+1 kg kartofler	E:KARTOFL
+# Pasta med pesto og kylling
+400 g penne	E:PENNE
+1 glas grøn pesto	E:PESTO
+300 g kyllingebryst i strimler	E:KYLLING
+100 g pinjekerner	E:PINJE
+1 pose rucola	E:RUCOLA
+# Chili con carne
+500 g hakket oksekød 8-12%	E:OKSE.*8-12|8-12.*OKSE
+2 dåser kidneybønner	E:KIDNEY
+1 dåse hakkede tomater	E:HAKKEDE TOMATER
+1 rød chili	E:CHILI
+2 fed hvidløg	E:HVIDLØG
+1 tsk spidskommen	E:SPIDSKOMMEN
+1 bæger cremefraiche 18%	E:18
+# Boller i karry
+1 pakke kødboller	E:KØDBOLLE
+1 porre	E:PORRE
+1 tsk karry	E:KARRY
+1 dl kokosmælk	E:KOKOSMÆLK
+# Pizza
+1 pakke pizzadej	E:PIZZADEJ|DEJ
+1 dåse tomatpuré	E:TOMATPUR
+150 g skinke i tern	E:SKINKE
+1 bakke champignoner	E:CHAMPIGNON
+1 pose revet pizzaost	E:PIZZA|REVET
+# Burger
+4 burgerboller	E:BURGER
+500 g hakket oksekød 14-18%	E:OKSE
+1 hjertesalat	E:HJERTESALAT
+2 tomater	E:TOMAT
+4 skiver cheddar	E:CHEDDAR
+# Risotto med svampe
+300 g risottoris	E:RISOTTO|ARBORIO
+250 g champignoner	E:CHAMPIGNON
+1 skalotteløg	E:SKALOTTE
+1 dl hvidvin	E:HVIDVIN|PINOT|CHARDONNAY|SAUVIGNON|VIN
+50 g smør	E:SMØR
+1 l hønsebouillon	E:HØNS
+# Wok med svinekød
+400 g svinekød i strimler	E:SVIN|GRIS
+1 pose wokgrøntsager	E:WOK
+2 spsk sojasauce	E:SOJA|SOYA
+1 spsk østerssauce	E:ØSTERS
+250 g ægnudler	E:ÆG
+1 stk ingefær	E:INGEFÆR
+# Torsk med sennepssauce
+800 g torskefilet	E:TORSK
+2 spsk grov sennep	E:GROV
+2 dl madlavningsfløde 9%	E:9
+1 kg kartofler	E:KARTOFL
+# Mørbradgryde med smetana
+1 svinemørbrad	E:MØRBRAD
+1 bæger smetana	E:SMETANA
+1 dl kalvefond	E:KALV
+250 g kantareller	E:KANTAREL
+1 spsk tomatpuré	E:TOMATPUR

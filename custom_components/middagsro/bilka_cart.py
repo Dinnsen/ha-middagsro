@@ -105,6 +105,7 @@ def cart_items(data: dict[str, Any], store_id: str) -> list[ShoppingListItem]:
                             price=_kr(local.get("price"))
                             or _kr(product.get("sales_price"))
                             or _kr(product.get("price")),
+                            image=_first_image(product),
                         )
                     )
             else:
@@ -418,3 +419,9 @@ class BilkaCart:
             "Cart", params={"without_cache": 1, "extra": "deliveryAddress,deliveryDate"}
         )
         return cart_terms(data)
+
+
+def _first_image(product: dict[str, Any]) -> str | None:
+    """The product's first picture (BilkaToGo gives addresses as plain strings)."""
+    images = product.get("images") or []
+    return str(images[0]) if images and isinstance(images[0], str) else None

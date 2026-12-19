@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.middagsro import mealplan as mp
+from custom_components.middagsro import mealplan as mp, needs
 from custom_components.middagsro.dishes import check_plan, food_conflicts
 from homeassistant.core import HomeAssistant
 
@@ -27,7 +27,9 @@ def test_food_conflicts_words() -> None:
     assert rules("Havremælk") == []
     assert rules("Mandler") == ["nøddeallergi"]
     assert rules("Muskatnød") == []
-    assert rules("Peanuts") == []
+    # Who can't have nuts isn't given peanuts either, until they say peanuts are fine.
+    assert rules("Peanuts") == ["jordnøddeallergi"]
+    assert food_conflicts(["Peanuts"], {**settings, "peanuts_ok": True}) == []
     # Gluten and lactose: the list gets the free-from products, so no conflict here.
     assert rules("Pasta") == []
     assert rules("Risnudler") == []
@@ -60,11 +62,11 @@ def test_check_plan_sees_allergens() -> None:
                 "min_vegetarian": 0, "max_vegetarian": 7}  # fmt: skip
     problems = check_plan(plan, settings, recent=[], due_ids=set())
     assert [p for p in problems if "mælkeallergi" in p] == [
-        'søndag 2026-10-11: "Spaghetti bolognese" bruger Piskefløde, men familien har '
+        'søndag 11/10: "Spaghetti bolognese" bruger Piskefløde, men familien har '
         "mælkeallergi – lav retten uden, eller vælg en anden ret"
     ]
     assert [p for p in problems if "svinekød" in p] == [
-        'søndag 2026-10-13: "Kyllingewok med broccoli" bruger Bacon i tern, men familien har '
+        'tirsdag 13/10: "Kyllingewok med broccoli" bruger Bacon i tern, men familien har '
         "ikke svinekød – lav retten uden, eller vælg en anden ret"
     ]
     settings["allergies"], settings["avoid"] = [], []
@@ -92,12 +94,13 @@ async def test_recipe_extras_leave_allergens_out(
     planner = init_integration.runtime_data.planner
     await store.async_set_settings({"allergies": ["milk"], "avoid": ["pork"]})
     plan = make_plan("extras")
+    plan["days"][0]["uses"] = plan["days"][2]["uses"] = []
     plan["days"][0]["ingredients"] = [
         {"name": "Fløde", "amount": "2 dl"},
         {"name": "Bacon", "amount": "100 g"},
         {"name": "Timian", "amount": "1 tsk"},
     ]
     planner._async_price_lines = AsyncMock()  # type: ignore[method-assign]
-    await planner._async_recipe_extras(plan, [], None, None)
-    assert [line["name"] for line in plan["shopping"]][3:] == ["Timian"]
+    await needs.async_sync(planner, plan, new_days=[plan["days"][0]["date"]])
+    assert [line["name"] for line in plan["shopping"]] == ["Persille", "Timian"]
     assert plan["days"][0]["uses"] == ["Timian"]

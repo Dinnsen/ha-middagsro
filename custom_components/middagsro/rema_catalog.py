@@ -3,7 +3,9 @@
 REMA links every ingredient of its recipes to one of its products. The catalogue
 reads all of REMA's dinner recipes, a page a minute so REMA is never pressed,
 and keeps them on this Home Assistant (nothing of REMA's is copied anywhere
-else). It is read again once a week, so the products are REMA's current ones.
+else). The first time it is four pages a minute, and each can be used as soon as
+it is read: a new family has dinners to plan from in minutes, not in an hour. It is
+read again once a week, so the products are REMA's current ones.
 
 A recipe is *ready* when every ingredient that is bought has a product: then a
 plan can use it without anyone checking its items.
@@ -25,6 +27,7 @@ from homeassistant.util import dt as dt_util
 from .api import RemaError, parse_time
 from .const import DOMAIN
 from .linking import links
+from .recipes import recipe_minutes
 from .rema_recipes import (
     VEGETARIAN_TAG,
     _ingredients,
@@ -55,9 +58,13 @@ SWEEP_TAGS = (
 PER_PAGE = 20
 MAX_PAGES = 60  # per category: REMA has about 19 pages of dinners
 PAGE_PAUSE = 60.0  # seconds between two pages
+FIRST_PAUSE = 15.0  # ... the first time, when there is nothing to plan from yet
+SOME = 40  # ready recipes a week can be made of, before all are read
 SWEEP_EVERY = timedelta(days=7)
 CHECK_EVERY = timedelta(hours=12)
 FIRST_CHECK = 300  # seconds after start, so Home Assistant is up first
+FIRST_READ = 20  # ... when nothing was ever read
+RETRY_FIRST = 600  # ... and again this soon when the first read stopped
 
 
 def entry_from(entity: dict[str, Any], rank: int, now: datetime) -> dict[str, Any] | None:
@@ -89,7 +96,8 @@ def entry_from(entity: dict[str, Any], rank: int, now: datetime) -> dict[str, An
         "title": title[:300],
         "image": image_url(fields.get("image"), 480),
         "servings": int((form.get("servings") or {}).get("amount") or 0) or None,
-        "total_minutes": int(form.get("totalTime") or 0) or None,
+        "total_minutes": recipe["total_minutes"] or None,
+        "time_about": bool(recipe.get("time_about")),
         "tags": [str((t.get("fields") or {}).get("title") or "") for t in tags][:6],
         "tag_ids": [str(t.get("id")) for t in tags if t.get("id")],
         "vegetarian": any(t.get("id") == VEGETARIAN_TAG for t in tags),
@@ -116,6 +124,7 @@ def card(entry: dict[str, Any], now: datetime, ready: bool | None = None) -> dic
         "image": entry.get("image"),
         "servings": entry.get("servings"),
         "total_minutes": entry.get("total_minutes"),
+        "time_about": bool(entry.get("time_about")),
         "tags": entry.get("tags", []),
         "vegetarian": bool(entry.get("vegetarian")),
         "ingredients": len(entry["recipe"].get("ingredients") or []),
@@ -147,6 +156,10 @@ class RemaRecipeCatalog:
         self._task: asyncio.Task[None] | None = None
         self._unsubs: list[Callable[[], None]] = []
         self.pause = PAGE_PAUSE
+        self._check: Callable[[Any], None] | None = None
+        self.error: str | None = None  # why the last read stopped, if it did
+        # Told when REMA's recipes were read again ({slug: recipe}): kept_links.refresh_rema.
+        self.refreshed: Callable[[dict[str, dict[str, Any]]], int] = lambda _fresh: 0
         # The family's own products for an ingredient of a recipe ("Gem"): slug ->
         # ingredient name -> {product, basic, exact}. Kept when the recipes are read again.
         self.links: dict[str, dict[str, dict[str, Any]]] = {}
@@ -160,6 +173,12 @@ class RemaRecipeCatalog:
             for slug, entry in (data.get("recipes") or {}).items()
             if isinstance(entry, dict) and isinstance(entry.get("recipe"), dict)
         }
+        for entry in self.recipes.values():
+            if not entry.get("total_minutes"):
+                # Read before times were worked out from the steps.
+                total, about = recipe_minutes(entry["recipe"])
+                entry.update(total_minutes=total or None, time_about=about)
+                entry["recipe"].update(total_minutes=total, time_about=about)
         self.swept = data.get("swept") if isinstance(data.get("swept"), str) else None
         self.links = {
             str(slug): {str(k): v for k, v in found.items() if isinstance(v, dict)}
@@ -236,14 +255,32 @@ class RemaRecipeCatalog:
         return self.swept is not None and bool(self.recipes)
 
     def status(self) -> dict[str, Any]:
-        """For the panel: how many, how many ready, and when."""
+        """For the panel: how many, how many ready, and when; and where a new family is
+        (``state``): "none" (the shop has no recipes), "waiting" (nothing read yet),
+        "some" (being read the first time, enough to plan from) or "all"."""
+        ready = sum(1 for e in self.recipes.values() if self.is_ready(e))
+        if not getattr(self.client, "has_prices", False):
+            state = "none"
+        elif self.complete:
+            state = "all"
+        else:
+            state = "some" if ready >= SOME else "waiting"
         return {
             "count": len(self.recipes),
-            "ready": sum(1 for e in self.recipes.values() if self.is_ready(e)),
+            "ready": ready,
             "swept": self.swept,
             "running": self.running,
             "pages": self.pages,
+            "state": state,
+            "error": self.error,
         }
+
+    def progress(self) -> dict[str, Any] | None:
+        """For every push to the panel: how far the first read is; None when it is done
+        or there is nothing to read (then the panel has nothing to say about it)."""
+        if self.complete or not getattr(self.client, "has_prices", False):
+            return None
+        return self.status()
 
     def due(self, now: datetime | None = None) -> bool:
         """Is it time to read REMA's recipes again?"""
@@ -263,7 +300,10 @@ class RemaRecipeCatalog:
                     self.async_sweep(), f"{DOMAIN} REMA recipes"
                 )
 
-        self._unsubs.append(async_call_later(self.hass, FIRST_CHECK, check))
+        self._check = check
+        self._unsubs.append(
+            async_call_later(self.hass, FIRST_CHECK if self.recipes else FIRST_READ, check)
+        )
         self._unsubs.append(async_track_time_interval(self.hass, check, CHECK_EVERY))
 
     @callback
@@ -277,14 +317,15 @@ class RemaRecipeCatalog:
 
     async def async_sweep(self) -> None:
         """Read every dinner recipe, a page at a time with a pause between pages."""
-        self.running, self.pages = True, 0
+        self.running, self.pages, self.error = True, 0, None
+        first = not self.complete
         seen: dict[str, dict[str, Any]] = {}
         try:
             for tag in SWEEP_TAGS:
                 page, last = 1, 1
                 while page <= min(last, MAX_PAGES):
                     if self.pages:
-                        await asyncio.sleep(self.pause)
+                        await asyncio.sleep(min(self.pause, FIRST_PAUSE) if first else self.pause)
                     data = await self.client.async_get_recipes(
                         tag=tag, page=page, per_page=PER_PAGE, sort="-popularity"
                     )
@@ -296,11 +337,16 @@ class RemaRecipeCatalog:
                         entry = entry_from(entity, len(seen), now)
                         if entry is not None and entry["slug"] not in seen:
                             seen[entry["slug"]] = entry
+                    if first:
+                        self.recipes = {**self.recipes, **seen}  # a plan can use them now
                     pagination = (data.get("meta") or {}).get("pagination") or {}
                     last = int(pagination.get("last_page") or page)
                     page += 1
         except RemaError as err:
             _LOGGER.info("REMA's recipes could not be read (tried again later): %s", err)
+            self.error = str(err) or err.__class__.__name__
+            if first and self._check is not None:
+                self._unsubs.append(async_call_later(self.hass, RETRY_FIRST, self._check))
             return
         finally:
             self.running = False
@@ -310,6 +356,7 @@ class RemaRecipeCatalog:
         self.recipes = seen
         self.swept = dt_util.utcnow().isoformat()
         await self._async_save()
+        self.refreshed({slug: self.recipe(slug) or {} for slug in seen})
         _LOGGER.info("Read %d of REMA's recipes (%d ready)", len(seen), self.status()["ready"])
 
     def page(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -11,8 +12,9 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.middagsro import mealplan as mp, planedit as pe
+from custom_components.middagsro import mealplan as mp, needs, planedit as pe, words
 from custom_components.middagsro.api import RemaError
+from custom_components.middagsro.recipes import async_save_recipe
 import homeassistant.components.ai_task as ai_task_component  # noqa: F401 - patched in the tests
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -28,13 +30,12 @@ RECIPE = {
 }
 OPTIONS = {
     "options": [
-        {"dish": "Kyllingewok", "type": "normal", "active_minutes": "20", "total_minutes": 25,
-         "why": "Kylling på tilbud"},
-        {"dish": "  "},
+        {"id": "ny", "dish": "Kyllingewok", "why": "Kylling på tilbud"},
+        {"id": "ny", "dish": "  "},
         "ikke en dict",
-        {"dish": "Linsegryde", "type": "Vegetar", "active_minutes": "x"},
-        {"dish": "Frikadeller"},
-        {"dish": "Lasagne"},
+        {"id": "ny", "dish": "Linsegryde"},
+        {"id": "ny", "dish": "Frikadeller"},
+        {"id": "ny", "dish": "Lasagne"},
     ]
 }  # fmt: skip
 
@@ -50,7 +51,7 @@ class FakeAI:
         await asyncio.sleep(0)
         task = kwargs["task_name"]
         self.prompts.setdefault(task, []).append(kwargs["instructions"])
-        key = {"REMA 1000 andre retter": "options", "REMA 1000 ny ret": "items"}.get(task, "recipe")
+        key = "options" if task == "REMA 1000 andre retter" else "recipe"
         return SimpleNamespace(data=self.answers.get(key, RECIPE))
 
 
@@ -77,7 +78,8 @@ def storage_contents() -> dict[str, Any]:
 async def test_swap_options(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, ai_task: str
 ) -> None:
-    """Three other dishes; for a leftovers day, if asked, for the day it is from."""
+    """Three other dishes (the AI's own, as the family has no recipes); for a leftovers day,
+    if asked, for the day it is from."""
     planner = init_integration.runtime_data.planner
     ai = FakeAI(options=OPTIONS)
     with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
@@ -86,12 +88,10 @@ async def test_swap_options(
     assert result["dish"] == "Spaghetti bolognese"
     # The kyllingewok is already on the week (tuesday): not a suggestion.
     assert [o["dish"] for o in result["options"]] == ["Linsegryde", "Frikadeller", "Lasagne"]
-    assert result["options"][0] == {"dish": "Linsegryde", "type": "vegetar", "active_minutes": 0,
-                                    "total_minutes": 0, "why": "", "mealie": None, "recipe_id": None}  # fmt: skip
+    assert {o["source"] for o in result["options"]} == {"ai"}
     prompt = ai.prompts["REMA 1000 andre retter"][0]
-    assert "dobbelt portion" in prompt
+    assert "i stedet for Spaghetti bolognese" in prompt
     assert "Kyllingewok med broccoli" in prompt  # not the week's other dishes
-    assert "o0 | Hakket oksekød 8-12% | 40 kr. | 500 g" in prompt
 
     # No suggestions: an error.
     with (
@@ -110,32 +110,27 @@ async def test_swap_options(
 
 
 async def test_swap_needs_ai(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
-    """Without an AI Task entity nothing can be suggested."""
+    """Without an AI Task entity only dishes with a recipe can be put on a day."""
     planner = init_integration.runtime_data.planner
-    for call in (
-        pe.async_swap_options(planner, "p", "2026-10-18"),
-        pe.async_swap_dish(planner, "p", "2026-10-18", {"dish": "Lasagne"}),
-    ):
-        with pytest.raises(ServiceValidationError) as err:
-            await call
-        assert err.value.translation_key == "no_ai_task"
+    with pytest.raises(HomeAssistantError) as none:
+        await pe.async_swap_options(planner, "p", "2026-10-18")
+    assert none.value.translation_key == "swap_failed"
+    with pytest.raises(ServiceValidationError) as err:
+        await pe.async_swap_dish(planner, "p", "2026-10-18", {"dish": "Lasagne"})
+    assert err.value.translation_key == "no_ai_task"
+    recipe = await async_save_recipe(planner.store, {**RECIPE, "name": "Kylling i fad"})
+    result = await pe.async_swap_options(planner, "p", "2026-10-18")
+    assert [o["dish"] for o in result["options"]] == ["Kylling i fad"]
+    plan = await pe.async_swap_dish(planner, "p", "2026-10-18", result["options"][0])
+    assert plan["days"][0]["recipe_id"] == recipe["id"] and plan["days"][0]["ingredients"]
 
 
 async def test_swap_dish(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, ai_task: str
 ) -> None:
-    """The new dish replaces the old one's items, and the recipes are written again."""
+    """The new dish's recipe is written, and its items take the place of the old one's."""
     planner = init_integration.runtime_data.planner
-    items = {
-        "add": [
-            {"name": "Kyllingebryst", "amount": 600, "unit": "g", "search": "kyllingebryst",
-             "category": "Kød", "offer": "o9"},
-            {"name": "Persille", "amount": 1, "unit": "bundt", "search": "persille"},
-            "ikke en dict",
-        ],
-        "uses": ["Kyllingebryst", "Persille", 3],
-    }  # fmt: skip
-    ai = FakeAI(items=items)
+    ai = FakeAI()
     with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
         plan = await pe.async_swap_dish(
             planner,
@@ -147,22 +142,22 @@ async def test_swap_dish(
     names = {line["name"]: line for line in plan["shopping"]}
     # Hakket oksekød and spaghetti were only for the old dish; persille is shared.
     assert set(names) == {"Persille", "LETMÆLK", "Kyllingebryst"}
-    assert names["Persille"]["amount"] == 2
+    assert names["Persille"]["amount"] == 1  # tuesday's: the new recipe uses none
     assert names["Kyllingebryst"]["product"]["id"] == 30002
     sunday, monday, _ = plan["days"]
     assert (sunday["dish"], sunday["uses"], sunday["total_minutes"]) == (
         "Kyllingewok",
-        ["Kyllingebryst", "Persille"],
+        ["Kyllingebryst"],
         30,  # the recipe's times win over the suggestion's
     )
     assert sunday["active_minutes"] == 20
-    assert sunday["ingredients"] == RECIPE["ingredients"]
+    # Written for four, 2.9 portions for two dinners: 600 g is 870 g.
+    assert sunday["ingredients"] == [{"name": "kyllingebryst", "amount": "870 g"}]
     assert monday["dish"] == "Rester af kyllingewok"
     assert monday["steps"][0]["text"] == "Varm resten af Kyllingewok op, og server den."
-    assert plan["total"] == pytest.approx(45 + 10)
-    prompt = ai.prompts["REMA 1000 ny ret"][0]
-    assert "remove:" not in prompt  # the items are known
-    assert "dobbelt portion" in prompt
+    assert plan["total"] == pytest.approx(2 * 45 + 10)  # 870 g is two packages
+    assert sunday["ai_recipe"] and "new_dish" not in sunday  # they asked for it: no yes needed
+    assert list(ai.prompts) == ["REMA 1000 opskrift 2026-10-18"]  # nothing else is asked
 
     with pytest.raises(ServiceValidationError) as err:
         await pe.async_swap_dish(planner, "p", "2026-10-18", {"dish": " "})
@@ -172,20 +167,28 @@ async def test_swap_dish(
 async def test_swap_dish_in_an_older_plan(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, ai_task: str
 ) -> None:
-    """A plan without the dishes' items: the AI says which items the old dish had."""
+    """A plan from before the dishes had their items. A recipe that can't be written changes
+    nothing; one that can takes the old dish's place."""
     store = init_integration.runtime_data.store
     planner = init_integration.runtime_data.planner
     old = make_plan("old", start="2026-10-18")
     old["catalog"] = None
     await store.async_add_plan(old)
-    items = {"add": [], "uses": [], "remove": ["spaghetti", 4]}
-    ai = FakeAI(items=items, recipe={"ingredients": [], "steps": []})
-    with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
-        plan = await pe.async_swap_dish(planner, "old", "2026-10-20", {"dish": "Fiskefrikadeller"})
-    assert [line["name"] for line in plan["shopping"]] == ["Hakket oksekød", "Persille"]
-    assert "remove:" in ai.prompts["REMA 1000 ny ret"][0]
-    assert "Ugens tilbud" not in ai.prompts["REMA 1000 ny ret"][0]  # no avis
-    assert (plan["days"][2]["dish"], plan["days"][2]["steps"]) == ("Fiskefrikadeller", [])
+    before = copy.deepcopy(old["days"])
+    with (
+        patch(
+            "homeassistant.components.ai_task.async_generate_data",
+            new=FakeAI(recipe={"ingredients": [], "steps": []}),
+        ),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await pe.async_swap_dish(planner, "old", "2026-10-20", {"dish": "Fiskefrikadeller"})
+    assert err.value.translation_key == "swap_failed"
+    assert old["days"] == before
+    with patch("homeassistant.components.ai_task.async_generate_data", new=FakeAI()):
+        plan = await pe.async_swap_dish(planner, "old", "2026-10-20", {"dish": "Kyllingewok"})
+    assert plan["days"][2]["dish"] == "Kyllingewok"
+    assert "Kyllingebryst" in [line["name"] for line in plan["shopping"]]
 
 
 async def test_a_leftovers_day_gets_a_dish_of_its_own(
@@ -198,14 +201,12 @@ async def test_a_leftovers_day_gets_a_dish_of_its_own(
         result = await pe.async_swap_options(planner, "p", "2026-10-19", vegetarian=True)
     assert (result["date"], result["dish"]) == ("2026-10-19", "Rester af spaghetti bolognese")
     prompt = ai.prompts["REMA 1000 andre retter"][0]
-    assert "mangler aftensmad mandag 2026-10-19" in prompt
-    assert "dobbelt portion" not in prompt
-    assert "SKAL være vegetarretter" in prompt
+    assert "en anden ret mandag 2026-10-19" in prompt and "i stedet for" not in prompt
+    assert "Kun vegetarretter" in prompt
     assert "Spaghetti bolognese" in prompt  # not sunday's dish again
 
-    items = {"add": [{"name": "Røde linser", "amount": 250, "unit": "g", "search": "røde linser",
-                      "category": "Kolonial"}], "uses": ["Røde linser"]}  # fmt: skip
-    ai = FakeAI(items=items)
+    lentils = {**RECIPE, "ingredients": [{"name": "røde linser", "amount": "250 g"}]}
+    ai = FakeAI(recipe=lentils)
     with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
         plan = await pe.async_swap_dish(planner, "p", "2026-10-19", {"dish": "Linsegryde"})
     sunday, monday, _tuesday = plan["days"]
@@ -218,9 +219,6 @@ async def test_a_leftovers_day_gets_a_dish_of_its_own(
     assert monday["uses"] == ["Røde linser"]
     names = [line["name"] for line in plan["shopping"]]
     assert "Hakket oksekød" in names and "Røde linser" in names  # sunday's items stay
-    prompt = ai.prompts["REMA 1000 ny ret"][0]
-    assert 'Aftensmaden 2026-10-19 bliver "Linsegryde"' in prompt
-    assert "remove:" not in prompt
 
 
 async def test_make_a_day_leftovers(
@@ -234,7 +232,7 @@ async def test_make_a_day_leftovers(
     # Sunday cooks once, monday is a dish of its own.
     plan["days"][1].update(dish="Omelet", type="normal", uses_leftovers_from=None, uses=[])
     plan["days"][0]["makes_leftovers"] = False
-    ai = FakeAI()
+    ai = FakeAI(recipe={**RECIPE, "ingredients": []})
     with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
         plan = await pe.async_set_leftovers(planner, "p", "2026-10-20", "2026-10-18")
     sunday, _monday, tuesday = plan["days"]
@@ -245,18 +243,19 @@ async def test_make_a_day_leftovers(
     )
     assert tuesday["steps"][0]["text"].startswith("Varm resten af Spaghetti bolognese")
     assert sunday["makes_leftovers"] is True
-    assert "REMA 1000 opskrift 2026-10-18" in ai.prompts  # sunday's recipe, for two dinners
-    assert "dobbelt portion" in ai.prompts["REMA 1000 opskrift 2026-10-18"][0]
+    # Sunday's recipe is for two dinners, without asking the AI to write it again.
+    assert [i["amount"] for i in sunday["ingredients"]] == ["1000 g", "2 pk"]
+    assert not ai.prompts
     # Persille was only tuesday's: off the list.
     assert "Persille" not in [line["name"] for line in plan["shopping"]]
     # The same again changes nothing; the nearest day before is the default.
     assert await pe.async_set_leftovers(planner, "p", "2026-10-20", "2026-10-18") is plan
     with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
         plan = await pe.async_set_leftovers(planner, "p", "2026-10-20")
-    assert "REMA 1000 opskrift 2026-10-19" in ai.prompts  # monday now cooks for two
     assert plan["days"][2]["uses_leftovers_from"] == "2026-10-19"
     assert plan["days"][1]["makes_leftovers"] is True
     assert sunday["makes_leftovers"] is False  # no day eats sunday's leftovers now
+    assert [i["amount"] for i in sunday["ingredients"]] == ["500 g", "1 pk"]
     for day, source in (
         ("2026-10-18", None),
         ("2026-10-20", "2026-10-21"),
@@ -306,9 +305,11 @@ async def test_sync_shopping_follows_the_plan(
         {"name": "salt", "amount": "", "basic": True, "product": {"id": 1, "name": "SALT M/ JOD"}},
     ]
     tuesday["uses"] = []  # persille is no longer used
+    tuesday["ingredients"] = [{"name": "hakket oksekød", "amount": "300 g"}]
     plan["shopping"].append({"name": "Gammel vare", "amount": 1, "unit": "pk", "search": "x",
                              "category": "Andet", "sent": "2026-10-18T10:00"})  # fmt: skip
-    removed = await pe.async_sync_shopping(planner, plan)
+    plan["followed"] = True  # made by 3.2 (an older plan's missing items count as deleted)
+    removed = await needs.async_sync(planner, plan)
     names = [line["name"] for line in plan["shopping"]]
     assert [line["name"] for line in removed] == ["Persille"]
     assert "Basilikum" in names  # named by the dish, now on the list
@@ -321,56 +322,7 @@ async def test_sync_shopping_follows_the_plan(
         await pe.async_sync_plan(planner, "nope")
     # An older plan whose dishes don't say what they use: left alone.
     old = make_plan("old2", start="2026-10-25")
-    assert await pe.async_sync_shopping(planner, old) == []
-
-
-def test_fit_amounts_lowers_after_a_change() -> None:
-    """A line shrinks to what the dishes use now, unless its packages were set by hand;
-    a line bought in another chain counts in that chain's package."""
-    plan = {
-        "days": [{"date": "2026-11-10", "dish": "Pølseret", "type": "normal", "uses": ["Kartofler"],
-                  "ingredients": [{"name": "kartofler", "amount": "1,5 kg"}]}],
-        "shopping": [
-            {"name": "Kartofler", "key": "kartofler", "amount": 5, "unit": "kg", "packages": 3, "cost": 75,
-             "buy_at": "93f13", "chain_price": 25, "chain_heading": "Kartofler (5 KG / SALLING)",
-             "product": {"id": 1, "name": "KARTOFLER", "underline": "1 KG.", "price": 10}},
-            {"name": "Kartofler i hånden", "key": "kartofler", "amount": 1, "unit": "kg", "packages": 2,
-             "product": {"id": 2, "name": "KARTOFLER", "underline": "1 KG.", "price": 10}},
-        ],
-    }  # fmt: skip
-    assert mp.fit_amounts(plan) == []  # never lower by default
-    assert mp.fit_amounts(plan, lower=True) == ["Kartofler"]
-    first, second = plan["shopping"]
-    assert (first["packages"], first["cost"]) == (1, 25)
-    assert second["packages"] == 2  # not used by the dish: its own amount
-    first["packages"], first["packages_set"] = 4, True
-    assert mp.fit_amounts(plan, lower=True) == []
-    # "2 stk" of something sold by weight with no weight per piece: never lowered.
-    beef = {
-        "days": [{"date": "2026-11-10", "dish": "Bøffer", "type": "normal", "uses": ["Oksekød"],
-                  "ingredients": [{"name": "oksekød", "amount": "400 g"},
-                                  {"name": "oksekød", "amount": "2 stk"}]}],
-        "shopping": [{"name": "Oksekød", "amount": 1, "unit": "kg", "packages": 3,
-                      "product": {"id": 3, "name": "OKSEKØD", "underline": "500 GR.", "price": 40}}],
-    }  # fmt: skip
-    assert mp.fit_amounts(beef, lower=True) == []
-    assert beef["shopping"][0]["packages"] == 3
-    assert mp.chain_size({"chain_heading": "Mælk"}) is None
-    assert mp.chain_size({"chain_heading": "Mælk", "amount": 2, "unit": "l"}) == ("ml", 2000)
-
-
-def test_release_source() -> None:
-    """Only the last leftovers day lets the food day cook one portion."""
-    plan = make_plan("p", start="2026-10-18")
-    sunday, monday, tuesday = plan["days"]
-    tuesday.update(type="rester", uses_leftovers_from="2026-10-18")
-    assert pe.release_source(plan, monday) is None  # tuesday still eats them
-    assert sunday["makes_leftovers"] is True
-    assert pe.release_source(plan, tuesday) is sunday
-    assert sunday["makes_leftovers"] is False
-    assert pe.release_source(plan, sunday) is None
-    lonely = {"date": "2026-10-01", "type": "rester"}
-    assert pe.release_source({"days": [lonely]}, lonely) is None
+    assert await needs.async_sync(planner, old) == []
 
 
 def test_cooked_day_and_total() -> None:
@@ -393,9 +345,9 @@ async def test_offers_for_a_plan(
 ) -> None:
     """The plan's avis, or nothing."""
     planner = init_integration.runtime_data.planner
-    assert await pe._async_offers(planner, {"catalog": None}) == []
+    assert await needs.async_plan_offers(planner, {"catalog": None}) == []
     mock_client.async_get_offers.side_effect = RemaError("down")
-    assert await pe._async_offers(planner, {"catalog": {"id": "cat-42"}}) == []
+    assert await needs.async_plan_offers(planner, {"catalog": {"id": "cat-42"}}) == []
 
 
 def test_pantry_words_and_uses() -> None:
@@ -403,12 +355,12 @@ def test_pantry_words_and_uses() -> None:
     assert pe.pantry_words("Salt, peber; olie og smør\nmel, salt") == [
         "salt", "peber", "olie", "smør", "mel"
     ]  # fmt: skip
-    assert pe._uses_item("olie", "rapsolie")
-    assert pe._uses_item("mel", "Hvedemel")
-    assert pe._uses_item("olie", "Salt, peber og olie")
-    assert not pe._uses_item("mel", "mælk")
-    assert not pe._uses_item("smør", "smørbar")
-    assert not pe._uses_item("", "smør")
+    assert words._uses_item("olie", "rapsolie")
+    assert words._uses_item("mel", "Hvedemel")
+    assert words._uses_item("olie", "Salt, peber og olie")
+    assert not words._uses_item("mel", "mælk")
+    assert not words._uses_item("smør", "smørbar")
+    assert not words._uses_item("", "smør")
     assert pe._sum_amounts(["25 g", "0,1 kg"]) == (125, "g")
     assert pe._sum_amounts(["2 dl", "1 l"]) == (1200, "ml")
     assert pe._sum_amounts(["25 g", "2 spsk"]) is None
@@ -518,12 +470,12 @@ async def test_websocket_commands(
 ) -> None:
     """The panel's commands for changing a plan."""
     client = await hass_ws_client(hass)
-    ai = FakeAI(options=OPTIONS, items={"add": [], "uses": []})
+    ai = FakeAI(options=OPTIONS)
     with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
         options = await _ws(
             client, 1, type="middagsro/swap/options", plan_id="p", date="2026-10-20"
         )
-        assert options["result"]["options"][0]["dish"] == "Kyllingewok"
+        assert options["result"]["options"][0]["dish"] == "Linsegryde"
         swapped = await _ws(client, 2, type="middagsro/swap", plan_id="p", date="2026-10-20",
                             option={"dish": "Kyllingewok"})  # fmt: skip
         assert swapped["result"]["days"][2]["dish"] == "Kyllingewok"

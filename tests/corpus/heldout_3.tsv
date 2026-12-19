@@ -1,0 +1,176 @@
+# Held-out set 3: fresh names, labelled before anything was looked up or run (16 December 2026).
+# name <tab> what the product must say (regular expressions, & is and) <tab> what it must not say
+# "-": nothing is surely right, so the family is asked.
+400 g magert hakket oksekød	(hk|hakket)&okse&(4-7|3-7|8-12)	grønt|gris
+hakket grisekød 8-12%	(hk|hakket)&(gris|svine)&8-12	okse|grønt
+hakket kalvekød	(hk|hakket).*kalv	gris|flæsk
+oksefars	(hk|hakket)&okse	grønt|gris
+et stykke medisterpølse	medister	
+ringriderpølser	ringrider	
+grillmedister	medister	
+okseculotte	culotte	gris|svine|kalv
+1 stor entrecote	entrecote	
+ribeye	rib.?eye	
+flankesteak	flank	
+kamsteg med svær	kamsteg	
+færdiglavede frikadeller	frikadelle	fisk|kylling|vege|plante|laks
+schnitzler af gris	schnitzel	kylling|kalkun|kalv|vege|plante
+karbonader	karbonade	vege|plante
+kyllingebryst, hel	kyllingebryst	bbq|chili|120 gr|peber|stegt|pålæg|tern|strimler|marin
+kylling i tern	kylling.*tern	bacon|pålæg
+kyllingelårkød uden ben	(lår|overlår).*filet|filet.*lår	bbq|marin|honning
+hel kylling ca. 1300 g	hel kylling	marin|bbq|stegt
+andebryster	andebryst	røget|stegt|pålæg
+skinketern	skinke.*tern	bacon
+kogt skinke i skiver	skinke	røget|parma|serrano|tern|strimler|kylling|kalkun|bayonne|hamburger|mignon|vege
+salami i skiver	salami	snack|stick|pizza
+pepperoni i skiver	pepperoni	stick
+prosciutto	prosciutto|parma	pizza
+baconskiver	bacon.*skive	kalkun|vegansk
+laksefilet med skind	laks	røget|gravad|indbagt|fars|sild|citron|foder|salat|uden skind|u/skind
+laksefilet uden skind og ben	laks	røget|gravad|indbagt|fars|sild|citron|foder|salat
+frossen laks	laks.*frost	røget|fars|paner|indbagt
+torskefilet	torsk	fars|rogn|lever|foder|&|paner|snack
+rødspættefilet	rødspætte	paner
+tunsteaks	tun ?steak	
+makrelfilet i tomat	makrel.*tomat	
+muslinger	musling	kammus
+blæksprutteringe	blæksprutte	
+krabbekød	krabbe	stænger|stick|surimi
+økologisk letmælk	letmælk&øko	lactofree
+1 dl piskefløde 38 %	piskefløde	
+økologisk piskefløde	piskefløde.*øko|øko.*piskefløde	
+crème fraîche 18%	fraiche.*18	dress
+fedtfattig creme fraiche	fraiche&( 5| 9)	dress
+blødt smør	smør	smørbar|hvidløg|peanut|krydder|smøre
+plantesmør	plante.*smør|naturli.*smør|smør.*naturli	
+parmesanost i flager	parmesan.*flage|flage.*parmesan	
+mini mozzarellakugler	mozzarella.*(mini|perle)|mini.*mozzarella	
+feta i lage	feta|salatost	
+græsk feta	feta	salatost
+revet cheddarost	cheddar.*revet|revet.*cheddar	
+brie i skiver	brie	pizza|salat
+mascarponeost	mascarpone	
+ricottaost	ricotta	tortel|ravioli|fyldt
+4 æg str. M/L	æg( /|$)	snudler|stand|hvide|blomme|salat|pålæg
+past. æggeblommer	æggeblomme	
+2 rødløg i tynde skiver	rødløg	syltede|snittet
+et lille løg	løg	rødløg|forår|hvidløg|skalotte|ristede|perle|syltede|purløg|snittet|salat
+hvidløgspulver	hvidløg.*pulver|granuleret hvidløg	
+løgpulver	løg.*pulver	hvidløg
+1 stor porre	porre	tærte|suppe|snittet
+gulerødder i tern	gulerødder	snack|baby|mini|juice|revet|purløg|ærter
+aspargeskartofler	asparges ?kartof	
+sød kartoffel i både	søde? kartof	pommes|fries|chips
+rød peber i strimler	rød peber	glas|grill|pulver|180
+spidspeber, rød	spidspeber	
+blandede peberfrugter	-	
+tomater i tern	tomat	cherry|bøf|blomme|hakke|flå|dåse|puré|ketchup|suppe|soltør|sauce|cocktail|mini|passa|polpa|snack|juice|salsa|makrel|bønne|pesto
+cherrytomater i halve	cherry	hakke|flå|400 gr|dåse
+1 ds. hakkede tomater	hakkede tomater|polpa	hvidløg|basil|chili|oregano|urter
+2 dåser hakkede tomater	hakkede tomater|polpa	hvidløg|basil|chili|oregano|urter
+agurk i stave	agurk	syltede|salat|drue|dressing|snack|skole
+skoleagurker	skoleagurk|snack.*agurk	
+1 lille squash	squash	butternut|gul squash
+blomkålsris	blomkål.*ris	
+frosne blomkålsbuketter	blomkål.*frost	ris|bland
+blomkål, groftrevet	blomkål	ris|frost|suppe|snittet
+spinat, frisk	spinat	frost|hakket|tortel|pasta|stuvet
+pak choi	pak ?choi	
+champignon i skiver	champignon	suppe|sauce|dåse|glas|syltet|280|314|115|184
+kantareller	kantarel	
+karl johan svampe	karl johan	
+tørrede svampe	svampe.*tørre|tørrede.*svampe	
+romainesalat	romaine	
+icebergsalat i strimler	iceberg	mix
+et par avocadoer	avo[ck]ado	guaca|olie
+majskolber	majskolbe	baby|mini
+sukkerærter i skrå stykker	sukkerært|sugar ?snap	
+bønnespirer, friske	bønnespire	glas|dåse
+frisk ingefær, revet	ingefær	stødt|syltet|shot|te/|drik|øl
+purløg, finthakket	purløg	salat|ost|dress|dip|creme
+brøndkarse	brøndkarse	
+limes	lime(frugt)?	saft|skyr|yog|sodavand|vand|limon|chips|is/|blad|citrus|drik
+appelsiner	appelsin	juice|saft|sodavand|marmelade|choko|blod|is/|drik|te/
+røde æbler i tern	æbler	juice|most|saft|grød|mos|kage|skive|eddike|cider|tørr|granat|yog|skyr|drik
+1 granatæble	granatæble	kerner|juice|saft|eddike
+friske brombær	brombær	frost|marm|synd|yog|skyr|is/|saft|te/
+moden mango	mango	chutney|juice|tørr|frost|yog|skyr|is/|sauce|drik|smoothie|dress|te/|saft
+jasminris eller basmatiris	jasmin|basmati	
+løse ris	ris	risotto|grød|mælk|nudler|kiks|chips|mel|drik|pesto|gris|eddike|snack|vild|sushi
+vilde ris	vilde? ris	
+pasta (gerne fuldkorn)	(pasta|penne|spaghetti|skruer|fusilli).*fuldkorn|fuldkorn.*(pasta|penne|spaghetti|skruer)	
+rigatoni	rigatoni	
+linguine	linguine	
+makaroni	makaroni	ost
+ravioli	ravioli	
+æggenudler	ægg?e? ?nudler	
+instant nudler	-	
+rugbrødsskiver	rugbrød	chips|crouton|glutenfri|tern
+pitabrød, grove	pita.*(fuldkorn|grov)|(fuldkorn|grov).*pita	
+durumbrød	durum|tortilla|wrap	mel|pasta|penne|spag
+wraps	wrap|tortilla	chips|majs|glutenfri|film|kylling|falafel
+tortillachips	tortilla ?chips|chips.*tortilla|nacho	
+nachochips	nacho|tortilla ?chips	ost/|krydderi|dip|sauce
+hamburgerboller	burgerbolle	brioche|grov|fuldkorn|glutenfri
+pølsebrød	(hot ?dog|pølse).*brød	fransk
+solsikkefrø	solsikke ?(frø|kerne)	
+blandede nødder	nødde.*(mix|bland)|(mix|bland).*nødde	salt|choko
+valnødder, hakkede	valnød	choko|brød|is/|is |ost
+peanuts, saltede	peanut|jordnød	smør|butter|jalap|rings|usalt|choko|is/
+jordnøddesmør	peanut ?butter|jordnødde ?smør	choko|kop
+1 dåse kokosmælk 400 ml	kokosmælk	light|drik|9%
+hvide bønner, skyllet	hvide bønner	tomat|400 gr
+dåsetomater	-	
+grøn pesto uden nødder	-	
+oyster sauce	(østers|oyster).?sauce	
+sweet chili sauce	sweet ?chili|sød chili	dress|chips|mayo|dip
+harissa	harissa	
+tamarindpasta	tamarind	
+misopasta	miso	suppe
+grillsauce	-	
+mango chutney	mango.*chutney	
+bearnaisesauce	bearnaise	pulver|chips|mix
+brun sauce	brun ?sauce|brunsauce	
+hvidløgsolie	hvidløg.*olie	
+vindruekerneolie	vindruekerne	
+balsamico	balsamico	glaze|creme|hvid|dress|chips|løg
+1 terning hønsebouillon	hønse ?bouillon	
+kalvebouillon	kalve.*bouillon	
+gul karrypasta	gul.*(karry|curry) ?pasta	
+rød currypasta	rød.*(karry|curry) ?pasta	
+italiensk krydderi	italiensk.*krydd|krydd.*italiensk	
+tacokrydderi, mildt	taco.*(krydderi|seasoning|mix)	
+fajitakrydderi	fajita	dinner|kit
+chili con carne krydderi	chili.*carne.*(krydd|mix)	
+havsalt	hav ?salt	chips|smør|knæk|kiks|mandl|choko|pop|snack|brød
+maizena	maizena|majs ?stivelse	
+hjemmelavet kartoffelmos	kartoffel ?mos|mos.*kartof	
+brunt sukker	brun farin|muscovado	
+flydende honning til servering	honning	nød|ristet|mandel|dress|sennep|te/|bbq|skinke|glaze|corn|crunch|müsli|is/
+kakao	kakao	drik|mælk|shake|nib|skum|sød|is/
+chokoladeknapper	choko.*knap	
+fast tofu	tofu	røget|marin|silke
+små falafler	falafel	mix|pulver|spyd|wrap
+grøntsagsbouillon på pulver	grøntsags? ?bouillon	
+lammebov	lamme.*bov	
+lammeculotte	lamme.*culotte	
+kebabkød	kebab	vegan|krydderi|sauce|dress|kylling
+hakket lam	hakket.*lam|hk.*lam	
+kalkunstrimler	kalkun.*strimler	
+cremet peberrodssauce	-	
+hvedekerner	hvedekerne	
+perlespelt	perlespelt	
+syltede rødkål	rødkål	snittet|danmark
+asier	asie	
+sennep, dijon	dijon	mayo|dress
+tomatketchup	ketchup	curry|chili|spice|light|mindre
+stærk sennep	-	
+surdejsboller	surdejsboller	
+grovboller	-	
+lasagneplader, friske	lasagneplader.*pasta di maria	
+tortellini med ost	tortel+ini.*ost|ost.*tortel+ini	bacon|skinke
+røde spidspebre i tern	spidspeber	
+frosne spinatkugler	spinat.*frost	stuvet|tortel
+blandede bær fra frost	(bær|mix).*frost	is|juice
+hvidløgsbrød	hvidløgs?.*(brød|flute|baguette)	naan

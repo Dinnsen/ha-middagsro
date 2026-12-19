@@ -1,0 +1,442 @@
+# Fresh held-out set 1, night 19/12: written and labelled before the judge was run on it.
+# kind (P product name, I recipe line) <tab> name <tab> nearly always has <tab> often has.
+# g gluten m milk e egg n nuts p peanuts s soy z sesame c celery u mustard f fish k shellfish b molluscs
+# w sulphites P pork O beef B other meat/poultry v honey/gelatine h hot
+P	LETMÆLK 1,5% 1 L	m	
+P	Arla Lactofree letmælk	m	
+P	Thise økologisk sødmælk	m	
+P	Øllingegaard kærnemælk	m	
+P	Naturmælk skyr vanilje	m	
+P	Arla Skyr jordbær 1 kg	m	
+P	Cheasy græsk yoghurt 2%	m	
+P	Milbona græsk yoghurt 10%	m	
+P	Milbona Hytteost 4%	m	
+P	Lurpak smørbar letsaltet	m	
+P	Kærgården mild & usaltet	m	
+P	Bakkedal smør	m	
+P	Castello Danablu 50+	m	
+P	Riberhus skiver 45+	m	
+P	Gestus revet mozzarella	m	
+P	Salling hvidløgsflutes	g	m
+P	Président brie	m	
+P	Apetina salatost i tern	m	
+P	Arla Buko flødeost naturel	m	
+P	Philadelphia original	m	
+P	Milbona parmigiano reggiano	m	
+P	Mascarpone 250 g	m	
+P	Piskefløde 38% 1/2 l	m	
+P	MADLAVNINGSFLØDE 9%	m	
+P	Cremefine til madlavning 15%	m	
+P	Creme fraiche 18% 2,5 dl	m	
+P	Kefir naturel	m	
+P	Arla Protein drik kakao	m	
+P	Cocio chokolademælk	m	
+P	Valsemøllen Hvedemel	g	
+P	Amo Manitoba hvedemel	g	
+P	Finax glutenfri mel mix		
+P	Rugmel fuldkorn	g	
+P	Speltmel økologisk	g	
+P	Durum hvedemel semola rimacinata	g	
+P	Havregryn grovvalsede 1 kg	g	
+P	Glutenfri havregryn		
+P	Ota Solgryn	g	
+P	Kellogg's Special K	g	m
+P	Kellogg's Corn Flakes	g	
+P	Nestlé Cheerios	g	
+P	Crownfield müsli med frugt	g	n
+P	Crownfield granola chokolade	g	mn
+P	Nature's Path glutenfri granola		n
+P	Kohberg Bornholmer rugbrød	g	
+P	Schulstad Levebrød	g	
+P	Pågen gifflar kanel	g	me
+P	Mestermacher pumpernickel	g	
+P	Wasa sport knækbrød	g	
+P	Leksands knækbrød	g	
+P	Pain au chocolat 4 stk	g	me
+P	Croissanter smørdej 6 stk	gm	e
+P	Tebirkes	g	m
+P	Grovboller frost 10 stk	g	
+P	Burgerboller brioche	ge	m
+P	Hotdogbrød 8 stk	g	
+P	Pitabrød fuldkorn	g	
+P	Naan brød hvidløg	g	m
+P	Tortilla wraps fuldkorn 8 stk	g	
+P	Old El Paso tortillas	g	
+P	Majstortillas glutenfri		
+P	Santa Maria Taco Shells		g
+P	Frisk pizzadej Coop	g	
+P	Butterdej frost	g	m
+P	Filodej	g	
+P	Tærtedej færdigrullet	g	m
+P	Barilla Spaghetti n.5	g	
+P	De Cecco Penne rigate	g	
+P	Pastella frisk tagliatelle	ge	
+P	Rana Tortelloni ricotta spinat	gme	
+P	Gnocchi di patate	g	
+P	Combino fusilli	g	
+P	Glutenfri pasta penne majs og ris		
+P	Risnudler 250 g		
+P	Blue Dragon æggenudler	ge	
+P	Udon nudler	g	
+P	Yum Yum instant nudler kylling	g	msc
+P	Couscous 500 g	g	
+P	Bulgur	g	
+P	Perlebyg	g	
+P	Basmatiris		
+P	Jasminris 1 kg		
+P	Quinoa hvid		
+P	Kartoffelmel		
+P	Majsstivelse Maizena		
+P	Rasp	g	
+P	Panko rasp	g	
+P	Knorr hønsebouillon terninger	cB	gm
+P	Oksebouillon terninger	cO	g
+P	Grøntsagsbouillon økologisk	c	g
+P	Kalvefond Jensens Køkken	cO	mg
+P	Fiskefond	f	ck
+P	Hønsefond flydende	B	c
+P	Sojasauce Kikkoman	sg	
+P	Tamari glutenfri	s	
+P	Lee Kum Kee østerssauce	bk	gs
+P	Fiskesauce Thai	f	k
+P	Hoisinsauce	sg	z
+P	Teriyaki marinade	sg	
+P	Sweet chili sauce		h
+P	Sriracha	h	
+P	Tabasco	h	
+P	Harissa	h	
+P	Sambal oelek	h	
+P	Jalapeños i skiver	h	
+P	Chiliflager	h	
+P	Cayennepeber	h	
+P	Worcestershire sauce Lea & Perrins	fg	
+P	Ketchup Heinz		
+P	Remoulade Beauvais	eu	mc
+P	Hellmann's Real mayonnaise	e	u
+P	Aioli	e	u
+P	Bearnaise sauce færdig	e	muw
+P	Hollandaise sauce Knorr	e	mg
+P	Dijon sennep Maille	u	w
+P	Grov sennep	u	
+P	Honning sennep dressing	uv	e
+P	Tahin	z	
+P	Sesamolie	z	
+P	Sesamfrø	z	
+P	Hummus classic	z	
+P	Peanutbutter crunchy	p	
+P	Jordnøddesmør	p	
+P	Saltede peanuts	p	
+P	Cashewnødder	n	
+P	Mandler hele	n	
+P	Valnøddekerner	n	
+P	Hasselnøddeflager	n	
+P	Pinjekerner		n
+P	Pistacienødder saltede	n	
+P	Nutella	nm	
+P	Odense ren rå marcipan	n	
+P	Nougat	n	m
+P	Kokosmælk		
+P	Kokosmel		
+P	Pesto Genovese Barilla	mn	
+P	Rød pesto	mn	
+P	Vegansk pesto	n	
+P	Tofu naturel	s	
+P	Edamamebønner frost	s	
+P	Miso pasta	s	g
+P	Alpro sojadrik usødet	s	
+P	Oatly havredrik	g	
+P	Mandeldrik	n	
+P	Natumi rismælk		
+P	Naturli' smørbar		
+P	Naturli' hakket plantefars		sg
+P	Planteslagterne plantedeller		sg
+P	Garden Gourmet sensational burger	s	g
+P	Anamma vegetarisk hakket		sg
+P	Quorn filet	e	m
+P	Falafel frost		gz
+P	Hakket oksekød 8-12%	O	
+P	HAKKET GRIS OG KALV 8-12%	PO	
+P	Hakket svinekød 15-18%	P	
+P	Kyllingebryst filet 900 g	B	
+P	Kyllingeoverlår uden ben	B	
+P	Kalkunbryst pålæg	B	
+P	Andebryst	B	
+P	Lammekølle	B	
+P	Flæskesteg med svær	P	
+P	Svinemørbrad	P	
+P	Nakkekoteletter	P	
+P	Bacon i skiver	P	
+P	Baconterninger	P	
+P	Skinkestrimler	P	
+P	Hamburgerryg	P	
+P	Leverpostej Stryhns	Pg	me
+P	Frikadeller færdige	P	gme
+P	Medisterpølse	P	gmcu
+P	Wienerpølser	P	Ogmcu
+P	Grillpølser Steff Houlberg	P	mg
+P	Chorizo i skiver	P	h
+P	Pepperoni pizza topping	P	Oh
+P	Salami Milano	P	O
+P	Rullepølse	P	O
+P	Spegepølse	P	O
+P	Roastbeef pålæg	O	
+P	Oksetyndsteg	O	
+P	Entrecote	O	
+P	Kalvefilet	O	
+P	Oksespidsbryst	O	
+P	Gullasch færdigret	O	gmc
+P	Lasagne frost Findus	gm	OPec
+P	Pizza margherita frost	gm	
+P	Pizza Grandiosa original	gm	PO
+P	Fiskefrikadeller	f	gme
+P	Fiskefileter paneret	fg	em
+P	Fiskepinde Findus	fg	
+P	Laksefilet med skind	f	
+P	Røget laks skiver	f	
+P	Torskefilet frost	f	
+P	Tun i vand	f	
+P	Makrel i tomat	f	
+P	Sild marinerede	f	u
+P	Ansjoser	f	
+P	Rejer i lage	k	
+P	Tigerrejer rå	k	
+P	Blåmuslinger	kb	
+P	Blæksprutteringe paneret	bkg	
+P	Krabbekløer	k	
+P	Surimi crabsticks	f	gek
+P	Kaviar stenbiderrogn	f	
+P	Rejesalat K-salat	ke	um
+P	Hønsesalat	Be	umc
+P	Kartoffelsalat	e	um
+P	Tzatziki	m	
+P	Guacamole		hm
+P	Nachochips naturel		gm
+P	Kims Snack Chips		m
+P	Sour cream & onion chips	m	g
+P	Popcorn mikroovn smør		m
+P	Haribo Matador mix	v	g
+P	Vingummi bamser	v	
+P	Lakridskonfekt	g	mv
+P	Marabou mælkechokolade	m	ns
+P	Mørk chokolade 70%		mns
+P	Toblerone	mnv	
+P	Snickers	pm	es
+P	Kinder Bueno	mng	
+P	Digestive kiks	g	m
+P	Oreo	g	ms
+P	Karen Volf mariekiks	g	me
+P	Småkager havre	g	men
+P	Kanelsnegle frost	gm	e
+P	Brownies	ge	mns
+P	Muffins chokolade	ge	m
+P	Pandekager færdige	gem	
+P	Vafler belgiske	ge	m
+P	Æbleskiver frost	gem	
+P	Vaniljeis Hansens	m	e
+P	Sorbet hindbær		m
+P	Magnum classic	m	ns
+P	Ben & Jerry's Chocolate Fudge Brownie	mge	sn
+P	Risalamande	mn	
+P	Koldskål	m	e
+P	Kammerjunkere	g	me
+P	Hvidvin Chardonnay	w	
+P	Rødvin Merlot	w	
+P	Balsamico eddike	w	
+P	Tørrede abrikoser	w	
+P	Usvovlede tørrede abrikoser		
+P	Rosiner		w
+P	Pilsner øl 33 cl	g	w
+P	Tuborg Classic	g	
+P	Alkoholfri øl	g	
+P	Glutenfri øl		
+P	Cider æble		w
+P	Kapers		wu
+P	Syltede rødløg		w
+P	Asier		wu
+P	Agurkesalat		w
+P	Bladselleri	c	
+P	Knoldselleri	c	
+P	Sellerisalt	c	
+P	Karrypulver		cuh
+P	Karry sauce Knorr	gm	cu
+P	Taco krydderimix		hcg
+P	Paprika røget		
+P	Gulerødder 1 kg		
+P	Bagekartofler		
+P	Champignon		
+P	Peberfrugt rød		
+P	Æbler Pink Lady		
+P	Bananer		
+P	Hvidløg		
+P	Spinat frost		
+P	Ærter frost		
+P	Kikærter dåse		
+P	Kidneybønner		
+P	Hakkede tomater		
+P	Tomatpuré		
+P	Majs dåse		
+P	Rapsolie		
+P	Olivenolie ekstra jomfru		
+P	Kokosolie		
+P	Sukker		
+P	Honning flydende	v	
+P	Gelatineplader	v	PO
+P	Agar agar		
+P	Æg fritgående 10 stk	e	
+P	Skrabeæg	e	
+P	Pasteuriserede æggehvider	e	
+P	Æggesalat	e	um
+P	Omelet frost	e	m
+P	Mayo light	e	u
+P	Vegansk mayo		us
+P	Tunsalat	fe	u
+P	Kyllingenuggets	Bg	em
+P	Cordon bleu	gmP	B
+P	Schnitzel paneret svin	Pg	e
+P	Pålægssalami vegetar		semg
+P	Fiskeboller i dild	f	gme
+P	Boller i karry	Pg	mecu
+P	Bøf stroganoff	Om	g
+P	Chili con carne	Oh	g
+P	Kyllingesuppe dåse	B	cgm
+P	Tomatsuppe Campbell's		gmc
+P	Aspargessuppe		gmc
+P	Hvidkål		
+P	Parmasan revet	m	
+P	Mozarella kugler	m	
+P	Spagetti fuldkorn	g	
+P	Cremefraise 38%	m	
+P	Worchestershire sovs	fg	
+P	Bernaisesauce	e	m
+P	Kyllingbryst	B	
+P	Svinekoteletter	P	
+P	Oksefilet tournedos	O	
+P	Lammefars	B	
+P	Rugbrødschips	g	
+P	Hvedetortillas	g	
+P	Speltpasta	g	
+P	Byggryn	g	
+P	Oatly iMat fraiche	g	
+P	Smørdejsplader	gm	
+P	Ostesauce til nachos	m	
+P	Flødekartofler	m	
+P	Kartoffelgratin frost	m	g
+P	Flødeboller	ge	m
+P	Kransekagestænger	ne	g
+P	Makroner	ne	
+P	Lu smørkiks	gm	
+P	Ristede løg	g	
+P	Fiskesovs	f	
+P	Rejechips	k	g
+P	Kimchi	h	fk
+P	Pad thai sauce		pfsh
+P	Satay sauce	p	sgh
+P	Green curry paste	h	fk
+P	Tikka masala sauce	m	nuch
+P	Korma sauce	m	n
+P	Butter chicken sauce	m	
+P	Alfredo sauce	m	
+P	Carbonara sauce	me	P
+P	Dolmio bolognese sauce		c
+P	Pizzasauce		
+P	Tomatketchup økologisk		
+P	BBQ sauce		uwgc
+P	Brun sovs pulver	g	mc
+P	Sovsejævner lys	g	
+P	Maizena sovsejævner mørk		g
+P	Kakaopulver		m
+P	O'boy		mg
+P	Kaffefløde 9%	m	
+P	Kaffebønner		
+P	Te Earl Grey		
+P	Appelsinjuice		
+P	Cola sodavand		
+P	Leverpostej glutenfri	P	me
+P	Glutenfri brødmix Finax		me
+P	Laktosefri skyr	m	
+P	Violife vegansk ost skiver		
+P	Plantebaseret yoghurt kokos		
+P	Mælkefri margarine		
+P	Smørblend	m	
+P	Smøreost med krydderurter	m	
+P	Hytteost	m	
+I	2 dl piskefløde	m	
+I	50 g smør	m	
+I	1 dl revet parmesan	m	
+I	400 g spaghetti	g	
+I	4 skiver toastbrød	g	
+I	1 dl rasp	g	
+I	2 spsk hvedemel	g	
+I	1 æg	e	
+I	2 æggeblommer	e	
+I	1 spsk dijonsennep	u	
+I	2 spsk sojasauce	sg	
+I	1 tsk sesamolie	z	
+I	100 g cashewnødder	n	
+I	50 g peanuts, hakkede	p	
+I	1 bundt bladselleri	c	
+I	500 g hakket oksekød	O	
+I	200 g bacon i tern	P	
+I	4 kyllingelår	B	
+I	300 g rejer	k	
+I	1 kg blåmuslinger	kb	
+I	400 g laks	f	
+I	2 ansjoser	f	
+I	1 dl hvidvin	w	
+I	1 rød chili	h	
+I	1 tsk chiliflager	h	
+I	2 dl kokosmælk		
+I	1 dåse hakkede tomater		
+I	1 løg		
+I	2 fed hvidløg		
+I	salt og peber		
+I	1 tsk spidskommen		
+I	frisk koriander		
+I	1 citron		
+I	4 kartofler		
+I	250 g champignoner		
+I	1 spsk olivenolie		
+I	2 spsk tomatpure		
+I	1 hønsebouillonterning	cB	g
+I	5 dl grøntsagsbouillon	c	g
+I	2 spsk fiskesauce	f	
+I	1 spsk østerssauce	bk	gs
+I	1 dl creme fraiche	m	
+I	100 g feta	m	
+I	125 g mozzarella	m	
+I	8 tortillas	g	
+I	4 burgerboller	g	em
+I	1 pakke butterdej	g	m
+I	200 g couscous	g	
+I	1 dl mayonnaise	e	u
+I	2 spsk pesto	mn	
+I	250 g tofu	s	
+I	2 dl kikærter		
+I	1 spsk honning	v	
+I	1 dl rødvin	w	
+I	3 spsk mel	g	
+I	1 l mælk	m	
+I	200 g frosne ærter		
+I	300 g hakket svinekød	P	
+I	1 spsk rød karrypasta	h	fk
+I	2 spsk tahin	z	
+I	1 dl ristede løg	g	
+I	100 g serranoskinke	P	
+I	4 tykke skiver flæsk	P	
+I	500 g lammekød i tern	B	
+I	2 dl yoghurt naturel	m	
+I	1 spsk worcestershiresauce	fg	
+I	1 spsk smør til stegning	m	
+I	2 spsk sukker		
+I	1 dl ris		
+I	2 spsk rosiner		w
+I	1 tsk sennepsfrø	u	
+I	50 g mandler	n	
+I	1 dl havregryn	g	
+I	150 g nudler	g	e
+I	200 g risnudler		
+I	2 spsk sweet chili		h
+I	1 dl kapers		w
+I	4 æg, kogte	e	
+I	500 g torsk	f	
+I	1 kg kartofler		

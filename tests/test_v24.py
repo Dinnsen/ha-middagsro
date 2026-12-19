@@ -12,7 +12,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.middagsro import dishes, mealplan as mp, planedit as pe
+from custom_components.middagsro import dishes, matching, mealplan as mp, needs, planedit as pe
 from custom_components.middagsro.mealie import MealieError
 from custom_components.middagsro.storage import clean_settings
 import homeassistant.components.ai_task as ai_task_component  # noqa: F401 - patched in the tests
@@ -52,20 +52,20 @@ async def _ws(client: Any, msg_id: int, **msg: Any) -> dict[str, Any]:
 
 def test_head_word() -> None:
     """The thing a search is about is its last word before "med", "uden" ..."""
-    assert mp.head_word("grønne bønner") == "bønner"
-    assert mp.head_word("Laksefilet med skind") == "laksefilet"
-    assert mp.head_word("hakket oksekød 8-12%") == "oksekød"
-    assert mp.head_word("salt og peber") == "salt"
-    assert mp.head_word("") is None
+    assert matching.head_word("grønne bønner") == "bønner"
+    assert matching.head_word("Laksefilet med skind") == "laksefilet"
+    assert matching.head_word("hakket oksekød 8-12%") == "oksekød"
+    assert matching.head_word("salt og peber") == "salt"
+    assert matching.head_word("") is None
     # A list's way of writing it: how it is comes after the thing.
-    assert mp.head_word("tomater, hakkede") == "tomater"
-    assert mp.head_word("oksekød hakket 8-12%") == "oksekød"
-    assert mp.head_word("løg rødt") == "løg"
-    assert mp.head_word("mælk let") == "mælk"
-    assert mp.head_word("æg str. M") == "æg"
-    assert mp.head_word("rødløg") == "rødløg"
-    assert mp.head_word("peber sort") == "peber"
-    assert mp.head_word("sort") == "sort"  # nothing else to go by
+    assert matching.head_word("tomater, hakkede") == "tomater"
+    assert matching.head_word("oksekød hakket 8-12%") == "oksekød"
+    assert matching.head_word("løg rødt") == "løg"
+    assert matching.head_word("mælk let") == "mælk"
+    assert matching.head_word("æg str. M") == "æg"
+    assert matching.head_word("rødløg") == "rødløg"
+    assert matching.head_word("peber sort") == "peber"
+    assert matching.head_word("sort") == "sort"  # nothing else to go by
 
 
 async def test_green_beans_are_not_grapes(
@@ -161,11 +161,12 @@ async def test_recipe_put_right(
         assert day["ingredients"][0]["name"] == "krydderier"
 
 
-async def test_recipe_extras(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
-    """What an AI recipe uses and the list hasn't goes on it - a few a day."""
+async def test_a_recipe_is_bought(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """Everything an AI recipe uses is on the list, but not the basic items."""
     planner = init_integration.runtime_data.planner
     plan = init_integration.runtime_data.store.plans[0]
     sunday = plan["days"][0]
+    sunday["uses"] = plan["days"][2]["uses"] = []
     sunday["ingredients"] = [
         {"name": "hakket oksekød", "amount": "500 g"},  # on the list
         {"name": "salt", "amount": "1 tsk"},  # a basic item
@@ -173,74 +174,34 @@ async def test_recipe_extras(hass: HomeAssistant, init_integration: MockConfigEn
         {"name": "tomatpuré", "amount": "2 spsk"},
         {"name": "oregano", "amount": "1 tsk"},
         {"name": "gulerod", "amount": "2 stk"},
-        {"name": "rødvin", "amount": "1 dl"},  # the fifth: too many
+        {"name": "rødvin", "amount": "1 dl"},
         {"name": "", "amount": ""},
     ]
-    plan["days"][2]["recipe_id"] = "own"  # the family's own recipe: as it is
-    before = len(plan["shopping"])
-    await planner._async_recipe_extras(plan, [], None, None)
-    added = [line["name"] for line in plan["shopping"][before:]]
-    assert added == ["Frisk timian", "Tomatpuré", "Oregano", "Gulerod"]
-    assert "Gulerod" in sunday["uses"]
-    await planner._async_recipe_extras(plan, [], None, None)  # the rest the next time
-    assert [line["name"] for line in plan["shopping"][before:]][4:] == ["Rødvin"]
-    # The family's own simple dish on a fixed day gets nothing added.
-    planner.store.settings["fixed_days"] = [{"weekday": 6, "text": "Pizza fra Netto"}]
-    sunday["ingredients"].append({"name": "basilikum", "amount": "1 potte"})
-    await planner._async_recipe_extras(plan, [], None, None)
-    assert "Basilikum" not in [line["name"] for line in plan["shopping"]]
+    await needs.async_sync(planner, plan, new_days=[sunday["date"]])
+    names = [line["name"] for line in plan["shopping"]]
+    assert names == [
+        "Hakket oksekød", "Persille", "Frisk timian", "Tomatpuré", "Oregano", "Gulerod", "Rødvin",
+    ]  # fmt: skip
+    assert sunday["uses"] == [name for name in names if name != "Persille"]
 
 
 # ------------------------------------------------------------------ wishes and settings
 
 
-def test_day_wishes_and_check() -> None:
-    """A dish asked for on a weekday must be that day's dinner."""
-    assert dishes.day_wishes("Frikadeller på onsdag. Fløde inden tirsdag", DATES) == {
-        "2026-10-21": "Frikadeller"
-    }
-    assert dishes.day_wishes("torsdagen: tacos, lasagne lørdag", DATES) == {
-        "2026-10-22": "tacos",
-        "2026-10-24": "lasagne",
-    }
-    assert dishes.day_wishes("mandag og tirsdag pasta", DATES) == {}  # two days: unclear
-    assert dishes.day_wishes("vi vil gerne have onsdag", DATES) == {}  # no dish
-    assert dishes.day_wishes("pizza fredag", DATES[:3]) == {}  # not in the plan
-
-    plan = make_plan("p", start="2026-10-18")
+def test_no_leftovers_on_a_weekday_is_checked() -> None:
+    """The weekdays they want no leftovers on."""
     settings = clean_settings({"leftover_days": 1, "fixed_days": [], "no_leftover_weekdays": ["0"]})
-    problems = dishes.check_plan(
-        plan,
-        settings,
-        recent=[],
-        due_ids=set(),
-        wishes={"2026-10-20": "Frikadeller", "2026-10-18": "Spaghetti bolognese"},
-    )
-    assert any('ønsket "Frikadeller"' in p for p in problems)
-    assert not any("Spaghetti" in p and "ønsket" in p for p in problems)
+    plan = make_plan("p", start="2026-10-18")
+    problems = dishes.check_plan(plan, settings, recent=[], due_ids=set())
     assert any("vil ikke have rester om mandagen" in p for p in problems)  # monday 19/10
 
 
-def test_no_leftover_weekdays_setting_and_prompt() -> None:
-    """Weekdays without leftovers are cleaned and told to the AI."""
+def test_no_leftover_weekdays_setting() -> None:
+    """Weekdays without leftovers are cleaned."""
     settings = clean_settings({"no_leftover_weekdays": ["5", 6, "x", 9, "6"]})
     assert settings["no_leftover_weekdays"] == ["5", "6"]
     assert clean_settings({"no_leftover_weekdays": "lørdag"})["no_leftover_weekdays"] == []
     assert mp.no_leftover_weekdays(settings) == {5, 6}
-    dates = [mp.date.fromisoformat(d) for d in DATES]
-    prompt = mp.build_prompt(
-        settings=settings,
-        dates=dates,
-        catalog=None,
-        offers=[],
-        favorites_due=[],
-        favorites_optional=[],
-        recent_dishes=[],
-        wishes={"2026-10-21": "Frikadeller"},
-    )
-    assert "Rester må ALDRIG ligge på: lørdag, søndag" in prompt
-    assert "onsdag 2026-10-21: Frikadeller" in prompt
-    assert "hakkebøffer" in prompt  # the meat a dish is made of
 
 
 # ------------------------------------------------------------------ moving a dish
@@ -334,39 +295,6 @@ async def test_send_one_line(
 
 
 # ------------------------------------------------------------------ choosing dishes
-
-
-async def test_put_picks(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
-    """The dishes the family chose are put on their days with their own recipes."""
-    planner = init_integration.runtime_data.planner
-    plan = init_integration.runtime_data.store.plans[0]
-    rema = {"name": "Kylling i karry", "type": "normal", "ingredients": [], "steps": []}
-    swapped: list[tuple[str, dict[str, Any]]] = []
-
-    async def swap(planner: Any, plan_id: str, day: str, option: dict[str, Any]) -> dict[str, Any]:
-        swapped.append((day, option))
-        if option["dish"] == "Fejler":
-            raise HomeAssistantError("AI'en svarede ikke")
-        return plan
-
-    with (
-        patch.object(pe, "async_swap_dish", side_effect=swap),
-        patch.object(planner.rema_recipes, "async_get", AsyncMock(return_value=rema)),
-    ):
-        await planner._async_put_picks(
-            plan,
-            {
-                "2026-10-18": {"dish": "Lasagne", "source": "collection", "recipe_id": "r1"},
-                "2026-10-19": {"dish": "Karry", "source": "rema", "slug": "kylling-i-karry"},
-                "2026-10-20": {"dish": "Mormors boller", "source": "mealie", "slug": "boller"},
-                "2026-10-21": {"dish": "Fejler"},
-            },
-        )
-    assert swapped[0] == ("2026-10-18", {"dish": "Lasagne", "type": "normal", "recipe_id": "r1"})
-    assert swapped[1][1]["dish"] == "Kylling i karry"
-    assert swapped[1][1]["recipe_id"]  # saved in the collection
-    assert swapped[2][1] == {"dish": "Mormors boller", "type": "normal", "mealie": "boller"}
-    assert len(swapped) == 4
 
 
 async def test_generate_with_picks(
