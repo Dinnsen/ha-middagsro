@@ -237,3 +237,42 @@ def test_reads_wait_for_nothing() -> None:
     assert {"state", "subscribe", "plan"} <= ws._READS
     assert {"receipt_login/add", "receipt_login/remove", "etilbud/logout"} <= ws._ADMIN
     assert not ({"send", "day/clear", "plan/line", "list/move"} & ws._READS)
+
+
+async def test_several_accounts(hass: HomeAssistant) -> None:
+    """Following the shared list waits for a change in any account; a command that follows
+    it itself holds its own account's lock and waits for no other (no deadlock)."""
+    from contextlib import AsyncExitStack  # noqa: PLC0415
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from custom_components.middagsro.etilbud import etilbud_list  # noqa: PLC0415
+
+    entries = [
+        SimpleNamespace(entry_id=e, runtime_data=SimpleNamespace(planner=SimpleNamespace(
+            _send_lock=PlanLock())))
+        for e in ("b", "a")
+    ]  # fmt: skip
+    shared = etilbud_list(hass)
+    lock_a, lock_b = (
+        entries[1].runtime_data.planner._send_lock,
+        entries[0].runtime_data.planner._send_lock,
+    )
+    with patch.object(hass.config_entries, "async_loaded_entries", return_value=entries):
+        go = asyncio.Event()
+
+        async def poll() -> None:
+            await go.wait()
+            async with AsyncExitStack() as stack:
+                await shared._async_lock_plans(stack)
+                assert lock_a.held_here() and lock_b.held_here()
+
+        waiting = asyncio.ensure_future(poll())  # the timer's own task
+        async with lock_b:
+            go.set()
+            for _ in range(5):
+                await asyncio.sleep(0)
+            assert not waiting.done()  # a change in account b is on its way
+        await waiting
+        async with lock_a, AsyncExitStack() as stack:  # a command in account a
+            await asyncio.wait_for(shared._async_lock_plans(stack), 1)
+            assert not lock_b.locked()
