@@ -129,6 +129,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         peberrodscreme*
         smørdej* *smørdej ben_jerry* ben_and_jerry* kanelsnegl* smørkiks* smørkag* bueno* kinder_bueno*
         jerry_s* jerrys*
+        brioche* *brioche
         """,
         """
         margarine* *margarine becel* minarine pølse* *pølse *pølser *postej* leverpostej* pate* *pate paté* *paté* frikadel* *frikadeller *frikadelle kødbol* boller *boller bolle *bolle medister* nugget* *nuggets fiskepin* paner* *paneret *panerede brioche* croissan* *croissant* naan* ~butterdej* wienerbrød* kringl* *snegle *snegl spandauer*
