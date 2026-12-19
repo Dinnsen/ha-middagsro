@@ -593,6 +593,7 @@ def recipe_conflicts(
 # "smøres", "læg den på is") is no food, and what it is for is in it ("pynt til sidst med").
 _DOING = re.compile(
     r"(?:^|(?<=[.!?;:,]))\s*smør(?=\s+(?!og\b|eller\b)[a-zæøå])"
+    r"|\bsmør(?=\s+(?:et|den|det|dem|(?!sammen\b|igen\b|inden\b|siden\b)[a-zæøå]{2,}(?:en|et|ne))\b)"
     r"|\bsmør(?:es|t|e)\b|\b(?:på|knust|af) is\b"
 )
 _ITS_FOR = re.compile(r"\btil\b")
