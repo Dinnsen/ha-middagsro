@@ -14,7 +14,13 @@ import time
 from urllib.parse import urlsplit
 
 from aiohttp import web
-from playwright.async_api import Browser, Error as PlaywrightError, Page, Playwright, async_playwright
+from playwright.async_api import (
+    Browser,
+    Error as PlaywrightError,
+    Page,
+    Playwright,
+    async_playwright,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 LOG = logging.getLogger("middagsro_login")
