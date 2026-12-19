@@ -10389,7 +10389,7 @@ const SL_METHODS = {
     const week = old.length ? this._slSource(old[0]).replace(/^.*uge /, "uge ") : "";
     const left = old.length && !s.keep.includes(old[0].came.plan_id) ? `<div class="sl-card"><div class="banner warn sl-old"><span><b>${old.length === 1 ? "1 vare er" : `${old.length} varer er`} fra en tidligere madplan for ${esc(week || "samme uge")}.</b> I har lavet en ny for de samme dage, så de er nok ikke aktuelle mere.</span></div>
       <div class="sl-two"><button class="sl-btn p" data-action="sl-rmold" ${busy}>Fjern dem</button><button class="sl-btn" data-action="sl-keepold">Behold dem</button></div></div>` : "";
-    const notes = `${expired}${refresh}${left}`;
+    const notes = `${expired}${refresh}${left}${this._slWaiting()}`;
     if (!items.length) {
       return `${notes}<div class="sl-card sl-empty"><span class="sl-art">${V3.art("frugt", "")}</span><h2>Listerne er tomme</h2>
         <p class="sl-mut">Søg efter en vare ovenfor, eller send varer fra madplanen.</p><button class="sl-btn p" data-action="${plan ? "sl-tab" : "tab"}" data-arg="plan">Til madplanen</button></div>`;
@@ -10403,6 +10403,19 @@ const SL_METHODS = {
     }).join("");
     return `${notes}${tools}${sections}<div class="sl-end"><button class="sl-btn" data-action="sl-clear">${s.shop === "all" ? "Ryd listerne" : `Ryd listen til ${esc(this._slShop(s.shop))}`}</button></div>`;
   },
+
+  // What is still on the shop's list after its line left the plan (st.lists.unlisting: the shop didn't
+  // answer), and what Middagsro let go after a day without an answer (st.lists.gave_up).
+  _slWaiting() {
+    const st = this._state, list = this._slListName(), shop = st.shop?.name || "butikken";
+    const leaving = [...new Set((st.lists?.unlisting || []).map((x) => x.name))], gone = st.lists?.gave_up || [];
+    const one = leaving.length === 1;
+    return (leaving.length ? `<div class="banner warn"><span><b>${one ? esc(leaving[0]) : `${leaving.length} varer`} tages af ${esc(list)}, når ${esc(shop)} svarer.</b> Til da står ${one ? "den" : "de"} der stadig, så køb ${one ? "den" : "dem"} ikke${one ? "" : `: ${esc(slAnd(leaving))}`}.</span></div>` : "")
+      + (gone.length ? `<div class="banner warn"><span><b>${esc(shop)} har ikke svaret i et døgn.</b> Tjek ${esc(slAnd(gone))} i ${esc(this._slAppName())} – Middagsro retter dem ikke længere.</span></div>` : "");
+  },
+
+  // The family's own shop's list, as it is called in a sentence.
+  _slListName() { return this._isRema() ? "REMA-listen" : this._slAppName(); },
 
   // Items that an earlier plan for the same days put on the lists.
   _slReplaced(items) { return this._slOpen(items).filter((i) => i.came?.replaced && !i.own); },
@@ -10439,7 +10452,7 @@ const SL_METHODS = {
       : `<button class="sl-bx" data-action="sl-tick" data-arg="${esc(i.key)}" aria-pressed="${i.done}" aria-label="${esc(i.name)} er købt"><i>${V3.ic("check", 18)}</i></button>`;
     return `<div class="sl-li${i.done ? " on" : ""}${i.skipped ? " out" : ""}">${tick}<span class="sl-im">${V3.pic(i.img, i.g)}</span>
       <button class="sl-mid" data-action="sl-item" data-arg="${esc(i.key)}"><span><b>${i.qty > 1 ? `${i.qty} × ` : ""}${esc(i.name)} ${tags}</b>
-        <small>${i.sub ? `<span class="sl-one">${esc(i.sub)}</span>` : ""}${from ? `<span class="sl-tag g">${esc(from)}</span>` : ""}${i.line?.stuck || i.line?.put_again || i.line?.sending ? `<span class="sl-tag g">Venter på ${esc(this._slAppName())}</span>` : ""}${cheap ? `<span class="s">Spar ${kr(cheap.saving)} i ${esc(this._chainName(cheap.dealer_id))}</span>` : ""}</small>${this._foodNote(i.line || i.came)}</span>
+        <small>${i.sub ? `<span class="sl-one">${esc(i.sub)}</span>` : ""}${from ? `<span class="sl-tag g">${esc(from)}</span>` : ""}${i.came?.leaving ? `<span class="sl-tag g">Tages af ${esc(this._slListName())}, når ${esc(this._state?.shop?.name || "butikken")} svarer</span>` : i.came?.waits || i.line?.stuck || i.line?.put_again || i.line?.sending || i.line?.taking != null ? `<span class="sl-tag g">Venter på ${esc(this._slAppName())}</span>` : ""}${cheap ? `<span class="s">Spar ${kr(cheap.saving)} i ${esc(this._chainName(cheap.dealer_id))}</span>` : ""}</small>${this._foodNote(i.line || i.came)}</span>
         <span class="sl-pr sl-num">${i.price ? `${i.about ? "ca. " : ""}${kr(i.price)}` : ""}</span></button></div>`;
   },
 

@@ -43,6 +43,9 @@ if TYPE_CHECKING:
     from .mealplan import MealPlanner
 
 _LOGGER = logging.getLogger(__name__)
+
+# How long the panel tells what was let go after a day without an answer (needs.py).
+GAVE_UP_SHOWN = timedelta(days=2)
 _EMPTIED = f"{DOMAIN}_emptied"
 # Something on the shop's list is from a plan this recent, or the family's own.
 _PLAN_DAYS = 21
@@ -232,7 +235,30 @@ def lists(planner: MealPlanner) -> dict[str, Any]:
             if not _counts(plan, line) or (line.get("sent") and not line.get("etilbud")):
                 continue
             lines.append({k: v for k, v in line.items() if k != "alternatives"} | {"came": about})
-    return {"weeks": sorted(weeks, key=lambda w: str(w["start"])), "lines": lines}
+    return {
+        "weeks": sorted(weeks, key=lambda w: str(w["start"])),
+        "lines": lines,
+        **_waiting_for_shop(planner),
+    }
+
+
+def _waiting_for_shop(planner: MealPlanner) -> dict[str, Any]:
+    """What the family must know of the shop's list: what is still on it until the shop
+    answers (``unlisting``: left the plan), and what was let go after a day (needs.py)."""
+    since = (dt_util.now() - GAVE_UP_SHOWN).isoformat()
+    plans = list(recent_plans(planner))
+    unlisting = [
+        {"name": line["name"], "plan_id": plan["id"]}
+        for plan in plans
+        for line in plan.get("unlisting") or []
+    ]
+    gave_up = [
+        name
+        for plan in plans
+        if str((plan.get("list_gave_up") or {}).get("at") or "") >= since
+        for name in plan["list_gave_up"].get("names") or []
+    ]
+    return {"unlisting": unlisting, "gave_up": list(dict.fromkeys(gave_up))}
 
 
 async def async_list(
@@ -510,6 +536,14 @@ def _sent_lines(
     return {key: found[0] for key, found in _lines_of(planner, items).items()}
 
 
+def _same(item: ShoppingListItem, put: dict[str, Any]) -> bool:
+    """Is an item on the shop's list the one a line puts there (list_entry)?"""
+    if put.get("product_id"):
+        return bool(item.product_id == put["product_id"])
+    name = str(put.get("name") or "").strip().casefold()
+    return not item.product_id and item.name.strip().casefold() == name
+
+
 def _lines_of(
     planner: MealPlanner, items: list[ShoppingListItem]
 ) -> dict[int, list[tuple[dict[str, Any], dict[str, Any]]]]:
@@ -523,16 +557,7 @@ def _lines_of(
             if not line.get("sent") or line.get("buy_at") or line.get("etilbud"):
                 continue
             put = list_entry(line)
-            name = str(put.get("name") or "").strip().casefold()
-            same = [
-                item
-                for item in items
-                if (
-                    item.product_id == put["product_id"]
-                    if put.get("product_id")
-                    else not item.product_id and item.name.strip().casefold() == name
-                )
-            ]
+            same = [item for item in items if _same(item, put)]
             if same:  # there twice: each line is the one that has room for it
                 item = next((i for i in same if room[i.id] > 0), same[0])
                 room[item.id] -= int(put.get("amount") or 1)
@@ -541,15 +566,29 @@ def _lines_of(
 
 
 def list_origins(planner: MealPlanner, items: list[ShoppingListItem]) -> dict[int, dict[str, Any]]:
-    """What the panel shows of where the items on the shop's list came from."""
-    return {
+    """What the panel shows of where the items on the shop's list came from. ``waits``:
+    the shop didn't answer about it yet; ``leaving``: its line left the plan, and it is
+    taken off when the shop answers (needs.py)."""
+    found = {
         key: {
             **came_from(plan, line),
             "replaced": is_replaced(planner, plan),
             **{k: line[k] for k in ("has", "may") if line.get(k)},
+            **({"waits": True} if waits(line) else {}),
         }
         for key, (plan, line) in _sent_lines(planner, items).items()
     }
+    for plan in recent_plans(planner):
+        for line in plan.get("unlisting") or []:
+            put = list_entry(line)
+            if item := next((i for i in items if _same(i, put)), None):
+                found[item.id] = {**(found.get(item.id) or came_from(plan, line)), "leaving": True}
+    return found
+
+
+def waits(line: dict[str, Any]) -> bool:
+    """Is a line waiting for the shop to answer (stuck, taking, put_again, sending)?"""
+    return any(line.get(key) not in (None, False) for key in ("stuck", "taking", "put_again", "sending"))
 
 
 async def async_move(
