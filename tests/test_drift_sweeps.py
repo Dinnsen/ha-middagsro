@@ -158,9 +158,11 @@ async def test_two_at_once(world: fs.World, hass_storage: Any, state: str) -> No
     def table() -> dict[str, Any]:
         return {**z.commands(world), **z.jobs(world)}
 
+    fixed = table()  # both orders and both at once: the same two commands, as tapped
+
     async def one(name: str) -> tuple[Any, list[str]]:
         tap.start()
-        link = z.start_any(world, name, *table()[name])
+        link = z.start_any(world, name, *fixed[name])
         assert await z.spin(lambda: link.answer is not None), name
         return link.answer, list(tap.names)
 
@@ -169,13 +171,13 @@ async def test_two_at_once(world: fs.World, hass_storage: Any, state: str) -> No
             await z.call(world, "plan/sync", plan_id=world.store.latest_plan["id"])
         await z.settle(world)
 
-    names = [n for n in table() if n not in NOT_JUDGED and (not ONLY or n in ONLY)]
+    names = [n for n in fixed if n not in NOT_JUDGED and (not ONLY or n in ONLY)]
     pairs = [(a, b) for a in names for b in names] if FULL else PAIRS.get(state, [])
     bad: list[str] = []
     with z.saves(tap):
         for a, b in pairs:
             await tap.back(kept)
-            if a not in table() or b not in table():
+            if a not in fixed or b not in fixed:
                 continue
             _ans, calls = await one(a)
             serial = []
@@ -188,12 +190,12 @@ async def test_two_at_once(world: fs.World, hass_storage: Any, state: str) -> No
             for n in _points(calls, False) if FULL else _points(calls, False)[:3]:
                 await tap.back(kept)
                 tap.start(pause_at=n)
-                first = z.start_any(world, a, *table()[a])
+                first = z.start_any(world, a, *fixed[a])
                 paused = await z.spin(
                     lambda first=first: tap.paused.is_set() or first.answer is not None, 5000
                 )
                 assert paused, f"{a} hangs before {calls[n]}"
-                second = z.start_any(world, b, *table()[b])
+                second = z.start_any(world, b, *fixed[b])
                 await z.spin(
                     lambda second=second: second.answer is not None, 1500
                 )  # or it waits for the lock

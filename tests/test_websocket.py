@@ -184,7 +184,7 @@ async def test_generate_and_send(
     mock_client.async_add_to_list.side_effect = RemaError("HTTP 500")
     msg = await _ws(client, 5, type="middagsro/send")
     assert not msg["success"]
-    assert "HTTP 500" in msg["error"]["message"]
+    assert msg["error"]["message"] == "Butikken svarer ikke lige nu. Prøv igen om lidt"
 
 
 async def test_products_and_list(

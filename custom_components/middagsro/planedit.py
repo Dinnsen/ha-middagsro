@@ -873,6 +873,13 @@ async def async_edit_line(
     if line is None:
         raise _invalid("line_not_found")
     know_lines(plan, planner.store.settings)
+    if (
+        (packages is not None or product_id is not None)
+        and (line.get("sent") or line.get("sending"))
+        and not line.get("buy_at")
+    ):
+        # On the shop's list already (also: sent from another phone meanwhile): changed there.
+        raise _invalid("line_sent")
     if delete:
         take_off(plan, line)
         plan["shopping"] = [item for item in plan["shopping"] if item is not line]

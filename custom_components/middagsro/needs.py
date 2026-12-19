@@ -1189,7 +1189,8 @@ def know_lines(plan: dict[str, Any], settings: dict[str, Any], fresh: Collection
 
     A plan from before 3.2 doesn't say what the family deleted from its list: what its
     dinners use and the list doesn't have counts as taken off (``fresh``: the days that
-    just got a dish, which count as new), so nothing comes back by itself."""
+    just got a dish, which count as new), so nothing comes back by itself. Unless one of
+    its lines is no dinner's by name."""
     first = (
         not plan.get("followed")
         and not is_followed(plan)
@@ -1200,10 +1201,10 @@ def know_lines(plan: dict[str, Any], settings: dict[str, Any], fresh: Collection
         return
     parts = _parts(plan, settings, ())
     things = _things([p for p in parts if not p.home])
-    loose = _tie(plan, things)
-    if first:
-        for line in loose:
-            line["loose"] = True  # on their list, by a name no dinner uses now: it stays
+    if _tie(plan, things):
+        # A line no dinner uses by its name may be one of these by another name: nothing
+        # is counted as deleted then (an item bought twice beats one never bought).
+        first = False
     for thing in things:
         for line in thing.lines:
             line.setdefault("for", [p.ref for p in thing.parts])
