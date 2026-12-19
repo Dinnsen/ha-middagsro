@@ -29,6 +29,68 @@ andre butikker bruger en liste i Home Assistant.
 > [!NOTE]
 > Uofficiel integration, ikke lavet af eller tilknyttet REMA 1000 eller de andre kæder, den viser tilbud fra. REMA 1000 har ikke et offentligt API, så integrationen bruger de samme kald som rema1000.dk og webshoppen. Den kan holde op med at virke, hvis REMA ændrer deres side. Til personlig brug i Danmark.
 
+## Indhold
+
+<table>
+<tr>
+<td valign="top" width="50%">
+
+- [Overblik](#overblik)
+  - [Nyt i 3.3 (beta)](#nyt-i-33-beta)
+- [Testet før udgivelse](#testet-før-udgivelse)
+- [Krav](#krav)
+- [Installation](#installation)
+  - [Med HACS (anbefalet)](#med-hacs-anbefalet)
+  - [Manuelt](#manuelt)
+  - [Opdatering fra REMA 1000-integrationen (før 1.1.0)](#opdatering-fra-rema-1000-integrationen-før-110)
+- [REMA 1000s robottjek: appen Middagsro login](#rema-1000s-robottjek-appen-middagsro-login)
+- [Opsætning](#opsætning)
+  - [Bilka med BilkaToGo-kurven](#bilka-med-bilkatogo-kurven)
+- [Indstillinger i panelet](#indstillinger-i-panelet)
+- [Entiteter](#entiteter)
+- [Handlinger](#handlinger)
+- [Eksempler](#eksempler)
+- [Sådan virker det](#sådan-virker-det)
+- [Kendte begrænsninger](#kendte-begrænsninger)
+- [Fejlfinding](#fejlfinding)
+- [Fjern integrationen](#fjern-integrationen)
+- [Privatliv](#privatliv)
+- [Støt projektet](#støt-projektet)
+- [Licens](#licens)
+
+</td>
+<td valign="top" width="50%">
+
+**[Funktioner](#funktioner)**
+- [Skift mellem butikker](#skift-mellem-butikker)
+- [Ugens madplan – rigtige opskrifter, valgt med AI](#ugens-madplan--rigtige-opskrifter-valgt-med-ai)
+- [Opskrifter til køkkenet](#opskrifter-til-køkkenet)
+- [Allergier](#allergier)
+- [Den billigste indkøbsliste – direkte i REMA-appen](#den-billigste-indkøbsliste--direkte-i-rema-appen)
+- [Dine favoritvarer på tilbud](#dine-favoritvarer-på-tilbud)
+- [Madbudget (*Økonomi*)](#madbudget-økonomi)
+- [Kvitteringer](#kvitteringer)
+- [Historik](#historik)
+- [Familiens favoritretter og retter, I ikke kan lide](#familiens-favoritretter-og-retter-i-ikke-kan-lide)
+- [Opskriftsamling – 👍, 👎 og ❤️](#opskriftsamling----og-)
+- [Månedens frysermad](#månedens-frysermad)
+- [Spisekammer](#spisekammer)
+- [Overrask os](#overrask-os)
+- [Tilbud fra andre butikker](#tilbud-fra-andre-butikker)
+- [Del listen i eTilbudsavis (forsøg)](#del-listen-i-etilbudsavis-forsøg)
+- [Sundhed](#sundhed)
+- [Indstillinger i undermenuer](#indstillinger-i-undermenuer)
+- [Tilpas menuen](#tilpas-menuen)
+- [Lavet til køkkenet og sofaen](#lavet-til-køkkenet-og-sofaen)
+- [Mealie](#mealie)
+- [Kort til dashboards](#kort-til-dashboards)
+- [Lys og mørk tilstand](#lys-og-mørk-tilstand)
+- [App på hjemmeskærmen](#app-på-hjemmeskærmen)
+
+</td>
+</tr>
+</table>
+
 <p align="center"><img src="docs/images/flow-da.jpg" alt="Sådan bliver ugen til: tilbud og opskrifter, AI'en vælger retter, Middagsro tjekker reglerne, varer og mængder, listen sendes" width="100%"></p>
 
 ## Overblik
@@ -81,8 +143,6 @@ Det her blev kørt:
 
 Testene ligger i [`tests/`](tests). Kør dem med `pytest`; de lange gennemløb kører med `DRIFT_FULL=1 pytest tests/test_drift_sweeps.py`.
 Tests kan ikke love, at intet nogensinde går galt – læs altid på pakken, når nogen har en allergi, og [fortæl, hvad I finder](https://github.com/Dinnsen/ha-middagsro/issues).
-
-**Indhold:** [Overblik](#overblik) · [Testet](#testet-før-udgivelse) · [Funktioner](#funktioner) · [Allergier](#allergier) · [Madbudget](#madbudget-økonomi) · [Spisekammer](#spisekammer) · [Menu](#tilpas-menuen) · [Kort til dashboards](#kort-til-dashboards) · [Krav](#krav) · [Installation](#installation) · [Opsætning](#opsætning) · [Indstillinger](#indstillinger-i-panelet) · [Entiteter](#entiteter) · [Handlinger](#handlinger) · [Eksempler](#eksempler) · [Sådan virker det](#sådan-virker-det) · [Begrænsninger](#kendte-begrænsninger) · [Fejlfinding](#fejlfinding) · [Fjern integrationen](#fjern-integrationen)
 
 ## Funktioner
 

@@ -245,6 +245,11 @@ const HOLIDAY_KEYS = ["jul", "nytaar", "fastelavn", "paaske", "halloween", "fods
 const HOLIDAY_NAMES = { jul: "Jul", nytaar: "Nytår", fastelavn: "Fastelavn", paaske: "Påske", halloween: "Halloween", fodselsdag: "Fødselsdage", grundlov: "Grundlovsdag", sankthans: "Sankt Hans", valentin: "Valentinsdag", aarsdag: "Årsdag", bryllup: "Bryllupsdag" };
 const HOLIDAY_DEFAULTS = { jul: [23, 2], nytaar: [0, 1], fastelavn: [2, 0], paaske: [4, 0], halloween: [7, 0], fodselsdag: [1, 0], grundlov: [0, 0], sankthans: [0, 0], valentin: [0, 0], aarsdag: [0, 0], bryllup: [1, 0] };
 const HOLIDAY_COLOURS = { jul: "#D9473B", nytaar: "#E3A21A", fastelavn: "#8B5CF6", paaske: "#D4A20B", halloween: "#F97316", fodselsdag: "#E4568C", grundlov: "#C8102E", sankthans: "#EA580C", valentin: "#EC4899", aarsdag: "#E11D48", bryllup: "#C9A227" };
+// An item with no picture from the shop: the drawing of its kind (meat, dairy …), not a "?".
+function noImg(name) {
+  return `<span class="noimg">${V3.art(V3.groupOf(String(name || "")), "")}</span>`;
+}
+
 function easterOf(year) {
   const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4;
   const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
@@ -490,6 +495,12 @@ const andList = (list) => list.join(", ").replace(/, ([^,]*)$/, " og $1");
 // The dinner cooked for more evenings: how many, and which.
 const restNote = (date, rests, today) => `Mængderne er til ${rests.length + 1} aftener: ${andList([date, ...rests].map((d) => dayWord(d, today)))}.`;
 
+// What a dish has in it, and where: "æg (mayonnaise)", but "æg", not "æg (æg)".
+function foodSaid(u) {
+  const what = String(u?.what || "");
+  const items = [...new Set((u?.items || []).map(String))].filter((i) => i.trim().toLowerCase() !== what.trim().toLowerCase());
+  return items.length ? `${what} (${items.join(", ")})` : what;
+}
 /* pure: end */
 
 class Rema1000Panel extends HTMLElement {
@@ -3494,7 +3505,7 @@ class Rema1000Panel extends HTMLElement {
       <div class="scrim" data-action="modal-close"></div>
       <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="line-title">
         <div class="line-head">
-          ${p?.image ? `<img src="${esc(p.image)}" alt="">` : '<span class="noimg">?</span>'}
+          ${p?.image ? `<img src="${esc(p.image)}" alt="">` : noImg(p?.name || line.name)}
           <div><h2 id="line-title">${esc(p ? p.name : line.name)}</h2>
           <p class="muted small">${esc(p?.underline || "Skrives på listen, som det står")}${line.amount && line.unit && line.unit !== "pk" ? ` · behov ${esc(`${line.amount} ${line.unit}`)}` : ""}</p></div>
         </div>
@@ -3823,7 +3834,7 @@ class Rema1000Panel extends HTMLElement {
       <h3>Samme slags hos ${esc(chain)}</h3>
       <ul class="evs"><li class="ev best">
         ${this._chainLogo(o.dealer_id, "tiny")}
-        ${o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : '<span class="noimg">?</span>'}
+        ${o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : noImg(o.heading || o.name)}
         <div class="what"><b>${esc(o.heading)}</b><span class="muted small">${esc([chain, o.description].filter(Boolean).join(" · "))}</span>
           <span class="small">≈ <b>${kr(o.per_package)}</b> for REMA's ${esc(size || "pakke")} (REMA: ${kr(p.price)})</span></div>
         <span class="ev-price sale">${o.price != null ? kr(o.price) : ""}</span>
@@ -3841,7 +3852,7 @@ class Rema1000Panel extends HTMLElement {
       .map(
         (p) => `<li class="ev ${isBest("rema", p.id) ? "best" : ""}">
           ${this._chainLogo(REMA_ID, "tiny")}
-          ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : '<span class="noimg">?</span>'}
+          ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : noImg(p.name)}
           <div class="what"><b>${esc(p.name)}</b><span class="muted small">${esc(p.underline || "")}${p.unit_price ? ` · ${unit(p.unit_price)}` : ""}</span>
             ${isBest("rema", p.id) ? '<span class="badge eco">Billigst</span>' : ""}</div>
           <span class="ev-price ${onOffer(p) ? "sale" : ""}">${kr(p.price)}</span>
@@ -3858,7 +3869,7 @@ class Rema1000Panel extends HTMLElement {
       .map(
         (o) => `<li class="ev ${isBest("chain", o.id) ? "best" : ""}">
           ${this._chainLogo(o.dealer_id, "tiny")}
-          ${o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : '<span class="noimg">?</span>'}
+          ${o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : noImg(o.heading || o.name)}
           <div class="what"><b>${esc(o.heading)}</b><span class="muted small">${esc(this._chainName(o.dealer_id))}${o.full_price ? " · fast pris" : ""}${o.description ? ` · ${esc(o.description)}` : ""}${o.unit_price ? ` · ${unit(o.unit_price)}` : ""}</span>
             ${isBest("chain", o.id) ? '<span class="badge eco">Billigst</span>' : ""}</div>
           <span class="ev-price sale">${o.price != null ? kr(o.price) : ""}</span>
@@ -4186,7 +4197,7 @@ class Rema1000Panel extends HTMLElement {
     return `<div class="rc-sugg-list">${products
       .map(
         (p) => `<button class="rc-sugg-item" data-action="rc-ing-use" data-arg="${i}|${esc(p.id)}">
-          ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : '<span class="noimg">?</span>'}
+          ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : noImg(p.name)}
           <span class="what"><b>${esc(p.name)}</b><span class="muted small">${esc(p.underline || "")}</span></span>
           <span class="price">${p.price != null ? kr(p.price) : ""}</span></button>`
       )
@@ -5210,7 +5221,7 @@ class Rema1000Panel extends HTMLElement {
         ? `<div class="rc-sugg-list">${items
             .map(
               (p) => `<button class="rc-sugg-item" data-action="rc-ing-pick" data-arg="${idx}|${esc(p.id)}">
-                ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : '<span class="noimg">?</span>'}
+                ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : noImg(p.name)}
                 <span class="what"><b>${esc(p.name)}</b><span class="muted small">${esc(p.underline || "")}</span></span>
                 <span class="price ${onOffer(p) ? "sale" : ""}">${kr(p.price)}</span></button>`
             )
@@ -5602,10 +5613,7 @@ class Rema1000Panel extends HTMLElement {
   }
 
   _dayFood(day) {
-    return {
-      bad: (day?.unsafe || []).map((u) => `${u.what} (${u.items.join(", ")})`),
-      may: (day?.may || []).map((u) => `${u.what} (${u.items.join(", ")})`),
-    };
+    return { bad: (day?.unsafe || []).map(foodSaid), may: (day?.may || []).map(foodSaid) };
   }
 
   // On a day's menu and its recipe: what doesn't suit the family, and what to do about it.
@@ -5799,7 +5807,7 @@ class Rema1000Panel extends HTMLElement {
             .map(
               (d, i) => `<li class="ev">
                 ${this._chainLogo(d.dealer_id, "tiny")}
-                ${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy">` : '<span class="noimg">?</span>'}
+                ${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy">` : noImg(d.heading || d.name)}
                 <div class="what"><b>${esc(d.heading || "")}</b><span class="muted small">${esc([this._chainName(d.dealer_id), d.underline, when(d)].filter(Boolean).join(" · "))}</span></div>
                 <span class="ev-price sale">${d.price != null ? kr(d.price) : ""}${d.normal_price && d.price != null && d.normal_price > d.price ? `<s class="muted small">${kr(d.normal_price)}</s>` : ""}</span>
                 <button class="btn small" data-action="watch-add" data-arg="${esc(item.key)}|${i}" ${this._busy ? "disabled" : ""}>+ ${d.dealer_id === this._storeId() ? "Listen" : esc(this._chainName(d.dealer_id))}</button>
@@ -5838,7 +5846,7 @@ class Rema1000Panel extends HTMLElement {
           .map((p) => {
             const fav = (this._favCache[this._favWeek]?.products || []).some((x) => x.id === p.id);
             return `<li class="fav-row">
-              ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : '<span class="noimg">?</span>'}
+              ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : noImg(p.name)}
               <div class="what"><b>${esc(p.name)}</b><span class="muted small">${esc(p.underline || "")}</span></div>
               <span class="${onOffer(p) ? "sale" : ""}">${kr(p.price)}</span>
               ${this._bell(p)}
@@ -7317,6 +7325,7 @@ const STYLE_BASE = `
     border-bottom: 1px solid var(--divider-color); }
   .line img, .noimg { width: 48px; height: 48px; object-fit: contain; border-radius: 8px; background: #fff; }
   .noimg { display: flex; align-items: center; justify-content: center; color: var(--secondary-text-color); background: var(--secondary-background-color); }
+  .noimg svg { width: 72%; height: 72%; }
   .what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .what .title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
   .note { color: var(--rema-warn); font-size: 13px; }
@@ -8034,7 +8043,12 @@ const V3_METHODS = {
     const b = st.budget;
     const title = V3_TITLES[this._tab] || "Middagsro";
     const sub = {
-      plan: () => (plan ? `Uge ${plan.week || V3.weekNo(V3.sundayOf(plan.start_date))} · ${V3.span(V3.sundayOf(plan.start_date))}` : "Ingen madplan endnu"),
+      plan: () => {
+        if (!plan) return "Ingen madplan endnu";
+        if (plan.kind === "freezer") return `Uge ${plan.week || V3.weekNo(V3.sundayOf(plan.start_date))} · ${V3.span(V3.sundayOf(plan.start_date))}`;
+        const { w } = this._v3ShownWeek(plan), first = w.entries[0]?.date || plan.start_date;
+        return `Uge ${w.week || V3.weekNo(V3.sundayOf(first))} · ${V3.span(V3.sundayOf(first))}`;
+      },
       recipes: () => (this._recipesSub === "collection" ? `${(st.recipes || []).length} retter i samlingen` : "Ugens opskrifter"),
       shopping: () => {
         if (this._sls().tab === "plan") { const n = this._slBasketLines(this._plan).filter((l) => !l.skipped).length; return this._plan ? `${esc(this._plan.title || "Madplan")} · ${n ? `${slVarer(n)} ikke sendt` : "alt er sendt"}` : "Ingen madplan endnu"; }
@@ -9263,6 +9277,18 @@ Object.assign(V3_METHODS, {
     return { weeks, timeline: !!tl };
   },
 
+  // The week the plan page shows: the one tapped, else the first with days to come. The
+  // page's title names the same week.
+  _v3ShownWeek(plan) {
+    const s = this._v3s();
+    const { weeks, timeline } = this._v3AllWeeks();
+    const today = localToday();
+    const auto = Math.max(0, weeks.findIndex((w) => w.entries.some((e) => e.date >= today)));
+    const idx = s.pw != null && weeks[s.pw] && s.pwPlan === plan.id ? s.pw : auto;
+    const w = weeks[idx] || { week: plan.week, entries: [] };
+    return { weeks, timeline, idx, w };
+  },
+
   _v3RateRow(plan, day) {
     const { cooked, recipe } = this._recipeForDay(plan, day);
     if (!cooked?.dish || cooked.type === "tom" || cooked.type === "egen") return "";
@@ -9315,11 +9341,8 @@ Object.assign(V3_METHODS, {
       if (this._state.set_up === false || this._first?.tried) return `<div class="v3">${this._v3FirstCard()}</div>`;
       return `<div class="v3">${this._v3GenCard("Lav madplan", true)}${this._freezerCard()}</div>`;
     }
-    const { weeks, timeline } = this._v3AllWeeks();
+    const { weeks, timeline, idx, w } = this._v3ShownWeek(plan);
     const today = localToday();
-    const auto = Math.max(0, weeks.findIndex((w) => w.entries.some((e) => e.date >= today)));
-    const idx = s.pw != null && weeks[s.pw] && s.pwPlan === plan.id ? s.pw : auto;
-    const w = weeks[idx] || { week: plan.week, entries: [] };
     const upcoming = w.entries.filter((e) => e.date >= today);
     const earlier = w.entries.filter((e) => e.date < today);
     const owner = (upcoming[0] || w.entries.at(-1) || { plan }).plan;

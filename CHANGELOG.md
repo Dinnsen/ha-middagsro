@@ -2,6 +2,16 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.3.0b2] - 2026-12-19
+
+### Rettet
+- **Allergien siges én gang:** "Passer ikke til jer: har æg i", ikke "har æg (æg) i". Det, der ellers har det i, står stadig i parentes ("har æg (mayonnaise) i").
+- **Madplanens overskrift følger den uge, I har valgt.** Med to uger viste overskriften altid den nyeste uge, også når I så på den første.
+- **En vare uden billede** viser en tegning af sin slags (kød, mejeri, kolonial …) i stedet for et "?".
+
+### Dokumentation
+- README med nye billeder, overblik, indholdsfortegnelse og hvordan 3.3 er testet – på dansk og engelsk.
+
 ## [3.3.0b1] - 2026-12-19
 
 ### Madplanen
