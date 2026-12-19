@@ -17,13 +17,18 @@ from typing import Any
 import aiohttp
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
 HELPER_SLUG = "middagsro_login"
 PORT = 8099
 TIMEOUT = 150  # a browser login with a bot check takes a while
+ISSUE = "login_helper_missing"  # Repairs: REMA wants a browser and the app is not there
+DOCS_URL = "https://github.com/Dinnsen/ha-middagsro#rema-1000s-bot-check-the-middagsro-login-app"
 
 type BrowserLogin = Callable[[str, str, str], Awaitable[dict[str, str] | None]]
 
@@ -66,7 +71,18 @@ def browser_login(hass: HomeAssistant) -> BrowserLogin:
                 "REMA 1000 wants a browser to log in. Install the app 'Middagsro login' "
                 "(Settings > Apps, add the repository https://github.com/Dinnsen/ha-middagsro)"
             )
+            ir.async_create_issue(
+                hass,
+                DOMAIN,
+                ISSUE,
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key=ISSUE,
+                translation_placeholders={"repository": "https://github.com/Dinnsen/ha-middagsro"},
+                learn_more_url=DOCS_URL,
+            )
             return None
+        ir.async_delete_issue(hass, DOMAIN, ISSUE)  # the app is there now
         try:
             async with async_get_clientsession(hass).post(
                 f"{url}/login",

@@ -2,6 +2,12 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.2.1] - 2026-12-19
+
+### Added
+- **Besked under Reparationer**, når REMA 1000 beder om robottjek, og appen »Middagsro login« ikke er installeret. Den forklarer, hvordan appen tilføjes, og forsvinder, når appen er der.
+- README forklarer robottjekket og appen.
+
 ## [3.2.0] - 2026-12-19
 
 ### Added
