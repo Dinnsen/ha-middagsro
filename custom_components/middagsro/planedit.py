@@ -434,8 +434,9 @@ async def async_remove_line(planner: MealPlanner, plan_id: str, line_id: str) ->
     ]
     if len(kept) == len(plan["shopping"]):
         raise _invalid("line_not_found")
-    await planner.async_unlist([line for line in plan["shopping"] if line not in kept])
+    gone = [line for line in plan["shopping"] if line not in kept]
     plan["shopping"] = kept
+    await planner.async_unlist(gone, plan)  # what the shop doesn't take off stays (needs.py)
     update_total(plan)
     await planner.store.async_save()
     planner._notify()
@@ -819,7 +820,7 @@ async def async_review_line(
         line["reviewed"] = True
         line["skipped"] = True
         line.pop("have", None)
-        await planner.async_unlist([line])
+        await planner.async_unlist([line], plan)
         if product.get("id"):
             await planner.store.async_reject_product(key, planner.shop, int(product["id"]))
     elif action == "have":
@@ -829,7 +830,7 @@ async def async_review_line(
         line["reviewed"] = True
         line["skipped"] = True
         line["have"] = True
-        await planner.async_unlist([line])
+        await planner.async_unlist([line], plan)
     elif action == "unskip":
         if line.get("skipped") and not line.get("have") and product.get("id"):
             await planner.store.async_unreject_product(key, planner.shop, int(product["id"]))
@@ -872,10 +873,17 @@ async def async_edit_line(
     if line is None:
         raise _invalid("line_not_found")
     know_lines(plan, planner.store.settings)
+    if (
+        (packages is not None or product_id is not None)
+        and (line.get("sent") or line.get("sending"))
+        and not line.get("buy_at")
+    ):
+        # On the shop's list already (also: sent from another phone meanwhile): changed there.
+        raise _invalid("line_sent")
     if delete:
         take_off(plan, line)
         plan["shopping"] = [item for item in plan["shopping"] if item is not line]
-        await planner.async_unlist([line])
+        await planner.async_unlist([line], plan)
     elif bought is not None:
         line["bought"] = bought
     elif product_id is not None:

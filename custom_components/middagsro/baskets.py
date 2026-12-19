@@ -29,6 +29,7 @@ from .amounts import package_size, to_base
 from .api import Product, RemaError
 from .bilka import BILKA_ID
 from .const import DOMAIN
+from .lock import PlanLock
 from .matcher import ProductMatcher
 from .matching import _percents, line_kind
 from .nemlig import NEMLIG_ID
@@ -121,7 +122,7 @@ class ShopMatcher(ProductMatcher):
         self.client = client
         self.bilka = planner.bilka
         self._search_cache = {}
-        self._send_lock = asyncio.Lock()
+        self._send_lock = PlanLock()
         self.failed = 0
         self.answered = 0
 

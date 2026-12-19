@@ -545,6 +545,17 @@ class ShoppingList:
             2,
         )
 
+    def held(self, item: dict[str, Any]) -> int:
+        """How many of an item ({product_id|name}) are on the list, not bought."""
+        product_id = item.get("product_id")
+        name = str(item.get("name") or "").strip().lower()
+        return sum(
+            int(row.amount or 0)
+            for row in self.items
+            if not row.bought
+            and (row.product_id == product_id if product_id else row.name.strip().lower() == name)
+        )
+
     def find(self, *, product_id: int | None, name: str | None) -> ShoppingListItem | None:
         """Find an existing item the way REMA's own web code does."""
         wanted = name.strip().lower() if name else None
@@ -1585,9 +1596,11 @@ class RemaClient:
                 )
                 return
             await self.async_update_item(shopping_list.id, existing.id, amount=target, bought=False)
-        except RemaConnectionError:
-            # Lost on the way: REMA may have done it. Look before anyone tries
-            # again, so a second send never puts the item on twice.
+        except (RemaConnectionError, RemaApiError) as err:
+            # Lost on the way, or the proxy in front of REMA said 5xx: REMA may have done
+            # it. Look before anyone tries again, so a second send never puts it on twice.
+            if isinstance(err, RemaApiError) and (err.status or 0) < 500:
+                raise
             if not await self._async_written(shopping_list.id, product_id, name, target, before):
                 raise
         if existing is not None:

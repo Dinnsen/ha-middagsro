@@ -610,6 +610,8 @@ async def async_pool(
     had = list(known)
     dishes: list[Dish] = []
     for number, entry in enumerate(collected, 1):
+        if not number % 25:
+            await asyncio.sleep(0)  # the rest of the house has its turn
         recipe = entry["recipe"]
         if had and (recipe.get("rating") == "like" or matches_any(recipe["name"], had)):
             continue

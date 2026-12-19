@@ -135,6 +135,7 @@ class Frame:
     base: dict[str, Any] | None
     wants: list[Want] = field(default_factory=list)
     asked: list[Want] = field(default_factory=list)  # the note's own: each is told
+    seen: dict[str, Any] | None = None  # the base as it was when the update began
     extra: dict[date, float] = field(default_factory=dict)  # guests' portions
     people: dict[date, int] = field(default_factory=dict)  # at the table, when not all
     away: list[date] = field(default_factory=list)  # no dinner: the family wrote so
@@ -284,6 +285,7 @@ async def _async_frame(
         lunch=await async_lunches(planner.hass, settings, window),
         surprise=surprise,
         base=base,
+        seen=copy.deepcopy(base),
         wants=wants,
         asked=asked,
         extra=extra_portions(people, household, household_portions(settings)),
@@ -1275,6 +1277,45 @@ def _keep_family(plan: dict[str, Any], base: dict[str, Any]) -> None:
     plan["shopping"] += [line for line in base["shopping"] if line.get("added")]
 
 
+def _keep_changes(
+    plan: dict[str, Any], seen: dict[str, Any], now: dict[str, Any]
+) -> tuple[list[str], bool]:
+    """What the family changed on the plan while the update was made (another phone):
+    those days, and what they added or deleted, are kept. Returns (the days changed,
+    whether anything was)."""
+    then_days = {d["date"]: d for d in seen.get("days") or []}
+    now_days = {d["date"]: d for d in now.get("days") or []}
+    then_skip, now_skip = set(seen.get("skipped") or []), set(now.get("skipped") or [])
+    changed = sorted(
+        when
+        for when in {*then_days, *now_days, *then_skip, *now_skip}
+        if then_days.get(when) != now_days.get(when) or (when in then_skip) != (when in now_skip)
+    )
+    if changed:
+        days = {d["date"]: d for d in plan["days"]}
+        for when in changed:
+            days.pop(when, None)
+            if when in now_days:
+                days[when] = copy.deepcopy(now_days[when])
+        plan["days"] = [days[when] for when in sorted(days)]
+        skipped = [d for d in plan.get("skipped") or [] if d not in changed]
+        plan["skipped"] = sorted([*skipped, *(d for d in changed if d in now_skip)])
+        aside = now.get("skipped_days") or {}
+        plan["skipped_days"] = {
+            **{k: v for k, v in (plan.get("skipped_days") or {}).items() if k not in changed},
+            **{k: v for k, v in aside.items() if k in changed and k in now_skip},
+        }
+    then_added = {x.get("id") for x in seen.get("shopping") or [] if x.get("added")}
+    now_added = {x.get("id"): x for x in now.get("shopping") or [] if x.get("added")}
+    gone = then_added - set(now_added)
+    have = {x.get("id") for x in plan["shopping"]}
+    plan["shopping"] = [
+        *(x for x in plan["shopping"] if not (x.get("added") and x.get("id") in gone)),
+        *(copy.deepcopy(x) for key, x in now_added.items() if key not in then_added | have),
+    ]
+    return changed, bool(changed or gone or set(now_added) - then_added - have)
+
+
 async def _async_store(planner: MealPlanner, frame: Frame, plan: dict[str, Any]) -> None:
     """Keep the plan, in the old one's place when it is an update."""
     store, base = planner.store, frame.base
@@ -1284,8 +1325,14 @@ async def _async_store(planner: MealPlanner, frame: Frame, plan: dict[str, Any])
         # bought twice.
         async with planner._send_lock:
             now = store.get_plan(base["id"])
-            if now is not None and is_sent(now):
+            if now is None:
+                raise _invalid("plan_not_found")  # deleted from the other phone meanwhile
+            if is_sent(now):
                 raise _invalid("plan_already_sent")
+            days, touched = _keep_changes(plan, frame.seen or base, now)
+            if touched:
+                await needs.async_sync(planner, plan, new_days=days)
+                plan["total"] = plan_total(plan["shopping"])
             plan["updated_from"] = base["id"]
             await store.async_add_plan(plan, instead_of=base["id"])
     else:

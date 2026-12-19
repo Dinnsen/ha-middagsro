@@ -36,11 +36,15 @@ from urllib.parse import urljoin, urlparse
 import uuid
 
 import aiohttp
+from aiohttp.abc import AbstractResolver, ResolveResult
+from aiohttp.resolver import ThreadedResolver
 
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_CLOSE
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.aiohttp_client import SERVER_SOFTWARE
 from homeassistant.util import dt as dt_util
+from homeassistant.util.ssl import client_context
 
 from .const import DOMAIN
 from .dishes import household_portions, same_dish
@@ -680,13 +684,66 @@ async def async_read_body(resp: aiohttp.ClientResponse, limit: int) -> str:
     return b"".join(chunks)[:limit].decode(resp.charset or "utf-8", errors="replace")
 
 
+class PublicResolver(AbstractResolver):
+    """Names that are on the internet only. The address checked is the one connected to,
+    so a name that answers one address first and the home network's next (DNS
+    rebinding) can't reach Home Assistant or the home network; redirects too."""
+
+    def __init__(self) -> None:
+        """Look names up as the system does."""
+        self._system = ThreadedResolver()
+
+    async def resolve(
+        self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET
+    ) -> list[ResolveResult]:
+        """The name's addresses, if every one of them is on the internet."""
+        found = await self._system.resolve(host, port, family)
+        if not found or any(not ipaddress.ip_address(f["host"]).is_global for f in found):
+            raise OSError(f"{host} is not on the internet")
+        return found
+
+    async def close(self) -> None:
+        """Nothing to close."""
+        await self._system.close()
+
+
+async def _public_only(
+    request: aiohttp.ClientRequest, handler: aiohttp.ClientHandlerType
+) -> aiohttp.ClientResponse:
+    """An address written as numbers (not looked up): only one on the internet."""
+    host = request.url.host or ""
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return await handler(request)  # a name: PublicResolver
+    if not address.is_global:
+        raise aiohttp.ClientConnectionError(f"{host} is not on the internet")
+    return await handler(request)
+
+
+def _pinned_session(hass: HomeAssistant) -> aiohttp.ClientSession:
+    """Our own session: its connections go through PublicResolver."""
+    session = aiohttp.ClientSession(
+        connector=aiohttp.TCPConnector(resolver=PublicResolver(), ssl=client_context()),
+        middlewares=(_public_only,),
+        max_line_size=HEADER_LIMIT,
+        max_field_size=HEADER_LIMIT,
+        headers={"User-Agent": SERVER_SOFTWARE},
+    )
+
+    async def close(_event: Event) -> None:
+        await session.close()
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_CLOSE, close)
+    return session
+
+
 def page_session(hass: HomeAssistant) -> aiohttp.ClientSession:
-    """A session for reading recipe sites, which takes long headers."""
+    """A session for reading recipe sites, which takes long headers, and only reads pages
+    on the internet (PublicResolver)."""
     session: aiohttp.ClientSession | None = hass.data.get(_SESSION)
     if session is None or session.closed:
-        session = async_create_clientsession(
-            hass, max_line_size=HEADER_LIMIT, max_field_size=HEADER_LIMIT
-        )
+        session = _pinned_session(hass)
         hass.data[_SESSION] = session
     return session
 

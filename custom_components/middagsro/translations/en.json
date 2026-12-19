@@ -430,6 +430,12 @@
     },
     "receipt_login_failed": {
       "message": "Could not fetch receipts: {error}"
+    },
+    "list_unread": {
+      "message": "{shop} doesn't answer, so what got on the list last time can't be seen. Try again in a moment."
+    },
+    "not_saved": {
+      "message": "Middagsro could not save the change on Home Assistant's disk ({error}). Is the disk full? The change is lost after a restart"
     }
   },
   "issues": {

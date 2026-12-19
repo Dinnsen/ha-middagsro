@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from datetime import date, datetime, timedelta
+import glob
 import logging
 import re
 from typing import Any
@@ -18,6 +19,7 @@ from .chains import SHOPS
 from .const import DOMAIN, SITE_IDS
 from .declarations import Declarations
 from .dishes import DAY_TEXTS, dish_key, fixed_kind, matches_any
+from .disk import TellingStore
 from .safety import mark_plan
 
 _LOGGER = logging.getLogger(__name__)
@@ -549,14 +551,17 @@ _SHAPES: dict[str, type] = {
 }  # fmt: skip
 
 
+def _set_aside(path: str) -> bool:
+    """Has Home Assistant set a file aside because it couldn't be read (".corrupt.<time>")?"""
+    return bool(glob.glob(f"{glob.escape(path)}.corrupt.*"))
+
+
 class RemaPlanStore:
     """Persist settings, favourites and plan history for one account."""
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         """Initialize the store."""
-        self._store: Store[dict[str, Any]] = Store(
-            hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans"
-        )
+        self._store = TellingStore(hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans")
         self.settings: dict[str, Any] = copy.deepcopy(DEFAULT_SETTINGS)
         self.plans: list[dict[str, Any]] = []
         self.freezer_plans: list[dict[str, Any]] = []
@@ -603,8 +608,12 @@ class RemaPlanStore:
         """Load from disk."""
         stored = await self._store.async_load()
         known = await self._known.async_load()
-        if stored is None and known:
-            # Home Assistant set the file aside (it could not be read), or it is gone.
+        aside = False
+        if stored is None and not known:
+            aside = await self._store.hass.async_add_executor_job(_set_aside, self._store.path)
+        if stored is None and (known or aside):
+            # Home Assistant set the file aside (it could not be read), or it is gone. Also
+            # at the first start after the update, before the ".known" note was written.
             raise StoreLostError("The stored settings, allergies among them, are gone")
         self._noted = bool(known)
         if stored is not None:
@@ -818,6 +827,7 @@ class RemaPlanStore:
                 "holds": self.holds,
             }
         )
+        self._store.check()  # a full disk: the family is told, not "OK"
         await self._async_note()
 
     # ------------------------------------------------------------- the family's choices

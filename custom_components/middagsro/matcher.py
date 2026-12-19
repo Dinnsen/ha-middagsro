@@ -21,6 +21,7 @@ from .errors import _invalid
 from .gate import asked_for, brand_of, fits, in_offer, lacks, near as is_near, options, settle
 from .ingredients import Spec, allowed, other_thing, qualifier_only, variety_conflict
 from .links import linked_ids
+from .lock import PlanLock
 from .matching import (
     _DESCRIBING,
     _EGG_LEVEL,
@@ -84,7 +85,7 @@ class ProductMatcher:
     store: RemaPlanStore
     bilka: BilkaSearch
     _search_cache: dict[tuple[str, str], list[Product]] | None
-    _send_lock: asyncio.Lock
+    _send_lock: PlanLock
 
     if TYPE_CHECKING:
 

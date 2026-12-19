@@ -46,6 +46,24 @@ def no_rema_recipe_reads(request: pytest.FixtureRequest) -> Generator[None]:
 
 
 @pytest.fixture(autouse=True)
+def pages_through_mocks(request: pytest.FixtureRequest) -> Generator[None]:
+    """Recipe pages are read through Home Assistant's session here, so aioclient_mock
+    answers them (the real one only reaches the internet: test_pinned_pages)."""
+    if request.module.__name__.endswith("test_pinned_pages"):
+        yield
+        return
+    from homeassistant.helpers.aiohttp_client import async_create_clientsession  # noqa: PLC0415
+
+    with patch(
+        "custom_components.middagsro.recipes._pinned_session",
+        new=lambda hass: async_create_clientsession(
+            hass, max_line_size=65_536, max_field_size=65_536
+        ),
+    ):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def skip_panel_dependencies(hass: HomeAssistant) -> None:
     """The sidebar panel needs the real frontend; mark it as loaded instead."""
     hass.config.components.update({"frontend", "panel_custom"})

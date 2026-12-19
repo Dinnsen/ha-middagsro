@@ -49,6 +49,7 @@ from .errors import _failed, _invalid
 from .gate import container, said, settle
 from .ingredients import catalogue_entry, spec_for
 from .linking import is_bought
+from .lock import PlanLock
 from .matcher import ProductMatcher, is_lost
 from .matching import (
     SEARCH_CONCURRENCY,
@@ -803,6 +804,10 @@ def apply_offer_swap(
     line["swapped_from"] = str(product.get("name") or ingredient.get("name") or "")[:120]
 
 
+# A line the shop's list isn't in step with yet (tried again by async_retry_lists).
+_RETRIED = ("stuck", "put_again", "sending", "taking")
+
+
 class AddItems(Protocol):
     """Puts items ({product_id|name, amount}) on the REMA list, telling about each."""
 
@@ -810,7 +815,18 @@ class AddItems(Protocol):
         self,
         items: list[dict[str, Any]],
         on_added: Callable[[dict[str, Any]], None] | None = None,
+        before_write: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
     ) -> None: ...
+
+
+class TakeItems(Protocol):
+    """Takes items off the list again; each item is told its ``state`` (coordinator.py)."""
+
+    async def __call__(
+        self,
+        items: list[dict[str, Any]],
+        before_write: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
+    ) -> int: ...
 
 
 class MealPlanner(ProductMatcher):
@@ -824,7 +840,7 @@ class MealPlanner(ProductMatcher):
         store: RemaPlanStore,
         get_catalogs: Callable[[], tuple[Catalog | None, ...]],
         add_items: AddItems,
-        take_items: Callable[[list[dict[str, Any]]], Awaitable[int]] | None = None,
+        take_items: TakeItems | None = None,
     ) -> None:
         """Initialize the planner."""
         self.suggested: dict[str, set[str]] = {}  # what a swap has shown, until a restart
@@ -836,7 +852,8 @@ class MealPlanner(ProductMatcher):
         self._get_catalogs = get_catalogs
         self._add_items = add_items
         self._take_items = take_items
-        self._send_lock = asyncio.Lock()
+        # One command at a time changes the plans and lists (lock.py).
+        self._send_lock = PlanLock()
         self.status: dict[str, Any] = {"state": "idle", "message": None, "started": None}
         self._task: asyncio.Task[None] | None = None
         self._auto_attempted: set[str] = set()
@@ -1877,6 +1894,8 @@ class MealPlanner(ProductMatcher):
         if plan.get("kind") == "freezer":
             plan["portions_locked"] = True
             await self.store.async_save()
+        if not await self.async_settle_sending(plan):
+            raise _failed("list_unread", shop=self.shop)  # what got there last time is unknown
         lines = [
             line
             for line in plan["shopping"]
@@ -1969,31 +1988,21 @@ class MealPlanner(ProductMatcher):
         if self.store.settings["must_haves_once"] and not line_id:
             pairs = await self._async_skip_listed(pairs)
         stamp = dt_util.now().isoformat()
-        by_item = {id(item): line for line, item in pairs}
         sent: list[str] = []
-
-        def on_added(item: dict[str, Any]) -> None:
-            line = by_item[id(item)]
-            line["sent"] = stamp
-            sent.append(line["id"])
-            if line.get("product") and not item.get("product_id"):
-                # The shop no longer takes the product: it was put on by its name.
-                line.update(product=None, product_id=None, cost=None, note=NOT_SOLD)
-
         try:
-            if pairs:
-                await self._add_items([item for _, item in pairs], on_added)
+            await self._async_put_on(pairs, stamp, sent)
         except (RemaError, HomeAssistantError, asyncio.CancelledError):
             if sent:  # what got there stays sent; the rest is sent next time
                 plan["last_sent"] = {"at": stamp, "ids": sent}
-                await self.store.async_save()
-                self._notify()
+            await self.store.async_save()
+            self._notify()
             raise
         # Sent: the lines leave the family's list in the panel (the basket is empty),
         # and the next send only has what was added since. They can be put back.
         if lines:
             for line in lines:
                 line["sent"] = stamp
+                line.pop("sending", None)
             plan["last_sent"] = {"at": stamp, "ids": [line["id"] for line in lines]}
         if line_id or (line_ids is not None and waits_in_basket(plan)):
             # Some of it now: the rest of the list is sent as before.
@@ -2013,28 +2022,129 @@ class MealPlanner(ProductMatcher):
         self._notify()
         return plan
 
-    async def async_unlist(self, lines: list[dict[str, Any]]) -> int:
-        """Take lines that were sent, and have left the plan, off the shop's list
-        again (the amount sent is taken off; a line bought already is left). The
-        lines are no longer sent. Returns how many list lines were changed."""
+    async def async_unlist(
+        self, lines: list[dict[str, Any]], plan: dict[str, Any] | None = None
+    ) -> None:
+        """Take lines that were sent, and have left the plan (or are left out), off the
+        shop's list again (the amount sent is taken off; a line bought already is left).
+        What the shop doesn't take off now is back on ``plan``, and tried again after
+        the next change (needs.py)."""
         for line in lines:
             if line.pop("etilbud", None) and not line.get("buy_at"):
                 line.pop("sent", None)  # on the list in eTilbudsavis, which follows by itself
         sent = [
             line
             for line in lines
-            if line.get("sent") and not line.get("buy_at") and not line.get("must_have")
+            if (line.get("sent") or line.get("sending"))
+            and not line.get("buy_at")
+            and not line.get("must_have")
         ]
-        for line in sent:
-            line.pop("sent", None)
-            line["resent"] = int(line.get("resent") or 0) + 1  # sent again: a new transfer
-        if not sent or self._take_items is None:
-            return 0
+        if not sent:
+            return
+        if plan is None:
+            plan = next(
+                (p for p in self.store.plans if any(x in p["shopping"] for x in sent)), None
+            )
+        if plan is None:
+            return
+        await self.async_settle_sending(plan, sent)
+        await needs.take_back(self, plan, sent)
+
+    # ------------------------------------------------------------- the shop's list
+
+    async def async_settle_sending(
+        self, plan: dict[str, Any], lines: list[dict[str, Any]] | None = None
+    ) -> bool:
+        """Lines that were on their way to the shop when it stopped answering, or the power
+        went: sent, if the list has them now (``sending`` holds how many it should have).
+        False when the list couldn't be read."""
+        waiting = [x for x in (plan["shopping"] if lines is None else lines) if x.get("sending")]
+        if not waiting:
+            return True
         try:
-            return await self._take_items([list_entry(line) for line in sent])
+            shopping_list = await self.client.async_get_primary_list()
         except (RemaError, HomeAssistantError) as err:
-            _LOGGER.warning("Could not take the items off the list again: %s", err)
-            return 0
+            _LOGGER.debug("Could not read the list to see what got there: %s", err)
+            return False
+        for line in waiting:
+            note = line.pop("sending")
+            if shopping_list.held(list_entry(line)) >= int(note.get("want") or 0):
+                line["sent"] = note.get("at") or dt_util.now().isoformat()
+                line.pop("put_again", None)
+        await self.store.async_save()
+        return True
+
+    async def _async_put_on(
+        self, pairs: list[tuple[dict[str, Any], dict[str, Any]]], stamp: str, sent: list[str]
+    ) -> None:
+        """Put lines' items on the shop's list. Before the first is written, each line is
+        noted (``sending``, with how many the list should have then) and saved, so a lost
+        answer or a power cut is looked up on the list instead of sent twice."""
+        if not pairs:
+            return
+        by_item = {id(item): line for line, item in pairs}
+
+        async def noted(items: list[dict[str, Any]]) -> None:
+            for item in items:
+                by_item[id(item)]["sending"] = {"at": stamp, "want": item["want"]}
+            await self.store.async_save()
+
+        def on_added(item: dict[str, Any]) -> None:
+            line = by_item[id(item)]
+            line["sent"] = stamp
+            line.pop("sending", None)
+            line.pop("put_again", None)
+            sent.append(line["id"])
+            if line.get("product") and not item.get("product_id"):
+                # The shop no longer takes the product: it was put on by its name.
+                line.update(product=None, product_id=None, cost=None, note=NOT_SOLD)
+
+        await self._add_items([item for _, item in pairs], on_added, noted)
+        for line, _item in pairs:  # all there
+            line["sent"] = line.get("sent") or stamp
+            line.pop("sending", None)
+            line.pop("put_again", None)
+
+    async def async_retry_lists(self) -> None:
+        """What a shop didn't take, or didn't answer about, is tried again now and then,
+        also when nobody changes the plan (needs.py: unlisting, stuck, put_again, sending)."""
+        waiting = (*_RETRIED, "unlisting")
+        plans = [
+            plan
+            for plan in self.store.plans
+            if plan.get("unlisting")
+            or any(any(line.get(key) for key in waiting) for line in plan["shopping"])
+        ]
+        for plan in plans:
+            async with self._send_lock:
+                if self.store.get_plan(plan["id"]) is not plan:
+                    continue
+                try:
+                    await needs.async_sync(self, plan)
+                except (RemaError, HomeAssistantError) as err:
+                    _LOGGER.debug("The list is tried again later: %s", err)
+                await self.store.async_save()
+                self._notify()
+
+    async def async_put_again(self, plan: dict[str, Any], lines: list[dict[str, Any]]) -> None:
+        """Put lines on the shop's list again (a name with a new amount). What doesn't get
+        there is tried again after the next change."""
+        if not await self.async_settle_sending(plan, lines):
+            for line in lines:
+                line["put_again"] = True
+            return
+        lines = [line for line in lines if not line.get("sending")]
+        for line in lines:
+            line.pop("sent", None)
+        try:
+            await self._async_put_on(
+                [(line, list_entry(line)) for line in lines], dt_util.now().isoformat(), []
+            )
+        except (RemaError, HomeAssistantError) as err:
+            _LOGGER.warning("Could not put %s back on the list: %s", lines[0]["name"], err)
+            for line in lines:
+                if not line.get("sent"):
+                    line["put_again"] = True  # unless it is found there (sending)
 
     async def _async_skip_listed(
         self, pairs: list[tuple[dict[str, Any], dict[str, Any]]]
@@ -2305,6 +2415,10 @@ class MealPlanner(ProductMatcher):
             unsub()
 
     async def _async_refresh_due(self, plan_id: str, part: str) -> None:
+        async with self._send_lock:
+            await self._async_refresh_due_now(plan_id, part)
+
+    async def _async_refresh_due_now(self, plan_id: str, part: str) -> None:
         plan = self.store.get_plan(plan_id)
         if plan is None:
             return
@@ -2322,6 +2436,10 @@ class MealPlanner(ProductMatcher):
         """An automatic send whose time has come. One the shop doesn't take is tried again
         every hour of the shopping day, and the family is told; the day after it is dropped,
         so nothing is put on the list when the shopping is done."""
+        async with self._send_lock:
+            await self._async_send_due_now(plan_id, part)
+
+    async def _async_send_due_now(self, plan_id: str, part: str) -> None:
         plan = self.store.get_plan(plan_id)
         if plan is None:
             return

@@ -591,7 +591,9 @@ async def sent_plan(init_integration: MockConfigEntry) -> tuple[Any, dict[str, A
 
 
 def _shop(state: str) -> AsyncMock:
-    async def take(items: list[dict[str, Any]]) -> int:
+    async def take(items: list[dict[str, Any]], before_write: Any = None) -> int:
+        if before_write is not None:
+            await before_write(items)
         for one in items:
             one["state"] = state
         return len(items)
@@ -633,10 +635,12 @@ async def test_the_shop_does_not_answer(sent_plan: tuple[Any, dict[str, Any]]) -
     with patch.object(planner, "_take_items", AsyncMock(side_effect=RemaError("nede"))):
         for day in ("2026-10-18", "2026-10-19"):
             await pe.async_clear_day(planner, "p", day)
-    assert plan["shopping"] == [beef] and beef["sent"] and beef["packages"] == 2
+    # Not for a dinner any more; waits apart until the shop answers again.
+    assert plan["shopping"] == [] and plan["unlisting"] == [beef]
+    assert beef["sent"] and beef["packages"] == 2
     with patch.object(planner, "_take_items", _shop("off")):
-        assert await needs.async_sync(planner, plan) == [beef]
-    assert plan["shopping"] == []
+        await planner.async_retry_lists()  # by itself, now and then (__init__.py)
+    assert plan["shopping"] == [] and "unlisting" not in plan and "sent" not in beef
 
 
 async def test_an_older_plans_sent_items_stay(init_integration: MockConfigEntry) -> None:
