@@ -993,6 +993,12 @@ async def test_regenerate_recipe(
     day = await planner.async_regenerate_recipe("old", "2026-10-12")
     assert day["steps"][0]["text"] == "Varm resten af Spaghetti bolognese op, og server den."
 
+    # A day emptied meanwhile (another phone): nothing to ask the AI for.
+    await pe.async_clear_day(planner, "old", "2026-10-11")
+    with pytest.raises(ServiceValidationError) as invalid:
+        await planner.async_regenerate_recipe("old", "2026-10-11")
+    assert invalid.value.translation_key == "day_no_dish"
+
 
 async def test_quick_add_rules(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock

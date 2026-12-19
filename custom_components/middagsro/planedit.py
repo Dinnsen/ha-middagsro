@@ -25,7 +25,7 @@ from homeassistant.util import dt as dt_util
 from . import candidates as cd
 from .amounts import package_size
 from .api import RemaError
-from .dishes import TEXT_TYPE, household_portions, is_cooked
+from .dishes import TEXT_TYPE, is_cooked
 from .gate import settle
 from .matching import broad_choice_key, choice_key, noon
 from .mealie import MealieError
@@ -663,16 +663,11 @@ async def async_set_people(
     plan, day = _plan_and_day(planner, plan_id, day_date)
     settings = planner.store.settings
     follow_dinners(plan, settings)  # the amounts as they are, known to be for those before
-    size, home = len(settings["household"]) or 2, household_portions(settings)
     people = max(1, min(40, people))
-    if people == size:
+    if people == (len(settings["household"]) or 2):
         day.pop("people", None)
-        day.pop("guests", None)
     else:
-        day["people"] = people
-        day["guests"] = (
-            float(people - size) if people > size else round(home * (people / size - 1), 2)
-        )
+        day["people"] = people  # what the family said; the household may change (needs.py)
     await async_sync(planner, plan)
     await _async_changed(planner, plan)
     return plan
@@ -712,7 +707,7 @@ async def async_say_home(
 # ------------------------------------------------------------------ moving a dish
 
 # What belongs to the date, not to the dinner: it stays when dinners change places.
-_DATE_KEYS = ("date", "weekday", "mealie_entry", "guests", "people")
+_DATE_KEYS = ("date", "weekday", "mealie_entry", "people")
 
 
 def _move_problems(plan: dict[str, Any]) -> set[tuple[str, str]]:

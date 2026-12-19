@@ -57,7 +57,7 @@ async def test_eight_at_the_table_from_the_recipe(
 
     plan = await pe.async_set_people(planner, "w", "2026-11-01", 8)
     saturday = plan["days"][0]
-    truth: dict = {"guests": saturday["guests"], "makes_leftovers": False}
+    truth: dict = {"people": saturday["people"], "makes_leftovers": False}
     want: dict = {}
     recipe_to_day(RECIPE, want, recipe_factor(store.settings, RECIPE, truth))
     assert _amounts(saturday) == _amounts(want)

@@ -260,6 +260,9 @@
     "day_not_new": {
       "message": "Retten er ikke en ny ret, der venter på godkendelse."
     },
+    "day_no_dish": {
+      "message": "Dagen har ingen ret at skrive en opskrift til."
+    },
     "day_not_found": {
       "message": "Dagen findes ikke i madplanen."
     },

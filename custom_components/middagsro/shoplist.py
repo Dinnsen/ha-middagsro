@@ -30,7 +30,7 @@ from .baskets import ShopMatcher, async_find, async_not_for_us, async_transfer
 from .chains import _AT_CHAIN, REMA_ID, async_add_offer, async_cheaper, async_put_in_shop
 from .const import DOMAIN
 from .errors import _invalid
-from .etilbud import NOTE_SEP, came_from, etilbud_list, last_day
+from .etilbud import NOTE_SEP, NOWHERE, came_from, etilbud_list, last_day, leave
 from .matching import needs_review
 from .mealplan import list_entry, on_a_list, waiting_dishes
 from .messages import async_danish
@@ -491,8 +491,8 @@ async def async_buy_in(
         if count > 1 and not item.get("line_id"):
             line["packages"] = count
         for its_plan, one in [(plan, line), *more]:
+            leave(one, NOWHERE)  # to be sent from the new shop's list
             one.pop("sent", None)
-            one.pop("etilbud", None)
             await async_put_in_shop(
                 planner,
                 one,
@@ -657,6 +657,9 @@ async def _async_from_shared(
         known = await data.client.async_get_primary_list()
     for item in items:
         line = came.get(item["client_id"])
+        shop = (line.get("buy_at") or planner.dealer_id) if line is not None else item["shop"]
+        if shop != (planner.dealer_id if target is entry else dealer_of(target)):
+            continue  # another shop's (a phone that wasn't up to date): it stays here
         name = item["name"].split(NOTE_SEP)[0]
         put: dict[str, Any] = {"amount": item["count"], "transfer_id": f"move:{item['client_id']}"}
         product = None
@@ -759,7 +762,11 @@ async def _async_to_shared(
     else:
         for plan in planner.store.plans:
             for line in plan.get("shopping") or []:
-                if line.get("id") in line_ids and line.get("cart"):
+                if (
+                    line.get("id") in line_ids
+                    and line.get("cart")
+                    and line.get("buy_at") == dealer_id
+                ):
                     rows.append((plan, line))
                     takes.append(
                         {

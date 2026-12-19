@@ -123,7 +123,7 @@ async def test_people_on_one_day(
 def test_a_big_recipe_for_few() -> None:
     """Two of seven at home: the recipe is for them and the leftovers day, not cut short."""
     home = {"household": [{"role": "adult", "age": 40}] * 7}
-    day = {"makes_leftovers": True, "guests": -5.0}
+    day = {"makes_leftovers": True, "people": 2}
     assert recipe_factor(home, {"servings": 4}, day) == (14 - 5) / 4
 
 

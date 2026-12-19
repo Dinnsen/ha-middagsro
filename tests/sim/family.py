@@ -27,6 +27,7 @@ from custom_components.middagsro.amounts import package_size, parse_amount, to_b
 from custom_components.middagsro.api import Offer, ShoppingList, ShoppingListItem
 from custom_components.middagsro.dishes import (
     DAY_TEXTS,
+    extra_eaters,
     household_portions,
     is_cooked,
     plan_day_kinds,
@@ -445,7 +446,6 @@ class World:
         self.dirty: set[str] = set()  # on the shop's list, changed there by the family
         self.dirty_rows = False
         self.log = []
-        self.homes: set[float] = {self.eats}  # what the household has been
         self.before: Any = None  # the plan and the family's books before the last change
         self.planner.last_change = None
 
@@ -492,9 +492,7 @@ class World:
         if kind != "back":
             books = {name: copy.deepcopy(getattr(self, name)) for name in self.BOOKS}
             plan = copy.deepcopy(self.plan())
-        self.homes.add(self.eats)
         await getattr(self, f"do_{kind}")(a, b)
-        self.homes.add(self.eats)
         if kind != "back":  # Fortryd is for what was just done
             self.before = (books, plan) if self.planner.last_change is not change else None
         if kind not in ("gen", "freeze") and self.plan() is None:
@@ -1140,17 +1138,23 @@ class World:
             have = {KEY_OF_NAME.get(i["name"].lower()): i["amount"] for i in day["ingredients"]}
             for key, amount in wanted[1].items():
                 got = parse_amount(have.get(key) or "")
-                times = 1 + eats.count(day["date"])  # one dinner for each day that eats it
-                more = float(day.get("guests") or 0) + sum(
-                    float(d.get("guests") or 0)
-                    for d in plan["days"]
-                    if d.get("uses_leftovers_from") == day["date"]
-                )
+                # One dinner as written for each day that eats it; a day the family said
+                # how many eat: for them, by the household as it is now.
+                table = [
+                    day,
+                    *(d for d in plan["days"] if d.get("uses_leftovers_from") == day["date"]),
+                ]
+                percent = int(plan.get("portion_percent") or 100) / 100
                 factor = min(
                     (
-                        p / 4 * (times + more / home)
+                        sum(
+                            (self.eats + extra_eaters(d, self.store.settings)) * percent
+                            if d.get("people")
+                            else p
+                            for d in table
+                        )
+                        / 4
                         for p in self.written[plan["id"], day["dish"]]
-                        for home in (self.homes if more else [1])
                     ),
                     key=lambda f, a=amount, g=got: abs(a * f - (g[0] if g else 0)),
                 )
@@ -1366,7 +1370,12 @@ class World:
                         )
                     if line.get("sent") and ref["id"] not in rows:
                         pass
-                elif line.get("sent") and not line.get("buy_at") and not line.get("done"):
+                elif (
+                    line.get("sent")
+                    and not line.get("buy_at")
+                    and not line.get("done")
+                    and not line.get("etilbud_left")  # the family's own now (etilbud.leave)
+                ):
                     put = mp.list_entry(line)
                     sent[str(put.get("product_id") or put["name"].strip().lower())] += put["amount"]
         there = self.rema.amounts()

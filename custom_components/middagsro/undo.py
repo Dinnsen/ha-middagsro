@@ -88,13 +88,16 @@ async def async_undo(
         raise _invalid("undo_gone")
     planner.last_change = None
     kept = {line["id"]: line.get("kept") for line in change.before["shopping"]}
+    now = plan["shopping"]
+    _week_back(plan, change)
+    # Before the recipes are taken back: that changes the lines (``kept``), and a line
+    # changed since the command is kept as it is now (another product stayed after Fortryd).
+    plan["shopping"] = _lines_back(now, change)
     recipes: list[dict[str, Any]] = []
-    for line in plan["shopping"]:
+    for line in now:
         if line.get("kept") and line["id"] in kept and line["kept"] != kept[line["id"]]:
             recipes += line["kept"]
             undo_kept(planner.store, line)
-    _week_back(plan, change)
-    plan["shopping"] = _lines_back(plan["shopping"], change)
     books: dict[str, dict[str, Any]] = {
         "choices": planner.store.choices,
         "approved": planner.store.approved,

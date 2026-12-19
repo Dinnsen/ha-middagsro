@@ -326,6 +326,18 @@ async def test_move_to_etilbudsavis_and_back(
     assert [n for n, *_ in await names(ws)].count("Hakket oksekød (500 g)") == 1
 
 
+async def test_move_only_this_shops_items(lidl: MockConfigEntry, ws: Panel, site: Website) -> None:
+    """r3drift: a phone that wasn't up to date moves another chain's item "to the shop": it
+    stays in eTilbudsavis, and never comes on this shop's list."""
+    await log_in(lidl.runtime_data.planner.hass)
+    await ws("etilbud/add", name="Kaffe", dealer_id=COOP)
+    await ws("etilbud/add", name="Te", dealer_id=LIDL)
+    ids = [i["client_id"] for i in (await ws("state"))["etilbud"]["items"]]
+    answer = await ws("list/move", dealer_id=LIDL, to="shop", client_ids=ids)
+    assert answer["moved"] == 1
+    assert ([n for n, *_ in await names(ws)], site.names()) == (["Te"], ["Kaffe"])
+
+
 async def test_move_stops_halfway(lidl: MockConfigEntry, ws: Panel, site: Website) -> None:
     """What did not get to the other list stays where it was."""
     await log_in(lidl.runtime_data.planner.hass)

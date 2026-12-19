@@ -210,6 +210,17 @@ def household_portions(settings: dict[str, Any]) -> float:
     return round(total, 1) or 2.0
 
 
+def extra_eaters(day: dict[str, Any], settings: dict[str, Any]) -> float:
+    """How many adult portions more than the household eat on a day (fewer: below 0), from
+    how many the family said eat (``people``) and the household as it is now. A guest is an
+    adult; when fewer eat, nobody knows who, so it is the family's own average."""
+    people = day.get("people")
+    if not people:
+        return 0.0
+    size, home = len(settings.get("household") or []) or 2, household_portions(settings)
+    return float(people - size) if people > size else round(home * (people / size - 1), 2)
+
+
 # ------------------------------------------------------------------ what the family can't eat
 
 # Gluten and lactose have a free-from version of most things (REMA's GLUTENFRI

@@ -38,6 +38,7 @@ from .const import DOMAIN
 from .declarations import AT_ONCE
 from .dishes import (
     TEXT_TYPE,
+    extra_eaters,
     fixed_kind,
     fixed_on,
     food_conflicts,
@@ -677,7 +678,7 @@ def _grams(grams: float) -> str:
 def recipe_factor(settings: dict[str, Any], recipe: dict[str, Any], day: dict[str, Any]) -> float:
     """How much of a recipe the household needs: twice when it makes leftovers."""
     home = household_portions(settings)
-    visitors = float(day.get("guests") or 0)
+    visitors = extra_eaters(day, settings)
     portions = (
         (home * (2 if day.get("makes_leftovers") else 1) + visitors)
         * settings.get("portion_percent", 100)
@@ -1579,6 +1580,8 @@ class MealPlanner(ProductMatcher):
         """Write one day's recipe again. The AI writes it without the plan's lock (lock.py,
         rule 2); it is kept only if the day is as it was when the AI was asked."""
         day = self._day(plan_id, day_date)
+        if not day.get("dish") or day.get("type") in ("tom", TEXT_TYPE):
+            raise _invalid("day_no_dish")  # cleared, or a text, meanwhile: nothing to ask for
         before = copy.deepcopy(day)
         written = copy.deepcopy(day)
         await self._async_recipe(written, self.store.get_plan(plan_id) or {})
