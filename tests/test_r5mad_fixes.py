@@ -311,8 +311,9 @@ async def test_a_switch_that_fails_leaves_the_target_as_it_was(
 ) -> None:
     source, target = init_integration.runtime_data.store, second_entry.runtime_data.store
     target.settings["must_haves"] = [dict(MUST)]
-    before = copy.deepcopy(target.settings)
     await source.async_set_settings({**source.settings, "allergies": ["nuts"]})
+    # The family's settings are every shop's at once (fix-r6mad): as it was is after that.
+    before = copy.deepcopy(target.settings)
     with (
         patch.object(target, "async_save", AsyncMock(side_effect=OSError("disk"))),
         pytest.raises(OSError),

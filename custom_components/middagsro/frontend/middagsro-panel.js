@@ -1166,7 +1166,7 @@ class Rema1000Panel extends HTMLElement {
         this._updateSettingsSavebar();
       }
     }, () => {
-      const bad = (this._state?.latest_plan?.days || []).filter((d) => d.unsafe?.length).length;
+      const bad = (this._state?.latest_plan?.days || []).filter((d) => d.unsafe?.length && d.date >= localToday()).length;
       return bad ? `Gemt. ${bad === 1 ? "1 ret" : `${bad} retter`} på madplanen passer ikke. Se dem under Madplan.` : "Gemt. Madplanen er tjekket igen.";
     });
   }
