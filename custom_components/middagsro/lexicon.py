@@ -953,7 +953,7 @@ _PHRASES: tuple[tuple[str, str], ...] = (
     (r"knold ?selleri", "knold selleri"),
     (r"blad ?selleri|selleristængler|selleri stængler", "blad selleri"),
     (r"pak ?choi|pak ?choy|bok ?choy", "pakchoi"),
-    (r"baby ?spina(?:t|ch)", "spinat"),
+    (r"baby ?spina(?:t|ch)", "baby spinat"),
     (r"(?:baby|mini) ?kartof\w*", "små kartofler"),
     (r"løg røde?t?|røde?t? løg", "rødløg"),
     (r"løgringe?", "løgring"),
@@ -997,6 +997,7 @@ _PHRASES: tuple[tuple[str, str], ...] = (
     (r"kyllinge? ?filet\w*|kylling filet\w*", "kylling bryst filet"),
     (r"(?:hakket )?(?:kalv og flæsk|kalv flæsk)", "hakket gris kalv"),
     (r"frilands ?gris", "gris"),
+    (r"\bzittau\w*", " "),  # the ordinary yellow onion
     (r"(?:svine|grise) ?mørbrad\w*|mørbrad(?:\w*)? af gris|mørbrad gris|grisemørbrad\w*", "gris mørbrad"),
     (r"sprød ?stegte?", " "),
     (r"medister ?pølse\w*", "medister"),

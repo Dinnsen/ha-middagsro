@@ -269,3 +269,14 @@ def test_called_by_another_name() -> None:
     assert matching._called(spec_for("Vaniljeis"), "VANILLA  IS")
     assert not matching._called(spec_for("Hel kylling"), "KYLLINGEBRYSTFILET")
     assert not matching._called(spec_for("Ukendt ting"), "UKENDT TING")
+
+
+def test_what_a_thing_is_made_with_is_not_the_thing() -> None:
+    """ "GYOZA M/KYLLING" is no whole chicken (2 kg of gyoza bought as chickens), "makrel i
+    tomat" no tomato; a known phrase still wins ("bønner i tomatsauce" are baked beans)."""
+    assert lookup("GYOZA M/KYLLING") is None
+    assert lookup("makrel i tomat") is None
+    assert [getattr(lookup(n), "key", None) for n in ("pølser med ost", "bønner i tomatsauce")] == [
+        "pølser",
+        "baked beans",
+    ]

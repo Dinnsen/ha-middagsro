@@ -441,7 +441,7 @@ _ENTRIES: tuple[Entry, ...] = (
     _e("kapers", CANNED, canned=True),
     _e("ananas", (FRUIT, CANNED), "ananas på dåse", "ananasringe", not_words=("juice", "saft", "brus")),
     _e("artiskok", CANNED, "artiskokker", "artiskokhjerter", canned=True),
-    _e("baked beans", CANNED, canned=True),
+    _e("baked beans", CANNED, "bønner i tomat", "bønner i tomatsauce", "hvide bønner i tomat", "hvide bønner i tomatsauce", canned=True),
     # --- sauces and condiments
     _e("sojasauce", SAUCE, "soja", "soya", "sojasovs", "soy sauce", "soja sauce", "tamari", not_words=("bønner", "mælk", "drik", "olie", "mel")),
     _e("fiskesauce", SAUCE, "fishsauce", "fish sauce", "fiskesovs", "nam pla", not_words=("bearnaise", "hollandaise", "pasta")),
@@ -572,6 +572,9 @@ def _normal(text: str) -> str:
 _PHRASES = tuple((a, f" {_normal(a)} ") for a in _ALIAS_ORDER if " " in a)
 
 
+_MADE_WITH = re.compile(r" (?:med|m|i) ")
+
+
 @lru_cache(maxsize=8192)
 def lookup(text: str) -> Entry | None:
     """The catalogue entry an ingredient is written as ("2 fed hvidløg, pressede" -> hvidløg).
@@ -588,6 +591,10 @@ def lookup(text: str) -> Entry | None:
     for alias, written in _PHRASES:
         if written in padded:
             return _ALIASES[alias]
+    head = _MADE_WITH.split(name, maxsplit=1)[0].strip()
+    if head != name and head:
+        # "GYOZA M/KYLLING" is gyoza, not a chicken; "makrel i tomat" a mackerel.
+        return lookup(head)
     words = name.split()
     # The thing a Danish phrase is about comes last ("grønne bønner", "hakket oksekød").
     for word in reversed(words):
@@ -732,7 +739,11 @@ def spec_for(
     form = "any"
     if all_words & _FORM_FROZEN:
         form, explicit = "frozen", {FROZEN}
-    elif all_words & _FORM_CANNED or canned_tomatoes(cleaned):
+    elif (
+        all_words & _FORM_CANNED
+        or canned_tomatoes(cleaned)
+        or any({"dåse", "glas"} & set(parts(word)) for word in words)  # glaskartofler
+    ):
         form, explicit = "canned", {CANNED}
     elif all_words & _FORM_DRIED:
         form, explicit = "dried", {SPICE}

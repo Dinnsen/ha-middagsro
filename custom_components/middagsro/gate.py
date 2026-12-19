@@ -67,6 +67,10 @@ _SPICES = _set(
     "paprika karry garam masala spidskommen kommen kanel kardemomme nellike muskatnød allehånde anis "
     "stjerneanis gurkemeje ingefær koriander peber cayennepeber sennepsfrø fennikelfrø"
 )
+_FRESH_TOO = _set("ingefær koriander")  # a spice that is a root or a herb too, and mostly meant so
+_HOW_MADE = frozenset({"pasteuriseret", "friland"})  # says how, not what: never another thing
+_FRESH = frozenset({"frugt & grønt"})  # departments where a jar is not
+_DRIED = _set("stødt pulver tørret krydderi")  # how one of those says it is the spice
 _HERBS = _set(
     "persille basilikum koriander dild timian rosmarin oregano mynte salvie estragon merian purløg laurbær kørvel"
 )
@@ -230,12 +234,14 @@ _USUAL_ROWS: tuple[tuple[str, str], ...] = (
     ("karrypasta", "rød"),
     ("pesto", "grøn basilikum"),
     ("dijon", "sennep"),
+    ("spinat", "baby"),  # the fresh leaves REMA sells; "babyspinat" says baby itself
     ("sambal", "oelek"),
     ("sriracha", "stærk chili"),
     ("tahin", "sesam"),
     ("bouillon", "grøntsag pulver"),  # plain stock: of vegetables, which any dish can have
     # spices
-    (" ".join(_SPICES), "stødt pulver krydderi tørret"),
+    (" ".join(_SPICES - _FRESH_TOO), "stødt pulver krydderi tørret"),
+    (" ".join(_FRESH_TOO), "krydderi"),
     (" ".join(_HERBS), "tørret krydderi"),
     ("karry", "madras mild"),
     ("paprika", "mild sød"),
@@ -320,9 +326,10 @@ _STRICT: tuple[tuple[frozenset[str], frozenset[str]], ...] = (
 _GOES_WITHOUT: dict[str, frozenset[str]] = {
     "rød": frozenset({"kidneybønne", "cherrytomat", "tomat", "ribs"}),
     "grøn": frozenset({"squash", "asparges", "ært", "broccoli", "lime", "agurk", "spinat", "salat"}),
-    "gul": frozenset({"løg", "majs"}),
+    "gul": frozenset({"løg", "majs", "karry"}),  # Danish karry is the yellow powder
     "hvid": frozenset({"champignon", "sukker", "hvidkål"}),
     "sort": frozenset({"peber", "peberkorn"}),
+    "grov": frozenset({"tern"}),  # "oksekød i grove tern": diced beef
     "saltet": frozenset({"peanut", "smør", "kapers"}),
     "ristet": _NUTS | {"peanut", "sesam", "brød", "bolle"},
     "filet": frozenset({"bryst"}) | _FISH,
@@ -345,9 +352,9 @@ _GOES_WITHOUT: dict[str, frozenset[str]] = {
     "sauce": _set("tikka tun makrel sardin bønne hoisin teriyaki worcestershire bearnaise hollandaise bechamel mornay sriracha tabasco sweetchili"),
     "dressing": frozenset({"sweetchili"}),
     "flydende": _set("honning"),
-    "pulver": _SPICES | {"bagepulver", "bouillon", "kakao"},
+    "pulver": (_SPICES - _FRESH_TOO) | {"bagepulver", "bouillon", "kakao"},
     "krydderi": _SPICES | _HERBS,
-    "stødt": _SPICES,
+    "stødt": _SPICES - _FRESH_TOO,
     "tørret": _set("pasta spaghetti penne svesker rosin daddel lasagne linse") | _NUTS,
         "knold": frozenset({"selleri"}),
     "græskar": _set("hokkaido butternut"),
@@ -396,6 +403,7 @@ _APART = (
     _set("hakket tern strimmel"),
     _set("mild stærk"),
 )
+_KINDS_OF = (_set("krus bredbladet"),)  # of persille: either is usual, unless one is asked
 _DIETS = _set(
     "glutenfri laktosefri mælkefri æggefri nøddefri sukkerfri alkoholfri vegansk vegetarisk plantebaseret "
     "udensukker udensalt"
@@ -572,23 +580,36 @@ _SHELF_SAYS: tuple[tuple[str, str], ...] = (
 )  # fmt: skip
 
 
+# Who makes only dried spices, for a shop that does not say the shelf (Nemlig).
+_SPICE_MAKERS = re.compile(r"krydderi|\bsanta maria\b|\bpure garden\b|\bdava\b", re.IGNORECASE)
+# What a label says of how it is sold, not what it is: "SKYLLET OG KLAR TIL BRUG".
+_NOT_SAID = re.compile(
+    r"frugten er overf\w*\.?|(?:skyllet og )?klar til (?:brug|servering)", re.IGNORECASE
+)
+
+
 @lru_cache(maxsize=16384)
 def _label(
     name: str, underline: str, department: str, category: str, labels: tuple[str, ...]
 ) -> Label:
     kinds = product_kinds(department or None, category or None, name, underline or None)
     named = _meaning(parts(name))
-    small = _meaning(parts(re.sub(r"frugten er overf\w*\.?", " ", underline, flags=re.IGNORECASE)))
+    small = _meaning(parts(_NOT_SAID.sub(" ", underline)))
     small = frozenset(p for p in small if p in THINGS or p in FORMS) - _NOT_PRINT
     small -= {p for p in small & THINGS if p in BRANDS}
-    if category.lower() in ("hvidvin", "rødvin"):
-        named, small = frozenset({category.lower()}), small & {"alkoholfri"}  # the rest is a grape
+    wine = (
+        category.lower() or underline.rsplit("/", 1)[-1].strip().lower()
+    )  # Nemlig: ".../ HVIDVIN"
+    if wine in ("hvidvin", "rødvin"):
+        named, small = frozenset({wine}), small & {"alkoholfri"}  # the rest is a grape
     if kinds is not None and kinds <= {VEG, FRUIT, HERB} and "peber" in named and "sort" not in named:  # fmt: skip
         named = (named - {"peber"}) | {"peberfrugt"}  # "ØKO. PEBER" among the vegetables
     shelf: set[str] = set()
     if kinds is not None and kinds <= {VEG, FRUIT, HERB} and "bønne" in named:
         shelf.add("grøn")  # fresh ones are the green ones
     low = category.lower()
+    if _SPICE_MAKERS.search(underline):
+        shelf.update(("tørret", "krydderi"))  # "OREGANO / 30 G / KRYDDERISPECIALISTEN"
     for word, says in _SHELF_SAYS:
         if word in low:
             shelf.update(says.split())
@@ -671,8 +692,13 @@ def _missing(asked: Asked, label: Label) -> list[str]:
             continue
         if part in {"skrabe", "friland"} and label.organic:
             continue  # organic hens go out too
-        if part in {"dåse", "glas"} and (label.kinds is None or CANNED in label.kinds):
-            continue
+        if part in {"dåse", "glas"} and (
+            CANNED in (label.kinds or ())
+            or (label.kinds is None and not (asked.things <= _VEG and label.department in _FRESH))
+        ):
+            continue  # a vegetable from the fresh shelf is no jar
+        if part in _DRIED and asked.things & _FRESH_TOO and said & _DRIED:
+            continue  # GURKEMEJE among the spices is ground
         out.append(part)
     return out
 
@@ -687,7 +713,13 @@ def _may_say(asked: Asked, label: Label) -> set[str]:
     for part in asked.parts:
         fine |= _USUAL.get(part, frozenset())
         fine.update(_IS.get(part, ()))
+    for group in _KINDS_OF:  # what is usual of persille is not, of kruspersille
+        if asked.parts & group:
+            fine -= group - asked.parts
     fine.add("kød")
+    fine |= _HOW_MADE
+    if asked.things & _FRESH_TOO and asked.parts & _DRIED:
+        fine |= _DRIED
     if not asked.parts & {"yoghurt", "skinke", "salat"} or asked.parts & {"lufttørret", "kogt"}:
         fine |= _ORIGINS
     fine.add("laktosefri")
@@ -722,6 +754,8 @@ def _added(asked: Asked, label: Label) -> list[str]:
     """The parts the product says that make it another thing than the ingredient."""
     fine = _may_say(asked, label)
     fine |= label.shelf & _SAID_AGAIN
+    if "fersk" in asked.parts:
+        fine -= _DRIED  # fresh turmeric is no ground one
     out = [*sorted(label.name - fine), *sorted(label.print - label.name - fine)]
     ordinary = asked.parts & _WHEAT and not asked.parts & (_NO_GLUTEN | {"glutenfri"})
     if "glutenfri" in label.shelf and ordinary:
@@ -758,7 +792,8 @@ def _wrong_shelf(asked: Asked, name: str, label: Label) -> Iterator[str]:
             yield "den er ikke frossen"
         return
     unsaid = not label.department and "pasta" in said and "fersk" not in label.name
-    if "fersk" in said and (label.frozen or label.department == "kolonial" or unsaid):
+    dried = "tørret" in label.shelf and asked.things <= _HERBS | _SPICES
+    if "fersk" in said and (label.frozen or label.department == "kolonial" or unsaid or dried):
         yield "den er ikke fersk"
     if label.frozen and not said & _FROZEN_TOO:
         yield "den er frossen"
@@ -1128,6 +1163,8 @@ def said(ingredient: dict[str, Any]) -> str:
             # "Gerne røde" is a wish, "gerne glutenfri" is what someone at the table needs.
             if meant <= _DIETS or (meant <= _WHICH and not wish):
                 front += words if not meant <= there.parts else []
+        elif not wish and (more := read(f"{name} {text}").parts - there.parts) and more <= _WHICH:
+            back.append(text)  # "tacosauce", "medium": the mild one, said with the name
     full = " ".join([*front, name, *(b for b in back if b)])
     asked = read(full)
     packed = container(amount, note)

@@ -198,6 +198,16 @@ MEAT = "Kød, fisk & fjerkræ: Hakket kød"
         ("havsalt", product("SALT M/ JOD", "1 KG. / SALINA, FINT")),
         ("magert hakket oksekød", product("HK. OKSEKØD 15-18%", "400 GR. / REMA 1000", MEAT)),
         ("smørbar", product("SMØRBAR", "200 GR. / NATURLI', ØKOLOGISK")),
+        # Fresh set dinners_3 and planer1 (19 December 2026)
+        ("stødt ingefær", product("ØKO. INGEFÆR", "200 GR. / LAND/KL.: SE VAREN", VEG)),
+        ("ingefær", product("INGEFÆR STØDT", "30 GR. / SANTA MARIA", "Kolonial: Krydderier")),
+        ("frisk gurkemeje", product("STØDT GURKEMEJE", "40 GR. / REMA 1000", "Kolonial: Krydderier")),
+        ("frisk oregano", product("Oregano", "30 G / KRYDDERISPECIALISTEN")),
+        ("glaskartofler", product("KARTOFLER", "2 KG. / DANMARK", "Frugt & grønt")),
+        ("kruspersille", product("Persille bredbladet", "1 BDT")),
+        ("babyspinat", product("Spinat", "250 G")),
+        ("tacosauce medium", product("TACOSAUCE, HOT", "230 GR. / TEX MEX")),
+        ("rødvin", product("Faina Vinho Blanco", "PORTUGAL / 1 L BRIK / HVIDVIN")),
     ],
 )  # fmt: skip
 def test_is_not_it(name: str, bought: dict[str, Any]) -> None:
@@ -237,6 +247,16 @@ def test_is_not_it(name: str, bought: dict[str, Any]) -> None:
         ("glutenfri rasp", product("RASP", "250 GR. / AF RISMEL")),
         ("laktosefri mælk", product("LETMÆLK 1,5%", "1 LTR.", labels=["Laktose fri"])),
         ("chorizo i skiver", product("SPANSK CHORIZO", "80 GR. / TAGA, SLICE", "Køl: Pålæg")),
+        ("stødt ingefær", product("INGEFÆR STØDT", "30 GR.", "Kolonial: Krydderier")),
+        ("gurkemeje", product("STØDT GURKEMEJE", "40 GR. / REMA 1000", "Kolonial: Krydderier")),
+        ("tørret oregano", product("Oregano", "30 G / KRYDDERISPECIALISTEN")),
+        ("spinat", product("BABYSPINAT", "100 GR. / REMA 1000")),
+        ("babyspinat", product("Babyspinat øko.", "100 G / SKYLLET OG KLAR TIL BRUG")),
+        ("løg", product("Løg Zittauer", "1 KG")),
+        ("æggeblommer", product("Æggeblommer", "150 G / PASTEURISEREDE / DANÆG")),
+        ("oksekød i grove tern", product("Oksekød i tern", "475-525 G / IRISH NATURE")),
+        ("hvidvin", product("Faina Vinho Blanco", "PORTUGAL / 1 L BRIK / HVIDVIN")),
+        ("gul karry", product("KARRY PULVER", "90 GR. / REMA 1000")),
     ],
 )
 def test_is_it(name: str, bought: dict[str, Any]) -> None:

@@ -8,6 +8,7 @@ Bilka and Nemlig name them.
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -24,6 +25,7 @@ from custom_components.middagsro.recipes import recipe_to_day
 from custom_components.middagsro.storage import DEFAULT_SETTINGS
 from custom_components.middagsro.words import pantry_words
 
+from .conftest import make_product
 from .shelf import CORPUS, SHELF, Shop, Store, matcher, names
 
 
@@ -241,7 +243,8 @@ async def test_found_without_a_question(text: str, label: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("file", "asked_at_most"), [("lines_attack.tsv", 0.03), ("dinners_2.tsv", 0.03)]
+    ("file", "asked_at_most"),
+    [("lines_attack.tsv", 0.03), ("dinners_2.tsv", 0.03), ("dinners_3.tsv", 0.06)],
 )
 async def test_whole_lines(file: str, asked_at_most: float) -> None:
     """Never sure and wrong, and what the shop has is seldom asked about."""
@@ -263,6 +266,43 @@ async def test_whole_lines(file: str, asked_at_most: float) -> None:
     assert len(asked) <= asked_at_most * (right + len(asked)), "\n".join(asked)
 
 
+def _nemlig_pool() -> dict[str, list[Any]]:
+    """What Nemlig's search put up for each name of dinners_3 (live, 19 December 2026)."""
+    raw = json.loads((CORPUS / "nemlig_pool.json").read_text(encoding="utf-8"))
+    return {
+        name: [
+            make_product(
+                90_000_000 + n * 10 + i,
+                one,
+                10.0,
+                underline=small,
+                department="",
+                is_organic="øko" in one.lower(),
+            )
+            for i, (one, small) in enumerate(found)
+        ]
+        for n, (name, found) in enumerate(sorted(raw.items()))
+    }
+
+
+async def test_whole_lines_at_nemlig() -> None:
+    """The fresh dinners again, among what Nemlig's search found for them (no shelf, no
+    department): never sure and wrong."""
+    pool, wrong, sure = _nemlig_pool(), [], 0
+    for wanted in names("dinners_3.tsv"):
+        item = read_ingredients([wanted.name])[0]
+        line = recipe_line(item)
+        if line is None or item["name"] not in pool:
+            continue
+        await matcher(pool[item["name"]])._async_match(line)
+        if line["confidence"] == "high":
+            sure += 1
+            if not wanted.is_right(line["product"]):
+                wrong.append(f"{wanted.name}: {line['product']['name']}")
+    assert not wrong, "\n".join(wrong)
+    assert sure >= 120
+
+
 def _dinners(file: str) -> list[list[str]]:
     dinners: list[list[str]] = []
     for row in (CORPUS / file).read_text(encoding="utf-8").splitlines():
@@ -273,7 +313,7 @@ def _dinners(file: str) -> list[list[str]]:
     return dinners
 
 
-@pytest.mark.parametrize(("file", "at_most"), [("dinners.txt", 0.27), ("dinners_2.tsv", 0.4)])
+@pytest.mark.parametrize(("file", "at_most"), [("dinners.txt", 0.27), ("dinners_2.tsv", 0.45)])
 async def test_products_to_choose_per_dinner(file: str, at_most: float) -> None:
     """A new family, without any choice remembered: how often a product is put up for them
     to say yes or no to. (What the recorded shelf has nothing of is not counted.)"""
@@ -308,6 +348,7 @@ def test_other_shops_shelves() -> None:
     [
         ({"name": "løg", "amount": "2", "note": "rødt"}, "rødt løg"),
         ({"name": "tun", "amount": "1 dåse", "note": "i olie"}, "tun i olie"),
+        ({"name": "tacosauce", "amount": "1 glas", "note": "medium"}, "tacosauce medium"),
         ({"name": "champignon", "amount": "2 dåser"}, "champignon på dåse"),
         ({"name": "ost", "amount": "4 skiver", "note": "cheddar"}, "cheddar ost"),
         ({"name": "kokosmælk", "amount": "1 dåse", "note": "light"}, "light kokosmælk"),

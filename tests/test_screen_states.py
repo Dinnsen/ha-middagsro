@@ -145,6 +145,30 @@ async def test_at_home_or_on_the_list(
     assert not plan["shopping"]
 
 
+async def test_flour_at_home_for_a_gluten_allergy(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock
+) -> None:
+    """Flour among the family's own basics is looked for as gluten-free flour, never said
+    as plain flour; "Mangler" buys it, and the line stays while a dish uses flour."""
+    mock_client.async_search_products.side_effect = _search
+    planner, store = init_integration.runtime_data.planner, init_integration.runtime_data.store
+    store.settings["pantry"] = "salt, peber, mel"
+    plan = _week(store)
+    store.settings["allergies"] = ["gluten"]
+    plan["days"][0]["ingredients"].append({"name": "mel", "amount": "1 dl"})
+    await store.async_add_plan(plan)
+    plan = await pe.async_sync_plan(planner, "w")
+    assert [row["name"] for row in plan["check_home"]] == ["ris", "mel (glutenfri)"]
+    plan = await pe.async_say_home(planner, "w", "mel (glutenfri)", False)
+    plan = await pe.async_sync_plan(planner, "w")
+    flour = next(line for line in plan["shopping"] if line.get("at_home"))
+    assert flour["name"] == "Mel (glutenfri)", flour
+    assert [row["name"] for row in plan["check_home"]] == ["ris"]
+    store.settings["allergies"] = []
+    plan = await pe.async_sync_plan(planner, "w")
+    assert [row["name"] for row in plan["check_home"]] == ["ris"]  # their own flour
+
+
 # ------------------------------------------------------------------ Fortryd
 
 
