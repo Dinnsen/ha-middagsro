@@ -1,14 +1,16 @@
 <p align="center">
-  <img src="docs/images/hero.png" alt="Middagsro: meal plan, recipe and shopping list on a phone" width="100%">
+  <img src="docs/images/hero.jpg" alt="Middagsro: the week's dinners, the meal plan and the shopping list on three phones" width="100%">
 </p>
 
 <p align="center">
   <a href="https://github.com/Dinnsen/ha-middagsro/releases"><img alt="Version" src="https://img.shields.io/github/v/release/Dinnsen/ha-middagsro?style=flat-square&label=version&color=0e2a8a"></a>
+  <a href="https://github.com/Dinnsen/ha-middagsro/releases"><img alt="Beta" src="https://img.shields.io/github/v/release/Dinnsen/ha-middagsro?include_prereleases&style=flat-square&label=beta&color=7c3aed"></a>
   <a href="https://github.com/Dinnsen/ha-middagsro/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Dinnsen/ha-middagsro/total?style=flat-square&label=downloads&color=0e2a8a"></a>
   <a href="https://hacs.xyz"><img alt="HACS" src="https://img.shields.io/badge/HACS-custom-41BDF5?style=flat-square"></a>
   <img alt="Home Assistant 2026.1+" src="https://img.shields.io/badge/Home%20Assistant-2026.1%2B-18BCF2?style=flat-square&logo=homeassistant&logoColor=white">
   <img alt="Quality scale: Platinum" src="https://img.shields.io/badge/quality-platinum-7f8c99?style=flat-square">
   <a href="https://github.com/Dinnsen/ha-middagsro/actions/workflows/tests.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Dinnsen/ha-middagsro/tests.yml?branch=main&style=flat-square&label=tests"></a>
+  <a href="#tested-before-release"><img alt="3,309 tests" src="https://img.shields.io/badge/tests-3%2C309%20passing-16a34a?style=flat-square"></a>
   <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-97ca00?style=flat-square"></a>
   <a href="https://buymeacoffee.com/dinnsen"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-ffdd00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
 </p>
@@ -17,17 +19,70 @@
 
 🇩🇰 [Læs på dansk](README.da.md)
 
-**Middagsro** (Danish for *dinner calm*) plans the week's dinners from real recipes
-and the shop's offers – chosen by the AI you have in Home Assistant, or by your own
-rules without one – shows the recipes and keeps track of shopping, the food budget
-and ingredient inventory.
-Choose REMA 1000, Bilka or another supported chain. REMA's shopping list and the
-BilkaToGo cart connect directly to Home Assistant; other shops use a local list.
+**Middagsro** (Danish for *dinner calm*) plans the week's dinners from **real recipes and the shop's offers**,
+picks the right products in the right amounts, checks the family's allergies and sends the shopping list
+to the shop – chosen by the AI you have in Home Assistant, or by your own rules without one. It also shows
+the recipes in the kitchen and keeps track of the food budget and what you have at home.
+Choose REMA 1000, Bilka, Nemlig.com or one of 14 chains; REMA's shopping list and the BilkaToGo cart connect
+directly, other shops use a list in Home Assistant.
 
 > [!NOTE]
 > Unofficial integration, not made by or affiliated with REMA 1000 or the other chains it shows offers from. REMA 1000 has no public API, so the integration uses the same calls as rema1000.dk and the web shop. It may stop working if REMA changes its site. For personal use in Denmark. The panel and the meal plans are in Danish.
 
-**Contents:** [Features](#features) · [Allergies](#allergies) · [Food budget](#food-budget-økonomi) · [Spisekammer](#spisekammer-ingredient-inventory) · [Navigation](#customize-navigation) · [Dashboard cards](#cards-for-your-own-dashboards) · [Requirements](#requirements) · [Installation](#installation) · [Setup](#setup) · [Settings](#settings-in-the-panel) · [Entities](#entities) · [Actions](#actions) · [Examples](#examples) · [How it works](#how-it-works) · [Limitations](#known-limitations) · [Troubleshooting](#troubleshooting) · [Removal](#removing-the-integration) · [Privacy](#privacy)
+<p align="center"><img src="docs/images/flow-en.jpg" alt="How a week is made: offers and recipes, the AI picks dishes, Middagsro checks the rules, products and amounts, the list is sent" width="100%"></p>
+
+## At a glance
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/crop-plan.png" alt="The week's dinners with time, leftovers and price" width="100%"><br><b>The week in one view</b><br>Real dishes, leftovers that say for how many evenings, and the price of the whole week.</td>
+<td width="33%" valign="top"><img src="docs/images/crop-day.png" alt="A dinner opened as its recipe with Skift, Flyt, Rester and the amounts" width="100%"><br><b>Every dinner is a recipe</b><br>Tap a day: swap, move, leftovers, guests. Amounts are scaled to your household.</td>
+<td width="33%" valign="top"><img src="docs/images/crop-check.png" alt="An item to check: Rigtig, Forkert vare or Har det, with other products" width="100%"><br><b>Sure means sure</b><br>A product is only chosen when name and product agree. Otherwise you get one short question.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/crop-allergy.png" alt="Dishes that don't fit the family's allergy marked Har æg i" width="100%"><br><b>Allergies checked everywhere</b><br>Dishes, steps, notes and products. Nothing with an allergen is sent without your yes.</td>
+<td width="33%" valign="top"><img src="docs/images/crop-send.png" alt="Items are on the list: send them to the REMA app now or not now" width="100%"><br><b>One send</b><br>The list goes to the shop's list and, with one more tap, to the REMA app.</td>
+<td width="33%" valign="top"><img src="docs/images/crop-lists.png" alt="The REMA 1000 list with the plan's items and prices" width="100%"><br><b>Lists that follow the dinners</b><br>Change a dinner and the list follows – nothing lost, nothing bought twice.</td>
+</tr>
+</table>
+
+<p align="center"><img src="docs/images/devices-en.jpg" alt="Middagsro on a desktop browser and on a phone in dark mode" width="100%"></p>
+
+### New in 3.3 (beta)
+
+- **Meal plans from real recipes only** – your collection, REMA's recipes, your recipe sites and Mealie. The AI picks; it no longer invents dishes, amounts or products. Works without AI too.
+- **The right products in the right amounts** – a product is only chosen without a question when it really is what the recipe asks for.
+- **Allergies checked from dish to package** – recipes, steps, notes, REMA's own ingredient lists, and a yes only for the very product (and shop) you saw.
+- **One list that follows the dinners**, safe against lost answers, restarts, power cuts and two phones at once.
+- **The family is the same in every shop**: household, allergies, wishes and rules follow, the newest change wins.
+
+Read everything in the [changelog](CHANGELOG.md). Betas are offered by HACS when you turn on *Show beta versions* for Middagsro.
+
+## Tested before release
+
+<p align="center"><img src="docs/images/tested-en.jpg" alt="Tested before release: 3,309 tests, 16 attack rounds, 48 AI agent runs, about 30 hours over 4 days" width="100%"></p>
+
+Version 3.3 was built and then attacked in rounds before the beta was released (16–19 December 2026):
+
+| Who | What they did |
+|---|---|
+| **Builders** | AI agents built each part – recipes and plans, products and amounts, allergies, the lists, the screens. |
+| **Attackers** | Fresh agents that had not seen the work tried to break it: 26 attacker runs in 16 rounds, each writing failing tests as proof. |
+| **Fixers** | Every fault was fixed at its root, and the attacker's proof became a permanent test. The next round attacked the fixes. |
+| **Gate** | The beta was released when a round found no serious fault left; the last rounds found only rare edge cases, which were fixed too. |
+
+What was run:
+
+- **3,309 automated tests** pass (up from 931 in 3.1.4), plus `ruff`, strict `mypy` and the hassfest/HACS checks on every change.
+- **Family simulations:** 1,700+ simulated family weeks with allergies in REMA 1000, Bilka, Lidl and Nemlig, with the simulated AI answering well, wrongly, with made-up dishes, with nonsense or not at all – in the final runs, 0 products with an allergen were sent without the family's yes.
+- **Meal plan judge:** 560 plans (14 households × 5 shops × 4 weeks, with and without AI) scored by an independent judge: 0 rules broken.
+- **List sweeps:** 5,000+ random family runs in 4 shops, and every step tried with the shop failing once, with a power cut, and with two screens at once – 0 items lost, 0 bought twice.
+- **Products and names:** 1,200+ real shop product names checked for allergens (96 % caught in the last fresh set; the rest are asked about), and fresh recipe lines checked for the right product and amount.
+
+The tests are in [`tests/`](tests). Run them with `pytest`; the long sweeps run with `DRIFT_FULL=1 pytest tests/test_drift_sweeps.py`.
+Tests can't promise that nothing is ever wrong – read the package when someone has an allergy, and [report what you find](https://github.com/Dinnsen/ha-middagsro/issues).
+
+**Contents:** [At a glance](#at-a-glance) · [Tested](#tested-before-release) · [Features](#features) · [Allergies](#allergies) · [Food budget](#food-budget-økonomi) · [Spisekammer](#spisekammer-ingredient-inventory) · [Navigation](#customize-navigation) · [Dashboard cards](#cards-for-your-own-dashboards) · [Requirements](#requirements) · [Installation](#installation) · [Setup](#setup) · [Settings](#settings-in-the-panel) · [Entities](#entities) · [Actions](#actions) · [Examples](#examples) · [How it works](#how-it-works) · [Limitations](#known-limitations) · [Troubleshooting](#troubleshooting) · [Removal](#removing-the-integration) · [Privacy](#privacy)
 
 ## Features
 
@@ -48,7 +103,7 @@ or invoke AI.
 
 ### The week's meal plan – real recipes, chosen with AI
 
-<img src="docs/images/plan.png" alt="A week's meal plan with price, budget and the dinners" width="100%">
+<img src="docs/images/plan.jpg" alt="A week's meal plan with price, budget and the dinners" width="100%">
 
 - **Real recipes only.** The plan is made from recipes Middagsro can read: your recipe collection, REMA 1000's own recipes, the recipe sites you have chosen and your Mealie recipes. The AI you have set up in Home Assistant (an **AI Task**, e.g. Google Gemini, OpenAI or Anthropic) chooses among them for 1–14 days, around the week's offers. It no longer writes dishes, amounts or the shopping list: the list is worked out from the recipes, in amounts for your household.
 - **Works without AI.** With no AI, or when it doesn't answer, answers late or answers nonsense, the plan is made by your own rules from the same recipes and marked *Lavet uden AI*.
@@ -74,9 +129,9 @@ or invoke AI.
 - **Nutrition targets** per dinner (kcal and the split of protein, carbs and fat), and the **Sundhed** (health) tab with nutrition, the dietary advice and labels like the Keyhole.
 - Buttons that use AI are marked with ✦.
 
-<img src="docs/images/plan-tools.png" alt="A dish's menu, three other dishes to swap to, and the points the AI must remember" width="100%">
+<img src="docs/images/plan-tools.jpg" alt="A dinner opened as its recipe, a dinner that no longer fits an allergy, and a product with its note" width="100%">
 
-*Tap a dish: see the recipe, swap it for one of three other recipes, move it, make leftovers of it, delete it or skip the day. Right: the standing points for every plan.*
+*Tap a dinner: the recipe with Skift, Flyt, Rester and Mere, and the amounts for your household. A dinner that no longer fits an allergy says so, with Skift ret. Tap an item on the list to change its amount, swap it or see what REMA says it contains.*
 
 ### Recipes for the kitchen
 
@@ -92,13 +147,15 @@ Tell Middagsro what the family can't have – the 14 allergens on the EU list, a
 - **May have it:** an item that often contains it, and whose name doesn't say, is bought with the note *Læs på pakken* (read the package).
 - **REMA's own ingredient list** is read for REMA products when someone in the family can't have something. The item shows it under **Ingredienser**, with the allergens in bold as REMA writes them and yours in red, and says whether the list was read.
 - **Dishes:** a recipe from a site whose ingredients or steps have it is not used, and a dish that can't be bought safely is replaced when the plan is made. When an allergy is added later, the dishes on the plan that don't fit get *Skift ret* and *Vi laver den alligevel*.
-- What you choose yourself gets a note ("Har nødder i") and is sent as you chose it.
+- **What you choose yourself** gets a warning right where you chose it (a red message, the action's reply and a phone notification). Must-haves and items chosen before an allergy was added wait for your yes – also after *Fortryd*, a shop switch and the update from 3.1.
+- **Dishes are checked as a whole:** ingredients, notes, name, steps and tip – also freezer dishes and leftovers. "Steg i smør", aioli or pesto in the steps counts, and a free-from product (e.g. coconut cream) only frees its own ingredient.
+- **A yes is for the product and the dish you saw**, in the shop you saw it in. A yes from a screen that wasn't up to date is refused.
 
 **What is not checked.** Other shops than REMA give no ingredient lists, so their items are judged by the product's name only. Lupin, honey, gelatine and "not spicy" are read from names only. *May have it* items are bought. Nothing found is no promise: products change, and a name can hide an ingredient. **Always read the package.**
 
 ### The cheapest shopping list – straight into the REMA app
 
-<img src="docs/images/shopping.png" alt="Shopping with the tabs Madplan, Lister, Spar and Tilbud: the plan's shopping list and the shops' lists" width="100%">
+<img src="docs/images/shopping.jpg" alt="The plan's shopping list with prices, an item to check with Rigtig, Forkert vare and Har det, and the shop's list under Lister" width="100%">
 
 - **Madplan** is the week's shopping list, worked out from the recipes of the dinners, in amounts for your household. For every ingredient **the cheapest product that meets your rules** is found. A product is only chosen without a question when the name and the product agree both ways – fat percentage, organic, fresh, frozen or tinned, free-from, whole or sliced – and an offer only replaces it with the same kind. Otherwise you are asked (*✓ Rigtig*, *Forkert vare*, *Har det*). An item the shop doesn't sell goes on the list in its own words, marked *Ikke fundet hos REMA*; it is no question and doesn't stop the send. Items from the offer catalogue, organic items and weekly staples are marked. Tap an item to change how many, swap it or delete it.
 - **One list that follows the dinners.** Every change – swap, delete, move, leftovers, guests, *Har det* – works the list out again. If more is needed, it comes as an extra line; if less, what was sent and not bought is taken off the shop's list. Bought and ticked items are never bought again. **Tjek hjemme** asks about what you may have at home (*Har* / *Mangler*).
@@ -112,7 +169,7 @@ Tell Middagsro what the family can't have – the 14 allergens on the EU list, a
 - **Two phones:** a change on one phone shows on the other at once, and tapping something that just changed there says so. Changes wait their turn, so none is lost.
 - **Basisvarer i madplanen** (*Flere muligheder*) shows the basic items (salt, oil, butter …) the recipes use. Out of one? Tap **Tilføj til indkøb**, and the product is found by your settings.
 
-<img src="docs/images/send.png" alt="Choosing where each shop's items are sent, and shopping mode" width="100%">
+<img src="docs/images/send.jpg" alt="Send to the shop, then send them to the REMA app now or not now" width="100%">
 
 ### Your favourite products on offer
 
@@ -128,7 +185,7 @@ Search REMA's products at the bottom of *Favoritter* to add favourites of your o
 
 ### Food budget (*Økonomi*)
 
-<img src="docs/images/budget.png" alt="The week's food budget on the front page, the month as a chart with a forecast, and the last 12 weeks" width="100%">
+<img src="docs/images/budget.jpg" alt="The week's food budget as a dial with what is left, booking an amount, the week's purchases and the month with a forecast" width="100%">
 
 The household's fixed amount for food a month, with every purchase booked against it – so you see what is left of the week while you shop, and the meal plan stays within it.
 
@@ -174,7 +231,7 @@ Describe the dishes the family loves and how often they should be on the plan (e
 
 ### Recipe collection – 👍, 👎 and ❤️
 
-<img src="docs/images/collection.png" alt="The recipe collection with search, sorting and thumbs up, down and heart" width="100%">
+<img src="docs/images/collection.jpg" alt="The recipe collection with search, sorting and thumbs up, down and heart" width="100%">
 
 The **Opskrifter** (recipes) tab has three pages: **Ugens opskrifter** (the week's recipes) as before, **Opskriftsamling** (the recipe collection) and **REMA-opskrifter** (REMA 1000's own recipes).
 
@@ -324,7 +381,7 @@ The panel's pages have addresses of their own: `/middagsro/plan`, `/middagsro/re
 
 ### Light and dark mode
 
-<img src="docs/images/plan-dark.png" alt="The meal plan in dark mode" width="100%">
+<img src="docs/images/plan-dark.jpg" alt="The meal plan in dark mode" width="100%">
 
 ### App on the home screen
 
@@ -403,7 +460,7 @@ Choose **Bilka**. If you log in with your Salling Group account (the one from th
 
 ## Settings in the panel
 
-<img src="docs/images/settings.png" alt="The settings, split into pages each with a short summary" width="100%">
+<img src="docs/images/settings.jpg" alt="The settings, split into pages each with a short summary" width="100%">
 
 The settings apply every time a meal plan is made and are stored per REMA 1000 account. The panel is in Danish; the Danish name of each setting is in brackets.
 
