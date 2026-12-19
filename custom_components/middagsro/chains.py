@@ -29,7 +29,7 @@ from .bilka import BILKA_ID
 from .const import DOMAIN
 from .gate import same
 from .nemlig import NEMLIG_ID
-from .safety import async_clear_items, tell
+from .safety import async_clear_items, is_unsafe, stop_unsafe, tell
 
 if TYPE_CHECKING:
     from .matcher import ProductMatcher
@@ -739,8 +739,14 @@ async def async_move_line(
             raise _invalid("line_sent_move")
     await async_put_in_shop(planner, line, dealer_id, price, heading, offer_id)
     await async_sync(planner, plan)
+    # The one door, as "list/put" (shoplist.py): what waits for the family's yes is
+    # bought there only after it, so it stays in the basket meanwhile.
+    planner.store.mark(plan)
+    if is_unsafe(line):
+        line.pop("listed", None)
     await planner.store.async_save()
     planner._notify()
+    stop_unsafe([line])
     return plan
 
 
