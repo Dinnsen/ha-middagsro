@@ -2,7 +2,8 @@
 ARG BUILD_FROM
 FROM mcr.microsoft.com/playwright/python:v1.49.1-noble
 
-RUN pip install --no-cache-dir "aiohttp>=3.10,<4"
+# The image has the browsers; the Python package has to match its version.
+RUN pip install --no-cache-dir "playwright==1.49.1" "aiohttp>=3.10,<4"
 
 COPY app /app
 WORKDIR /app
