@@ -92,3 +92,18 @@ def test_a_short_real_list_is_still_a_list() -> None:
     """ "Abrikoser." is a whole list: no sulphite named, so none (the shop's word)."""
     assert judge_declaration("Abrikoser.", "sulphites") == ("", "")
     assert judge_declaration("Kikærter, vand, salt.", "milk") == ("", "")
+
+
+@pytest.mark.parametrize(
+    ("text", "rule"),
+    [
+        ("Enriched flour (wheat flour, niacin), sugar, salt.", "gluten"),
+        ("Water, mussels (40%), salt.", "molluscs"),
+        ("Sugar, soybean oil, salt.", "soy"),
+    ],
+)
+def test_an_english_text_is_read_too(text: str, rule: str) -> None:
+    """Imported goods may come with the English text: wheat is wheat."""
+    said = judge_declaration(text, rule)
+    assert said is not None
+    assert said[0] == HAS

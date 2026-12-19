@@ -61,6 +61,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         gluten *gluten hvede* *hvede mel *mel melmix melblanding* *melblanding meljævning* fuldkornsmel rug rug* byg byg* spelt*
         ølandshvede* durum* semulje* semolina* emmer enkorn kamut* triticale malt malt* *malt *malteddike havre havre*
         bulgur* *bulgur couscous* *couscous cous_cous perlespelt perlebyg perlegryn seitan* grahams* graham fuldkornsgryn
+        wheat barley rye
         """,
         """
         pasta pasta* *pasta spaghet* *spaghetti penne* fusilli* fettuc* tagliatel* tagliolini linguin* rigatoni* *makaroni makaron*
@@ -210,7 +211,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
     ),
     "soy": (
         """
-        soja* *soja* soya* *soya* soy tofu* *tofu edamame* miso* misosup* tempeh* shoyu* natto tamari tamaris* e322_soja
+        soja* *soja* soya* *soya* soy soybean* tofu* *tofu edamame* miso* misosup* tempeh* shoyu* natto tamari tamaris* e322_soja
         """,
         """
         teriyaki* *teriyaki* hoisin* *hoisin* kikkoman* yakitori* *yakitori* goma* ponzu* sukiyaki* bulgogi* poke_sauce* ramen* plantefars* sojadrik* sriracha_mayo_ sushi_sæt* wok_sauce* woksauce*
@@ -286,7 +287,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
     ),
     "molluscs": (
         """
-        musling* *musling* østers *østers blækspr* *blæksprut* calamar* squid* octopus* snegle escargot* kammusl* vongole* vinbjergsnegl* scallop* oyster* søsnegl* konksnegl* ottearm* sepia* bløddyr*
+        musling* *musling* østers *østers blækspr* *blæksprut* calamar* squid* octopus* snegle escargot* kammusl* vongole* vinbjergsnegl* scallop* oyster* søsnegl* konksnegl* ottearm* sepia* bløddyr* mussel* clam* mollusc*
         """,
         "østerssauc* østers_sauc* østerssovs* oystersauc* moules* frutti_di_mare* bouillabaisse*",
         "skaldyr* *skaldyr* seafood* paella* fiskesup* fiskesauc* sushi* rejer_vannam surimi* fisk_og_skaldyr xo_sauce* vannamei*",
