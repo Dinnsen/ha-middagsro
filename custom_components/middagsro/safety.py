@@ -987,15 +987,25 @@ async def async_clear_items(planner: _Planner, items: list[dict[str, Any]]) -> s
             line |= {"product": {"id": int(number)}, "product_id": int(number)}
         lines.append(line)
     await async_clear(planner, lines, strict=False)
-    told: list[str] = []
     for item, line in zip(items, lines, strict=True):
         if not item.get("product_id"):
             item["name"] = sent_name(line, planner.store.settings)
-        what = str((line.get("product") or {}).get("name") or line["name"])
-        if line.get("has"):
-            told.append(f"{what} har {', '.join(line['has'])} i")
-        if line.get("may"):
-            told.append(f"{what}: læs på pakken, kan indeholde {', '.join(line['may'])}")
+    return ". ".join(filter(None, map(tell, lines)))
+
+
+def tell(line: Mapping[str, Any]) -> str:
+    """What the family is told about a line they put on a list themselves, as it is marked:
+    "PESTO har nødder i" (empty: nothing)."""
+    what = str((line.get("product") or line.get("avis_item") or {}).get("name") or line["name"])
+    told = []
+    if line.get("unsafe"):
+        told.append(
+            f"{what} passer ikke til: {', '.join(line['unsafe'])}. Den sendes ikke, før I siger ja"
+        )
+    if line.get("has"):
+        told.append(f"{what} har {', '.join(line['has'])} i")
+    if line.get("may"):
+        told.append(f"{what}: læs på pakken, kan indeholde {', '.join(line['may'])}")
     return ". ".join(told)
 
 

@@ -343,3 +343,23 @@ def test_peanuts_in_the_steps_count_with_the_nuts() -> None:
     assert [u["why"] for u in day["unsafe"]] == ["jordnøddeallergi"], day
     safety.mark_plan(plan, {"allergies": ["nuts"], "avoid": [], "peanuts_ok": True})
     assert not day.get("unsafe")
+
+
+async def test_an_offer_put_on_the_plan_is_told(
+    init_integration: MockConfigEntry, mock_client: MagicMock
+) -> None:
+    """S1: an offer from REMA's avis tapped onto the plan's list says what it has in it."""
+    from dataclasses import replace  # noqa: PLC0415
+
+    from custom_components.middagsro import chains as ch  # noqa: PLC0415
+
+    from .test_chains import OFFERS  # noqa: PLC0415
+
+    planner = init_integration.runtime_data.planner
+    await planner.store.async_set_settings({**planner.store.settings, "allergies": ["nuts"]})
+    mock_client.async_get_products.return_value = [make_product(30001, "PESTO GENOVESE", 20.0)]
+    mock_client.async_get_offer_products.side_effect = lambda offers: [
+        replace(offers[0], product_ids=(30001,))
+    ]
+    said = await ch.async_add_rema_offer(planner, ch.offer_dict(OFFERS[0], ch.REMA_ID), "plan-1")
+    assert said["note"].startswith("PESTO GENOVESE har nødder i."), said

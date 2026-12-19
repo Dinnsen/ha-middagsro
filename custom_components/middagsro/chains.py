@@ -29,7 +29,7 @@ from .bilka import BILKA_ID
 from .const import DOMAIN
 from .gate import same
 from .nemlig import NEMLIG_ID
-from .safety import async_clear_items
+from .safety import async_clear_items, tell
 
 if TYPE_CHECKING:
     from .matcher import ProductMatcher
@@ -652,7 +652,7 @@ async def async_add_rema_offer(
             if err.translation_key != "product_not_found":
                 raise
         else:
-            return {"added_to": "plan", "name": line["name"]}
+            return {"added_to": "plan", "name": line["name"], **_told(line)}
     line = _new_line(heading, heading, ADDED_CATEGORY, buy_from=None)
     price = offer.get("price")
     line.update(
@@ -680,7 +680,12 @@ async def async_add_rema_offer(
     update_total(plan)
     await planner.store.async_save()
     planner._notify()
-    return {"added_to": "plan", "name": heading}
+    return {"added_to": "plan", "name": heading, **_told(line)}
+
+
+def _told(line: dict[str, Any]) -> dict[str, str]:
+    """What the family is told about an offer they put on the plan's list (safety.tell)."""
+    return {"note": note} if (note := tell(line)) else {}
 
 
 # ------------------------------------------------------------------ the shops' own lists
