@@ -1,31 +1,88 @@
 <p align="center">
-  <img src="docs/images/hero.png" alt="Middagsro: madplan, opskrift og indkøbsliste på telefonen" width="100%">
+  <img src="docs/images/hero.jpg" alt="Middagsro: ugens aftensmad, madplanen og indkøbslisten på tre telefoner" width="100%">
 </p>
 
 <p align="center">
   <a href="https://github.com/Dinnsen/ha-middagsro/releases"><img alt="Version" src="https://img.shields.io/github/v/release/Dinnsen/ha-middagsro?style=flat-square&label=version&color=0e2a8a"></a>
+  <a href="https://github.com/Dinnsen/ha-middagsro/releases"><img alt="Beta" src="https://img.shields.io/github/v/release/Dinnsen/ha-middagsro?include_prereleases&style=flat-square&label=beta&color=7c3aed"></a>
   <a href="https://github.com/Dinnsen/ha-middagsro/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Dinnsen/ha-middagsro/total?style=flat-square&label=downloads&color=0e2a8a"></a>
   <a href="https://hacs.xyz"><img alt="HACS" src="https://img.shields.io/badge/HACS-brugerdefineret-41BDF5?style=flat-square"></a>
   <img alt="Home Assistant 2026.1+" src="https://img.shields.io/badge/Home%20Assistant-2026.1%2B-18BCF2?style=flat-square&logo=homeassistant&logoColor=white">
   <img alt="Kvalitetsskala: Platin" src="https://img.shields.io/badge/kvalitet-platin-7f8c99?style=flat-square">
   <a href="https://github.com/Dinnsen/ha-middagsro/actions/workflows/tests.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Dinnsen/ha-middagsro/tests.yml?branch=main&style=flat-square&label=tests"></a>
-  <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-97ca00?style=flat-square"></a>
-  <a href="https://buymeacoffee.com/dinnsen"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-ffdd00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
+  <a href="#testet-før-udgivelse"><img alt="3.309 tests" src="https://img.shields.io/badge/tests-3.309%20best%C3%A5et-16a34a?style=flat-square"></a>
+  <a href="LICENSE"><img alt="Licens: MIT" src="https://img.shields.io/badge/licens-MIT-97ca00?style=flat-square"></a>
+  <a href="https://buymeacoffee.com/dinnsen"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-st%C3%B8t-ffdd00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
 </p>
 
 # Middagsro – madplan og indkøb i Home Assistant
 
 🇬🇧 [Read this in English](README.md)
 
-**Middagsro** laver ugens aftensmad med AI ud fra butikkernes tilbud, viser opskrifterne
-og holder styr på familiens indkøb, madbudget og Spisekammer. Vælg REMA 1000,
-Bilka eller en anden understøttet kæde. REMA-listen og BilkaToGo-kurven kan bruges
-direkte fra Home Assistant; andre butikker bruger en lokal indkøbsliste.
+**Middagsro** lægger ugens aftensmad ud fra **rigtige opskrifter og butikkens tilbud**, finder de rigtige varer
+i de rigtige mængder, tjekker familiens allergier og sender indkøbslisten til butikken – valgt af den AI,
+I har i Home Assistant, eller efter jeres egne regler uden AI. Den viser også opskrifterne i køkkenet og
+holder styr på madbudgettet og det, I har hjemme.
+Vælg REMA 1000, Bilka, Nemlig.com eller en af 14 kæder. REMA-listen og BilkaToGo-kurven kan bruges direkte;
+andre butikker bruger en liste i Home Assistant.
 
 > [!NOTE]
 > Uofficiel integration, ikke lavet af eller tilknyttet REMA 1000 eller de andre kæder, den viser tilbud fra. REMA 1000 har ikke et offentligt API, så integrationen bruger de samme kald som rema1000.dk og webshoppen. Den kan holde op med at virke, hvis REMA ændrer deres side. Til personlig brug i Danmark.
 
-**Indhold:** [Funktioner](#funktioner) · [Madbudget](#madbudget-økonomi) · [Spisekammer](#spisekammer) · [Menu](#tilpas-menuen) · [Kort til dashboards](#kort-til-dashboards) · [Krav](#krav) · [Installation](#installation) · [Opsætning](#opsætning) · [Indstillinger](#indstillinger-i-panelet) · [Entiteter](#entiteter) · [Handlinger](#handlinger) · [Eksempler](#eksempler) · [Sådan virker det](#sådan-virker-det) · [Begrænsninger](#kendte-begrænsninger) · [Fejlfinding](#fejlfinding) · [Fjern integrationen](#fjern-integrationen)
+<p align="center"><img src="docs/images/flow-da.jpg" alt="Sådan bliver ugen til: tilbud og opskrifter, AI'en vælger retter, Middagsro tjekker reglerne, varer og mængder, listen sendes" width="100%"></p>
+
+## Overblik
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/crop-plan.png" alt="Ugens aftensmad med tid, rester og pris" width="100%"><br><b>Ugen på ét blik</b><br>Rigtige retter, rester der siger hvor mange aftener, og prisen for hele ugen.</td>
+<td width="33%" valign="top"><img src="docs/images/crop-day.png" alt="En aftensmad åbnet som opskrift med Skift, Flyt, Rester og mængderne" width="100%"><br><b>Hver aften er en opskrift</b><br>Tryk på en dag: skift, flyt, rester, gæster. Mængderne passer til jeres husstand.</td>
+<td width="33%" valign="top"><img src="docs/images/crop-check.png" alt="En vare der bør tjekkes: Rigtig, Forkert vare eller Har det, med andre varer" width="100%"><br><b>Sikker betyder sikker</b><br>En vare vælges kun, når navn og vare passer. Ellers får I ét kort spørgsmål.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/crop-allergy.png" alt="Retter der ikke passer til familiens allergi, mærket Har æg i" width="100%"><br><b>Allergier tjekket overalt</b><br>Retter, trin, noter og varer. Intet med et allergen sendes uden jeres ja.</td>
+<td width="33%" valign="top"><img src="docs/images/crop-send.png" alt="Varerne er på listen: send dem til REMA-appen nu eller ikke nu" width="100%"><br><b>Én sending</b><br>Listen kommer på butikkens liste og med ét tryk mere i REMA-appen.</td>
+<td width="33%" valign="top"><img src="docs/images/crop-lists.png" alt="REMA 1000-listen med madplanens varer og priser" width="100%"><br><b>Lister der følger retterne</b><br>Skift en ret, og listen følger med – intet tabt, intet købt to gange.</td>
+</tr>
+</table>
+
+<p align="center"><img src="docs/images/devices-da.jpg" alt="Middagsro i en browser på computeren og på en telefon i mørk tilstand" width="100%"></p>
+
+### Nyt i 3.3 (beta)
+
+- **Madplaner kun fra rigtige opskrifter** – jeres samling, REMA's opskrifter, jeres madsider og Mealie. AI'en vælger; den finder ikke længere selv på retter, mængder eller varer. Virker også uden AI.
+- **De rigtige varer i de rigtige mængder** – en vare vælges kun uden spørgsmål, når den virkelig er det, opskriften beder om.
+- **Allergier tjekket fra ret til pakke** – opskrifter, trin, noter, REMA's egne ingredienslister, og et ja gælder kun den vare (og butik), I så.
+- **Én liste, der følger retterne**, sikret mod tabte svar, genstart, strømsvigt og to telefoner på én gang.
+- **Familien er den samme i alle butikker**: husstand, allergier, ønsker og regler følger med, og den nyeste ændring vinder.
+
+Læs det hele i [ændringsloggen](CHANGELOG.md). HACS tilbyder betaer, når I slår *Vis betaversioner* til for Middagsro.
+
+## Testet før udgivelse
+
+<p align="center"><img src="docs/images/tested-da.jpg" alt="Testet før udgivelse: 3.309 tests, 16 angrebsrunder, 48 AI-agent-kørsler, ca. 30 timer over 4 døgn" width="100%"></p>
+
+Version 3.3 blev bygget og derefter angrebet i runder, før betaen blev udgivet (16.–19. december 2026):
+
+| Hvem | Hvad de gjorde |
+|---|---|
+| **Byggere** | AI-agenter byggede hver del – opskrifter og planer, varer og mængder, allergier, listerne og skærmene. |
+| **Angribere** | Friske agenter, der ikke havde set arbejdet, prøvede at få det til at gå galt: 26 angreb i 16 runder, hver med fejlende tests som bevis. |
+| **Rettere** | Hver fejl blev rettet ved roden, og angriberens bevis blev en fast test. Næste runde angreb rettelserne. |
+| **Port** | Betaen kom ud, da en runde ikke fandt flere alvorlige fejl. De sidste runder fandt kun sjældne kanttilfælde, som også blev rettet. |
+
+Det her blev kørt:
+
+- **3.309 automatiske tests** består (fra 931 i 3.1.4), plus `ruff`, streng `mypy` og hassfest/HACS-tjek ved hver ændring.
+- **Familiesimuleringer:** 1.700+ simulerede familieuger med allergier i REMA 1000, Bilka, Lidl og Nemlig, hvor den simulerede AI svarer godt, forkert, med opdigtede retter, med vrøvl eller slet ikke – i de sidste kørsler blev 0 varer med et allergen sendt uden familiens ja.
+- **Madplan-dommer:** 560 planer (14 husstande × 5 butikker × 4 uger, med og uden AI) bedømt af en uafhængig dommer: 0 regler brudt.
+- **Liste-gennemløb:** 5.000+ tilfældige familieforløb i 4 butikker, og hvert trin prøvet med en butik, der fejler én gang, med strømsvigt og med to skærme på én gang – 0 varer tabt, 0 købt to gange.
+- **Varer og navne:** 1.200+ rigtige varenavne fra butikkerne tjekket for allergener (96 % fanget i det sidste friske sæt; resten bliver spurgt om), og nye opskriftslinjer tjekket for rigtig vare og mængde.
+
+Testene ligger i [`tests/`](tests). Kør dem med `pytest`; de lange gennemløb kører med `DRIFT_FULL=1 pytest tests/test_drift_sweeps.py`.
+Tests kan ikke love, at intet nogensinde går galt – læs altid på pakken, når nogen har en allergi, og [fortæl, hvad I finder](https://github.com/Dinnsen/ha-middagsro/issues).
+
+**Indhold:** [Overblik](#overblik) · [Testet](#testet-før-udgivelse) · [Funktioner](#funktioner) · [Allergier](#allergier) · [Madbudget](#madbudget-økonomi) · [Spisekammer](#spisekammer) · [Menu](#tilpas-menuen) · [Kort til dashboards](#kort-til-dashboards) · [Krav](#krav) · [Installation](#installation) · [Opsætning](#opsætning) · [Indstillinger](#indstillinger-i-panelet) · [Entiteter](#entiteter) · [Handlinger](#handlinger) · [Eksempler](#eksempler) · [Sådan virker det](#sådan-virker-det) · [Begrænsninger](#kendte-begrænsninger) · [Fejlfinding](#fejlfinding) · [Fjern integrationen](#fjern-integrationen)
 
 ## Funktioner
 
@@ -43,31 +100,37 @@ Familie, allergier, basisvarer og madønsker følger med. Budget, faste ugevarer
 andre butiksindstillinger holdes separate. Login og Bilka-varehus ændres under
 **Omkonfigurér**. Butiksskiftet sender ikke varer til kurven og bruger ikke AI.
 
-### Ugens madplan, lavet med AI
+### Ugens madplan – rigtige opskrifter, valgt med AI
 
-<img src="docs/images/plan.png" alt="Madplan for en uge med pris, budget og dagens retter" width="100%">
+<img src="docs/images/plan.jpg" alt="Ugens madplan med retter, tid, rester og pris" width="100%">
 
-- Den AI, du har sat op i Home Assistant (en **AI-opgave**, fx Google Gemini, OpenAI eller Anthropic), laver aftensmaden for 1–14 dage og bygger retterne op om ugens tilbud.
+- **Kun rigtige opskrifter.** Planen laves af opskrifter, Middagsro kan læse: jeres opskriftsamling, REMA 1000's egne opskrifter, de madsider I har valgt, og jeres Mealie-opskrifter. Den AI, I har sat op i Home Assistant (en **AI-opgave**, fx Google Gemini, OpenAI eller Anthropic), vælger blandt dem til 1–14 dage, bygget op om ugens tilbud. Den skriver ikke længere selv retter, mængder eller indkøbsliste: listen regnes ud fra opskrifterne i mængder til jeres husstand.
+- **Virker uden AI.** Er der ingen AI, eller svarer den ikke, for sent eller forkert, laves planen efter jeres egne regler af de samme opskrifter og får *Lavet uden AI*.
+- **En ret, AI'en selv skriver,** kommer kun med, når I har bedt om den (et ønske, en fast dag, en favorit uden opskrift), eller når der er for få opskrifter. Den er mærket *AI-opskrift* og venter på jeres ja, før dens varer kan sendes.
 - Planen følger jeres regler: budget, økologi, krav til æg og mælk, ting der skal undgås, allergier, antal vegetarretter, restedage, faste dage (fx rugbrødsdag), maks. tid på hverdage og jeres favoritretter.
+- **Reglerne tjekkes af Middagsro, ikke af AI'en:** ingen ret fra de sidste uger (hovedretten tæller: laks er laks, uanset tilbehør), intet I ikke kan lide eller tåle, antal vegetarretter, faste dage, tid på hverdage og budget. En ret, der ikke kan købes sikkert, bliver skiftet, og en plan over budget bliver gjort billigere. Punkter under *Det skal AI'en huske* tjekkes også, når de kan læses. Det, der stadig ikke holder, står på planen.
+- **Variation:** ikke samme tilbehør tre dage i træk (naan og ris tæller begge), fisk i ugen når en ret passer, samme kød højst to gange, og over 70 minutter på en hverdag kun for en ret, I selv har bedt om den dag.
+- **Ønsker til madplanen:** skriv på almindeligt dansk, hvad I vil have i ugen – "fisk tirsdag", "fredag er vi ikke hjemme", "rester torsdag", "ingen rester", "brug fløden", "pasta højst én gang", "lav ekstra mandag", "6 gæster lørdag". Hvert ønske står på planen som holdt (✓) eller ikke (✗). Ønskerne bruges kun i den næste plan – også når den laves automatisk – og fjernes derefter.
+- **Gæster pr. dag:** *Spiser − 4 +* på retten, eller gæster i ønskerne. Mængderne følger med, og en dag med gæster bliver aldrig en restedag.
+- **Højtider:** juleaften, juledag og nytårsaften er tomme fra start, da de fleste familier har deres egen middag, og en fast rugbrøds- eller restedag flytter ikke ind på en helligdag. Tryk på dagen for forslag.
 - **Spring dage over**, hvis I ikke spiser hjemme, og vælg selv første dag.
-- **Ønsker til madplanen:** skriv fx, hvad der skal bruges fra køleskabet inden en bestemt dag, eller hvilken ret I vil have en bestemt dag. Ønskerne bruges kun i den næste plan – også når den laves automatisk – og fjernes derefter.
-- **Én plan for ugen:** forsiden viser hele ugen, fra familiens første ugedag til den sidste planlagte dag, som én plan – også når den er lavet i flere omgange (en ny plan fra onsdag afløser den gamle fra onsdag). Når næste uges plan er klar, kommer den under sin egen ugeoverskrift. Dage, der er gået, er nedtonet. Kalenderen og sensoren *Aftensmad i dag* følger samme regel. Opskrifter-fanen åbner altid på aftenens ret.
-- **Skift, slet eller spring over:** tryk på en ret i madplanen, og få tre andre bud, slet retten eller spring dagen over. Indkøbslisten og opskriften følger med.
-- **Flyt en ret** en dag op eller ned med pilene under 👍 og 👎 – resterne følger med og kommer aldrig før den dag, maden laves.
-- **Vælg selv retten** til en dag i næste madplan (*Vælg ret*): fra opskriftsamlingen, REMA's opskrifter eller Mealie. AI'en planlægger resten omkring den. En ret, der står i ønskerne ("frikadeller på onsdag"), holdes også på den dag.
+- **Én plan for ugen:** madplanen viser hele ugen, fra familiens første ugedag til den sidste planlagte dag, som én plan – også når den er lavet i flere omgange. Når næste uges plan er klar, kommer den under sin egen uge. Dage, der er gået, er nedtonet.
+- **Opdater madplan:** ændrer I indstillingerne, efter planen er lavet, kan den opdateres i stedet for at laves forfra. Så beholdes så mange retter som muligt, også det I ændrede imens, og kun det nødvendige ændres. Kun før indkøbslisten er sendt.
+- **Jeres egne opskrifter bruges, som de er**, med de varer de nævner, i mængder til jeres husstand.
+- Planen siger, hvad den er tjekket for ("Retterne og varerne er tjekket for nødder og æg").
+- Slå **automatik** til, så laves næste uges plan, når den nye tilbudsavis udkommer – og sendes evt. direkte til REMA-listen.
+- **Tryk på en ret** for at åbne den som opskrift med **Skift**, **Flyt**, **Rester** og **Mere** (ingen madlavning, spring dagen over, Mealie, slet). Hver ændring har **Fortryd** i beskeden bagefter i stedet for en "Er du sikker?"-boks, og indkøbslisten følger med.
+- **Skift** viser tre andre rigtige opskrifter, der passer til ugen, med tid, prisforskel ("+45 kr.") og tilbud – med eller uden AI. Eller vælg *Kun vegetar*, *Vælg i opskrifter* eller *Skriv selv*.
+- **Flyt** flytter en ret til en anden dag – resterne følger med og kommer aldrig før den dag, maden laves.
+- **Vælg selv retten** til en dag i næste madplan (*Vælg ret*): fra opskriftsamlingen, REMA's opskrifter eller Mealie. Resten af ugen planlægges omkring den.
 - **Ingen rester på valgte ugedage**, fx i weekenden.
 - **Det skal AI'en huske:** faste punkter til alle madplaner, fx “altid frisk broccoli til laksefilet” – skrevet eller dikteret.
 - **Næringsmål** pr. aftensmad (kcal og fordeling af protein, kulhydrat og fedt), og fanen **Sundhed** med næring, kostrådene og mærker som Nøglehullet.
 - Knapper, der bruger AI, er mærket med ✦.
-- **Planen tjekkes – AI'en er ikke nok.** Hver plan kontrolleres bagefter: ingen ret fra de seneste uger igen (hovedretten tæller: laks er laks, uanset tilbehør), intet familien ikke kan lide, det rigtige antal restedage fra en dobbelt portion, antal vegetarretter, faste dage, tidsgrænsen på hverdage og budgettet. Det, der er galt, sendes tilbage til AI'en op til to gange, og det bedste forsøg beholdes. Det, den stadig ikke kunne, står på planen.
-- **Opdater madplan:** Ændrer I indstillingerne, efter planen er lavet (fx færre dage eller restedage), kan planen opdateres i stedet for at laves forfra. Så beholdes så mange af retterne som muligt, og kun det nødvendige ændres. Det kan kun lade sig gøre, før indkøbslisten er sendt.
-- **Jeres egne opskrifter bruges, som de er.** Når en aftensmad er en af jeres favoritretter, og opskriftsamlingen har jeres opskrift til den (et ❤️ eller favorittens egen), bruger planen den opskrift – dens ingredienser kommer på indkøbslisten i mængder til jeres husstand, med de REMA-varer den nævner – i stedet for AI'ens egen udgave.
-- En **krav-tjekliste** viser, om planen overholder jeres regler.
-- Slå **automatik** til, så laves næste uges plan, når den nye tilbudsavis udkommer – og sendes evt. direkte til REMA-listen.
 
-<img src="docs/images/plan-tools.png" alt="En rets menu, tre andre retter at skifte til og det, AI'en skal huske" width="100%">
+<img src="docs/images/plan-tools.jpg" alt="En aftensmad åbnet som opskrift, en ret der ikke længere passer til en allergi, og en vare med sin note" width="100%">
 
-*Tryk på en ret: se opskriften, skift den til et af tre nye forslag eller en REMA-opskrift, slet den eller spring dagen over. Til højre: de faste punkter til alle madplaner.*
+*Tryk på en aftensmad: opskriften med Skift, Flyt, Rester og Mere, og mængderne til jeres husstand. En ret, der ikke længere passer til en allergi, siger det med Skift ret. Tryk på en vare på listen for at rette antal, skifte den ud eller se, hvad REMA skriver, den indeholder.*
 
 ### Opskrifter til køkkenet
 
@@ -75,20 +138,36 @@ andre butiksindstillinger holdes separate. Login og Bilka-varehus ændres under
 
 Ingredienser og trin i stor skrift. Kryds af undervejs, start en **timer** på hvert trin (den bipper og vibrerer, når tiden er gået, uanset hvilken fane der er åben, og en lille tæller øverst viser tiden – tryk på den for at komme tilbage til opskriften), og tryk **Hold skærmen tændt**, mens du laver mad. Restedage henviser til den dag, maden blev lavet. Er du ikke tilfreds med en opskrift, så lav den igen.
 
+### Allergier
+
+Fortæl Middagsro, hvad familien ikke tåler – de 14 allergener på EU's liste og alt andet med jeres egne ord ("allergisk over for kylling"; under feltet står, hvad Middagsro leder efter). Hver ret og hver vare på listen bliver tjekket, uanset hvor den kom fra: en opskrift, et tilbud, et tidligere valg eller en anden butik.
+
+- **Har det i:** en vare, der er eller (næsten) altid indeholder allergenet, vises med grunden og sendes ikke uden jeres ja. Et ja gælder den vare, I så, i den butik I så den i.
+- **Kan have det i:** en vare, der ofte indeholder det, og hvor navnet ikke siger det, bliver købt med noten *Læs på pakken*.
+- **REMA's egen ingrediensliste** bliver læst for REMA-varer, når nogen i familien ikke tåler noget. Varen viser den under **Ingredienser** med allergenerne fremhævet, som REMA skriver dem, og siger, om listen er læst.
+- **Retter tjekkes som en helhed:** ingredienser, noter, navn, fremgangsmåde og tip – også frostretter og rester. "Steg i smør", aioli eller pesto i trinene tæller, og en fri vare (fx kokosfløde) gør kun sin egen ingrediens fri. En opskrift fra en madside med allergenet bliver ikke brugt, og en ret, der ikke kan købes sikkert, bliver skiftet. Kommer en allergi til senere, får retterne på planen *Skift ret* og *Vi laver den alligevel*.
+- **Det, I selv vælger,** får en advarsel med det samme, der hvor I valgte det. Faste varer og varer, I valgte, før en allergi kom til, venter på jeres ja – også efter *Fortryd*, et butiksskift og opdateringen fra 3.1.
+- **Familien er den samme i alle butikker:** en allergi, I sætter i én butik, gælder i dem alle.
+
+**Det tjekkes ikke.** Andre butikker end REMA giver ingen ingredienslister, så deres varer bedømmes kun på navnet. Lupin, honning, gelatine og "ikke stærkt" læses kun på navnet. Varer, der *kan have det i*, bliver købt. At intet er fundet, er intet løfte: varer ændres, og et navn kan skjule en ingrediens. **Læs altid på pakken.**
+
 ### Den billigste indkøbsliste – direkte i REMA-appen
 
-<img src="docs/images/shopping.png" alt="Indkøb med fanerne Madplan, Lister, Spar og Tilbud: madplanens indkøbsliste og butikkernes lister" width="100%">
+<img src="docs/images/shopping.jpg" alt="Madplanens indkøbsliste med priser, en vare der bør tjekkes med Rigtig, Forkert vare og Har det, og butikkens liste under Lister" width="100%">
 
-- **Madplan** er ugens indkøbsliste, lavet ud fra retterne. Til hver ingrediens findes **den billigste REMA-vare**, der opfylder jeres regler. Varer fra tilbudsavisen, økologiske varer og faste ugevarer er mærket. Tryk på en vare for at rette antal, skifte den ud eller slette den.
-- **Send til butik** lægger varerne på butikkernes lister: dér, hvor hver vare er billigst, eller alt i én butik. Prisen står ved hver mulighed. Med et [madbudget](#madbudget-økonomi) står der, hvis varerne bringer ugen over. **Genskab seneste kurv** tager dem tilbage.
+- **Madplan** er ugens indkøbsliste, regnet ud fra aftensmadens opskrifter i mængder til jeres husstand. Til hver ingrediens findes **den billigste vare, der opfylder jeres regler**. En vare vælges kun uden spørgsmål, når navn og vare passer begge veje – fedtprocent, økologi, frisk, frost eller dåse, fri for, hel eller skåret – og et tilbud skifter kun til samme slags. Ellers bliver I spurgt (*✓ Rigtig*, *Forkert vare*, *Har det*). En vare, butikken ikke har, kommer på listen med sine egne ord og noten *Ikke fundet hos REMA*; det er intet spørgsmål og stopper ikke sendingen.
+- **Én liste, der følger retterne.** Hver ændring – skift, slet, flyt, rester, gæster, *Har det* – regner listen ud igen. Mangler der mere, kommer det som en ekstra linje; mangler der mindre, bliver det, der er sendt og ikke købt, taget af butikkens liste. Det købte og afkrydsede bliver aldrig købt igen. **Tjek hjemme** spørger om det, I måske har hjemme (*Har* / *Mangler*).
+- **Send til butik** lægger varerne på butikkernes lister: dér, hvor hver vare er billigst, eller alt i én butik, med prisen ved hver mulighed. Med et [madbudget](#madbudget-økonomi) står der, hvis varerne bringer ugen over. Samme ark spørger **Send dem til REMA-appen nu** eller *Ikke nu* og husker svaret, så næste sending er ét tryk. *Sendt ✓* betyder, at det er i butikkens app; ellers står der, hvor mange varer der mangler dér, med en knap.
+- **Intet købes to gange.** Hver vare bliver noteret, før butikken får den, så et tabt svar, en genstart eller et strømsvigt midt i en sending ikke giver dobbelt. Svarer butikken ikke, står det på planen med *Prøv igen*; det, butikken ikke tog af listen, prøves igen hvert 20. minut, og efter et døgn får I besked.
 - **Lister** har én liste pr. butik med alt, der mangler, både fra madplanerne og jeres egne varer. Søgefeltet finder varer i alle butikker, også tilbuddene i REMA's avis.
-- **Send varer** sender en butiks liste til butikkens app (REMA 1000, BilkaToGo eller Nemlig.com) eller til eTilbudsavis, og flytter den mellem dem. I REMA-appen kommer varer uden et sikkert match på som tekst.
+- **Send varer** sender en butiks liste til butikkens app (REMA 1000, BilkaToGo eller Nemlig.com) eller til eTilbudsavis og flytter den mellem dem. En vare er enten på eTilbudsavis eller på butikkens liste, aldrig begge.
 - **Handl nu** er til brug i butikken: én butik ad gangen, store rækker sorteret efter afdeling, og til sidst konteres beløbet på bonen.
 - **Spar** viser, hvad alt i Lister koster, hvad der er billigere i en anden butik, og hvad det hele koster i én butik. **Tilbud** viser ugens tilbud i jeres butikker.
 - **Ryd** fjerner det købte eller det hele, også dér, hvor det er sendt hen, og kan fortrydes.
+- **To telefoner:** en ændring på den ene telefon vises med det samme på den anden, og trykker I på noget, der lige er ændret, står der det. Ændringer venter på tur, så ingen går tabt.
 - **Basisvarer i madplanen** (*Flere muligheder*) viser de basisvarer (salt, olie, smør …), opskrifterne bruger. Mangler I en, så tryk **Tilføj til indkøb**, og varen findes efter jeres indstillinger.
 
-<img src="docs/images/send.png" alt="Vælg, hvor hver butiks varer skal sendes hen, og Handl nu i butikken" width="100%">
+<img src="docs/images/send.jpg" alt="Send til butik, og send dem derefter til REMA-appen nu eller ikke nu" width="100%">
 
 ### Dine favoritvarer på tilbud
 
@@ -104,7 +183,7 @@ Søg i REMA's varer nederst i *Favoritter* for at tilføje jeres egne favoritter
 
 ### Madbudget (*Økonomi*)
 
-<img src="docs/images/budget.png" alt="Ugens madbudget på forsiden, måneden som graf med prognose og de seneste 12 uger" width="100%">
+<img src="docs/images/budget.jpg" alt="Ugens madbudget som et hjul med det, der er tilbage, kontering af et beløb, ugens køb og måneden med prognose" width="100%">
 
 Husstandens faste beløb til mad pr. måned, med hvert køb konteret – så I kan se, hvad der er tilbage af ugen, mens I handler, og madplanen holder sig inden for det.
 
@@ -150,7 +229,7 @@ Beskriv de retter, familien elsker, og hvor tit de skal på planen (hver uge, hv
 
 ### Opskriftsamling – 👍, 👎 og ❤️
 
-<img src="docs/images/collection.png" alt="Opskriftsamlingen med søgning, sortering og tommel op, ned og hjerte" width="100%">
+<img src="docs/images/collection.jpg" alt="Opskriftsamlingen med søgning, sortering og tommel op, ned og hjerte" width="100%">
 
 Fanen **Opskrifter** har tre sider: **Ugens opskrifter** som hidtil, **Opskriftsamling** og **REMA-opskrifter** (REMA 1000's egne opskrifter).
 
@@ -296,7 +375,7 @@ Panelets sider har hver sin adresse: `/middagsro/plan`, `/middagsro/recipes/<dat
 
 ### Lys og mørk tilstand
 
-<img src="docs/images/plan-dark.png" alt="Madplanen i mørk tilstand" width="100%">
+<img src="docs/images/plan-dark.jpg" alt="Madplanen i mørk tilstand" width="100%">
 
 ### App på hjemmeskærmen
 
@@ -375,7 +454,7 @@ Vælg **Bilka**. Logger du ind med din Salling Group-konto (den fra BilkaToGo-ap
 
 ## Indstillinger i panelet
 
-<img src="docs/images/settings.png" alt="Indstillingerne, delt op i sider med et kort overblik hver" width="100%">
+<img src="docs/images/settings.jpg" alt="Indstillingerne, delt op i sider med et kort overblik hver" width="100%">
 
 Indstillingerne gælder hver gang, en madplan laves, og gemmes pr. REMA 1000-konto.
 
