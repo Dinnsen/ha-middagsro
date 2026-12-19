@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from datetime import date, datetime, timedelta
+import glob
 import logging
 import re
 from typing import Any
@@ -550,6 +551,11 @@ _SHAPES: dict[str, type] = {
 }  # fmt: skip
 
 
+def _set_aside(path: str) -> bool:
+    """Has Home Assistant set a file aside because it couldn't be read (".corrupt.<time>")?"""
+    return bool(glob.glob(f"{glob.escape(path)}.corrupt.*"))
+
+
 class RemaPlanStore:
     """Persist settings, favourites and plan history for one account."""
 
@@ -602,8 +608,12 @@ class RemaPlanStore:
         """Load from disk."""
         stored = await self._store.async_load()
         known = await self._known.async_load()
-        if stored is None and known:
-            # Home Assistant set the file aside (it could not be read), or it is gone.
+        aside = False
+        if stored is None and not known:
+            aside = await self._store.hass.async_add_executor_job(_set_aside, self._store.path)
+        if stored is None and (known or aside):
+            # Home Assistant set the file aside (it could not be read), or it is gone. Also
+            # at the first start after the update, before the ".known" note was written.
             raise StoreLostError("The stored settings, allergies among them, are gone")
         self._noted = bool(known)
         if stored is not None:

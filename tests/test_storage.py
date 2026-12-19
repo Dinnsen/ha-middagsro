@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -345,6 +346,19 @@ async def test_a_store_that_is_gone_is_not_a_new_family(
     del hass_storage["middagsro.e.mealplans"]
     with pytest.raises(StoreLostError):
         await RemaPlanStore(hass, "e").async_load()
+
+
+async def test_set_aside_at_the_first_start_after_the_update(
+    hass: HomeAssistant, hass_storage: dict[str, Any], tmp_path: Any
+) -> None:
+    """No ".known" note yet (it came with 3.2), but Home Assistant set the old file aside as
+    unreadable: not a new family either."""
+    store = RemaPlanStore(hass, "e")
+    path = tmp_path / "middagsro.e.mealplans"
+    (tmp_path / "middagsro.e.mealplans.corrupt.2026-12-19T03:00:00").write_text("{")
+    with patch.object(type(store._store), "path", str(path)), pytest.raises(StoreLostError):
+        await store.async_load()
+    await RemaPlanStore(hass, "e").async_load()  # nothing set aside: a new family
 
 
 async def test_setup_stops_and_says_why(
