@@ -406,6 +406,72 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
     ),
 }  # fmt: skip
 
+# Meat and dough known by the cut or the dish, not by the animal or the butter (r3mad: a
+# family without beef was sold PICANHA, one with a milk allergy PAIN AU CHOCOLAT). Read as
+# the rest of the table: (the meat itself, what nearly always has it).
+_FAMILIES: dict[str, tuple[str, str]] = {
+    "beef": (
+        """
+        picanha* bavette* flankestea* flank_stea* flanksteg* brisket* oxtail* oksehale* bulgogi* short_rib* shortrib*
+        skirt_steak* skirtsteak* hanger_steak* hangersteak* flat_iron* flatiron* denver_steak* tri_tip* tritip* chuck_roll*
+        chuck_eye* chuck_steak* cuberoll* cube_roll* tenderloin* inderlår* yderlår* oksebryst* oksespidsbryst* oksetyksteg*
+        oksefilet* kalvefilet* kalvebryst* kalvetyndsteg* kalveculotte* carne_asada* asada barbacoa* birria* biltong*
+        beef_jerky* vitello* saltimbocca* tagliata* suadero* oksesuppekød* oksesuppe* oksehalesuppe* bøfsteak* boeuf*
+        sauerbraten* rinderroulade* tafelspitz* rib_roast* prime_rib* roast_beef* chateaubriand* filet_mignon*
+        flap_meat* flapmeat* skirt* rinder* hache haché steak_hache* galbi* kalbi* yakiniku* kobe kobe_beef*
+        """,
+        """
+        rendang* beef_rendang* jerky* picadillo* cevapcici* cevapi* chevapchichi* pljeskavica* kalvekød*
+        bulgogi_* gyudon* sukiyaki* shabu* pho_bo* bo_bun* bibimbap_bulgogi* stifado* goulash* gulasch*
+        """,
+    ),
+    "pork": (
+        """
+        carnitas* tonkatsu* porchett* lechon* lechón* cochinita* chashu* char_siu* charsiu* siu_yuk* siuyuk* pork_belly*
+        porkbelly* svinebryst* sideflæsk* schweinshax* eisbein* leberkäs* leberkase* leberkaese* culatello* capocollo*
+        capicola* sobrasada* chicharr* torresmo* svinekæb* grisekæb* svineskank* svinemørbrad* svinekotelet* ribbenssteg*
+        flæskesteg* stegeflæsk* nakkekam* svinekam* grisekam* krustade_flæsk* pulled_pig* tonkotsu* kakuni* butadon* buta_don*
+        baby_back* babyback* thüringer* thuringer* chipolata* cervelat* landjæger* bigos schweine*
+        """,
+        """
+        weisswurst* weißwurst* bratwurst* salchich* fuet* kabanos* cabanossi* chorizo* amatrician* cassoulet* choucroute*
+        banh_mi* bánh_mì* katsu_sando* rillettes* frikadeller* morcilla* butifarra* currywurst* pølsehorn*
+        jagtpølse* landpølse* gammeldags_pølse* grillpølse* skinkesteg* juleskinke* hamburgerryg* skinkesalat*
+        """,
+    ),
+    "milk": (
+        "",
+        """
+        croissan* *croissant* pain_au* pain_aux* wienerbrød* *wienerbrød spandauer* *spandauer tebirkes* frøsnapper*
+        kringle* *kringle kouign* butter_cookie* butterkiks* shortbread* madeleine* financier* danish_pastry* cinnamon_roll*
+        kanelstang* kanelsnurr* kammerjunker* eclair* éclair* vandbakkels* profiterol* crepe* crêpe* croque_* scones* scone
+        arme_riddere* pain_perdu* fastelavnsbol* flødebolle_m* cremeboll* cremebolle* gorgonzola* brie* lagkage* *lagkage
+        hindbærsnit* napoleonshat* othello* sarah_bernhardt* sarahbernhardt* kartoffelkage* studenterbrød*
+        fudge* *fudge
+        """,
+    ),
+}
+for _rule, (_is, _has) in _FAMILIES.items():
+    _was = _TABLE[_rule]
+    _TABLE[_rule] = (f"{_was[0]} {_is}", f"{_was[1]} {_has}", *_was[2:])
+# What is made for the dish is no meat: "TONKATSU SAUCE", "BULGOGI MARINADE". Bavette is
+# a pasta too ("BAVETTE N.13").
+_SAUCED = (
+    r"_?(?:sauc|sovs|kryd|marinad|seasoning|rub|glaze|dressing|mix|past|spice|krydder|sirup)\w*"
+)
+_DISHES = {
+    "beef": "bulgogi|picanha|birria|barbacoa|carne_asada|asada|brisket|gyudon|sukiyaki|shabu_?shabu|"
+    "rendang|stifado|goulash|gulasch|jerky|biltong|boeuf|bourguignon|steak|tagliata",
+    "pork": "tonkatsu|katsu|char_?siu|chashu|carnitas|pulled_pork|porchetta|cochinita|pibil|lechon|kakuni",
+}
+for _rule, _stems in _DISHES.items():
+    _was = _TABLE[_rule]
+    _TABLE[_rule] = (*_was[:3], f"{_was[3]} re:(?:{_stems}){_SAUCED}")
+_TABLE["beef"] = (
+    *_TABLE["beef"][:3],
+    f"{_TABLE['beef'][3]} bavette_n* bavettine* bavette_pasta* pasta_bavette*",
+)
+
 # What a rule is made up of: something made without milk still has the rest in it.
 _OF: dict[str, tuple[str, ...]] = {
     "lactose": ("milk",),
