@@ -175,7 +175,7 @@ async def test_unlisting(
     assert line["sent"] and line["stuck"]  # still on REMA's list: tried again
     gone = {**line, "id": "gone", "sent": SENT}
     await planner.async_unlist([gone], plan)
-    assert gone in plan["shopping"] and gone["stuck"]  # deleted here, not there: back
+    assert plan["unlisting"] == [gone]  # deleted here, not there: tried again later
     planner._take_items = None
     await planner.async_unlist([{**line, "sent": SENT}], plan)
     planner._take_items = take

@@ -1234,8 +1234,7 @@ async def async_sync(
     for line in plan["shopping"]:
         if line.pop("stuck", None) and line.get("skipped") and line.get("sent"):
             retry.append(line)  # "Har det" on a sent item, when the shop didn't answer
-    if again := [x for x in plan["shopping"] if x.pop("put_again", None) and not x.get("sent")]:
-        await planner.async_put_again(plan, again)
+    await _async_unlist_waiting(planner, plan)
     follow_dinners(plan, settings)
     left: dict[int, dict[str, Any]] = {}
     learn_holds(planner.store, plan)
@@ -1254,6 +1253,7 @@ async def async_sync(
         gone, retry = [*left.values(), *retry], []
         if not await _async_take_back(planner, plan, gone, change.lower):
             break
+    await _async_put_again(planner, plan)
     _drop_at_home(plan)
     _update_total(plan)
     tell_week(plan, settings)
@@ -1412,7 +1412,7 @@ async def _async_take_back(
     ]
     for line, count, need in jobs:
         if line.get("sending"):
-            changed |= _put_back(plan, line)  # not known yet whether it got there
+            changed |= _not_off(plan, line)  # not known yet whether it got there
             continue
         if not line.get("sent") or line.get("buy_at"):
             line.pop("etilbud", None)  # off that list too, by itself (etilbud.py)
@@ -1421,11 +1421,17 @@ async def _async_take_back(
             there = await shared.async_off(line)
             if there == "bought":
                 line["bought"] = True
-            if there in ("bought", "stuck"):
+            if there == "bought":
                 changed |= _put_back(plan, line)
+            elif there == "stuck":
+                changed |= _not_off(plan, line)
+                if count is not None:
+                    line["put_again"] = "etilbud"  # once it is off, with the new amount
             elif count is not None:
                 _lowered(line, count, need)
-                await shared.async_again(planner, plan, line)
+                line.pop("put_again", None)
+                if not await shared.async_again(planner, plan, line):
+                    line["put_again"] = "etilbud"  # tried again after the next change
             continue
         entry = list_entry(line)
         if count is not None and "product_id" in entry:
@@ -1440,8 +1446,8 @@ async def _async_take_back(
     async def noted(_items: list[dict[str, Any]]) -> None:
         for line, _count, _need, entry in rows:
             line["taking"] = entry.get("until")
-        for line in away:  # on the plan until it is known to be off the list
-            _put_back(plan, line)
+        waiting = plan.setdefault("unlisting", [])
+        waiting += [line for line in away if not any(line is x for x in waiting)]
         await planner.store.async_save()
 
     try:
@@ -1452,9 +1458,10 @@ async def _async_take_back(
     for line, count, need, entry in rows:
         state = entry.get("state")
         if state is None:
-            changed |= _put_back(plan, line)  # not taken off: tried again after the next change
+            changed |= _not_off(plan, line)  # not taken off: tried again after the next change
             continue
         line.pop("taking", None)
+        _forget_unlisting(plan, line)
         if state == "bought":
             line["bought"] = True
             changed |= _put_back(plan, line)
@@ -1462,8 +1469,6 @@ async def _async_take_back(
             line.pop("sent", None)
             line.pop("stuck", None)
             line["resent"] = int(line.get("resent") or 0) + 1  # sent again: a new transfer
-            if any(line is x for x in away):
-                plan["shopping"] = [x for x in plan["shopping"] if x is not line]
         elif state == "gone":
             line["sized"] = False  # the family changed that list itself: left as it is
         else:
@@ -1484,6 +1489,52 @@ async def take_back(
 
 def _off_plan(plan: dict[str, Any], line: dict[str, Any]) -> bool:
     return not any(line is x for x in plan["shopping"])
+
+
+def _not_off(plan: dict[str, Any], line: dict[str, Any]) -> bool:
+    """A sent line the shop didn't take off now. One that is still on the plan stays there,
+    as sent; one that left it waits apart (``unlisting``), so it isn't counted for a dinner
+    again. Both are tried again after the next change."""
+    if not _off_plan(plan, line):
+        line["stuck"] = True
+        return True
+    waiting = plan.setdefault("unlisting", [])
+    if not any(line is x for x in waiting):
+        waiting.append(line)
+    return False
+
+
+def _forget_unlisting(plan: dict[str, Any], line: dict[str, Any]) -> None:
+    if "unlisting" in plan:
+        plan["unlisting"] = [x for x in plan["unlisting"] if x is not line]
+        if not plan["unlisting"]:
+            del plan["unlisting"]
+
+
+async def _async_put_again(planner: MealPlanner, plan: dict[str, Any]) -> None:
+    """Lines that were lowered, and couldn't be put on the list again with the new amount."""
+    from .etilbud import etilbud_list  # noqa: PLC0415
+
+    again = [x for x in plan["shopping"] if x.get("put_again") and not x.get("sent")]
+    if shop := [x for x in again if x["put_again"] != "etilbud"]:
+        for line in shop:
+            del line["put_again"]
+        await planner.async_put_again(plan, shop)
+    for line in again:
+        if line.get("put_again") == "etilbud":
+            del line["put_again"]
+            if not await etilbud_list(planner.hass).async_again(planner, plan, line):
+                line["put_again"] = "etilbud"
+
+
+async def _async_unlist_waiting(planner: MealPlanner, plan: dict[str, Any]) -> None:
+    """What left the plan and wasn't taken off the shop's list yet: tried again."""
+    waiting = list(plan.get("unlisting") or [])
+    if waiting and await planner.async_settle_sending(plan, waiting):
+        for line in waiting:
+            if not line.get("sent") and not line.get("sending"):
+                _forget_unlisting(plan, line)  # it never got there
+        await _async_take_back(planner, plan, [x for x in waiting if x.get("sent")], [])
 
 
 def _lowered(line: dict[str, Any], count: int, need: dict[str, float]) -> None:

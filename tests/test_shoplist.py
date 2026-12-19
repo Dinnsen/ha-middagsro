@@ -175,7 +175,8 @@ async def test_one_item_in_etilbudsavis(
     assert all("offer" not in item for item in state["items"])
     await ws("etilbud/item", client_id=coffee["clientId"], delete=True)
     assert site.names() == ["Mælk"]
-    assert "ikke længere" in await ws("etilbud/item", client_id="x", delete=True)
+    await ws("etilbud/item", client_id="x", delete=True)  # gone already: nothing to do
+    assert "ikke længere" in await ws("etilbud/item", client_id="x", count=2)
     assert isinstance(await ws("etilbud/add", name=" "), str)
     site.swallow = True
     with pytest.raises(EtilbudError):

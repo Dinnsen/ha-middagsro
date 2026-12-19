@@ -578,6 +578,11 @@ async def async_move(
     return result
 
 
+def came_ids(items: list[dict[str, Any]]) -> set[str]:
+    """The client ids of items read from the list in eTilbudsavis."""
+    return {str(item["client_id"]) for item in items}
+
+
 async def _async_from_shared(
     hass: HomeAssistant, entry: RemaConfigEntry, target: RemaConfigEntry, client_ids: list[str]
 ) -> dict[str, Any]:
@@ -594,6 +599,12 @@ async def _async_from_shared(
     # try after a lost answer, or one whose last step failed, doesn't put them on twice.
     returning: dict[str, Any] = shared.data.setdefault("returning", {})
     there: list[str] = []
+    if moved := [c for c in client_ids if c in returning and c not in came_ids(items)]:
+        # On the shop's list, and off this one, the last time: only the answer was lost.
+        await shared.async_moved(moved)
+        for client_id in moved:
+            returning.pop(client_id, None)
+        await shared.async_save()
     known = None
     if any(item["client_id"] in returning for item in items):
         known = await data.client.async_get_primary_list()
@@ -745,6 +756,9 @@ async def _async_to_shared(
                     line.pop("taking", None)
             await planner.store.async_save()
     await shared.async_brought(keys[n] for n in there)
+    if len(there) < len(rows):
+        # The rest is where it was; a new try finds what got there (keys).
+        raise HomeAssistantError("Ikke alle varer kom over i eTilbudsavis. Prøv igen for resten")
     return {"moved": len(there), "missing": []}
 
 
