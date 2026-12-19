@@ -12,8 +12,6 @@ from __future__ import annotations
 import inspect
 from typing import Any
 
-PLAN_TYPES = ["normal", "vegetar", "rester", "fast"]
-
 
 def schema_library() -> Any:
     """The schema library Home Assistant's AI Task takes its structure in."""
@@ -37,43 +35,35 @@ def schema_library() -> Any:
     return voluptuous
 
 
-def plan_structure(lib: Any) -> Any:
-    """A meal plan's overview: the days and the shopping list."""
-    day = {
-        lib.Required("date"): str,
-        lib.Required("dish"): str,
-        lib.Required("type"): lib.In(PLAN_TYPES),
-        lib.Optional("favorite_id"): lib.Any(str, None),
-        lib.Optional("uses_leftovers_from"): lib.Any(str, None),
-        lib.Required("makes_leftovers"): bool,
-        lib.Required("servings"): int,
-        lib.Required("active_minutes"): int,
-        lib.Required("total_minutes"): int,
-        lib.Required("uses"): [str],
-        lib.Optional("mealie"): lib.Any(str, None),
-        lib.Optional("recipe_id"): lib.Any(str, None),
-    }
-    line = {
-        lib.Required("name"): str,
-        lib.Required("amount"): lib.Any(int, float),
-        lib.Required("unit"): str,
-        lib.Required("search"): str,
-        lib.Required("category"): str,
-        lib.Optional("offer"): lib.Any(str, None),
-        # The catalogue entry the AI says the item is (ingredients.py), or None.
-        lib.Optional("key"): lib.Any(str, None),
-    }
+def pick_structure(lib: Any, ids: list[str]) -> Any:
+    """The week's dinners: one of the ids shown for each day ("rester" and "ny" among them)."""
     return lib.Schema(
         {
-            lib.Required("title"): str,
-            lib.Required("summary"): str,
-            lib.Required("days"): [day],
-            lib.Required("shopping"): [line],
-            lib.Optional("checklist"): [
-                {lib.Required("requirement"): str, lib.Required("ok"): bool}
+            lib.Required("days"): [
+                {
+                    lib.Required("date"): str,
+                    lib.Required("id"): lib.In(ids),
+                    lib.Optional("dish"): str,  # only for a new one
+                    lib.Optional("why"): str,
+                }
             ],
-            lib.Optional("deviations"): str,
+            lib.Optional("broken_rules"): [int],
             lib.Optional("lunch_ideas"): [str],
+        }
+    )
+
+
+def swap_structure(lib: Any, ids: list[str]) -> Any:
+    """Other dishes for a day: ids of the ones shown, best first."""
+    return lib.Schema(
+        {
+            lib.Required("options"): [
+                {
+                    lib.Required("id"): lib.In(ids),
+                    lib.Optional("dish"): str,  # only for a new one
+                    lib.Optional("why"): str,
+                }
+            ]
         }
     )
 

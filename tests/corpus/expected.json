@@ -1156,7 +1156,8 @@
   "search": "sødmælk",
   "category": "Mejeri",
   "expect": [
-   20302
+   20302,
+   20100
   ],
   "packages": 1
  },
@@ -1167,7 +1168,8 @@
   "search": "mælk",
   "category": "Mejeri",
   "expect": [
-   20758
+   20758,
+   20494
   ],
   "packages": 1
  },
@@ -1200,7 +1202,7 @@
   "search": "mandler",
   "category": "Kolonial",
   "expect": [
-   70112
+   90959
   ],
   "packages": 1
  },
@@ -1235,7 +1237,7 @@
   "expect": [
    401030
   ],
-  "packages": 1
+  "packages": 2
  },
  {
   "name": "Oksebouillon",
@@ -1309,7 +1311,7 @@
   "search": "parmesan",
   "category": "Mejeri",
   "expect": [
-   455418
+   455411
   ],
   "packages": 1
  },

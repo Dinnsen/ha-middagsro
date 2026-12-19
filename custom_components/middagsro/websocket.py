@@ -16,6 +16,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_call_later, async_track_time_change
 from homeassistant.util import dt as dt_util
 
+from . import safety
 from .api import Catalog, RemaError
 from .baskets import (
     async_compare as async_baskets_compare,
@@ -47,6 +48,7 @@ from .etilbud import etilbud_list
 from .freezer import async_generate as async_generate_freezer, async_portions
 from .health import plan_health
 from .inventory import inventory, surplus
+from .kept_links import note_used, stamp, undo as undo_kept
 from .linking import async_suggest as async_suggest_links, links as recipe_links
 from .links import family_links, share_url
 from .mealie import MealieError
@@ -59,13 +61,16 @@ from .planedit import (
     async_approve_day,
     async_clear_day,
     async_edit_line,
+    async_keep_day,
     async_move_day,
     async_remove_line,
     async_restore_day,
     async_review_line,
+    async_say_home,
     async_set_day_text,
     async_set_left,
     async_set_leftovers,
+    async_set_people,
     async_swap_dish,
     async_swap_options,
     async_sync_plan,
@@ -86,6 +91,7 @@ from .recipes import (
 )
 from .record import async_record_plan
 from .rema_recipes import TAGS as REMA_TAGS
+from .report import report
 from .schema import vol
 from .shoplist import (
     async_buy_in,
@@ -103,10 +109,18 @@ from .shoplist import (
     lists,
     takes_items,
 )
-from .sites import SITES, site_of
-from .storage import ALLERGY_OPTIONS, AVOID_OPTIONS, FAVORITE_FREQUENCIES, merge_settings
+from .sites import PAGE_OF_HITS, SITES, site_of
+from .storage import (
+    ALLERGY_OPTIONS,
+    AVOID_OPTIONS,
+    FAVORITE_FREQUENCIES,
+    NOTICES,
+    RemaPlanStore,
+    merge_settings,
+)
 from .store_client import REMA, REMA_ONLY, rema_only, store_name, store_of
 from .store_selection import SIGNAL as STORE_CHANGED, async_switch, selected_entry, selection
+from .undo import async_undo, undoable
 from .watch import (
     async_check as async_watch_check,
     async_deals as async_watch_deals,
@@ -119,7 +133,6 @@ _LOGGER = logging.getLogger(__name__)
 
 ENTRY = vol.Optional("entry_id")
 # One-time notes in the panel: the shop can be chosen (2.7.0).
-NOTICES = ("store_choice",)
 
 type _Handler = Callable[
     [HomeAssistant, websocket_api.ActiveConnection, dict[str, Any]], Awaitable[None]
@@ -146,10 +159,12 @@ def _catalog(cat: Catalog | None) -> dict[str, Any] | None:
     }
 
 
-def _recipe_summary(recipe: dict[str, Any], pantry: str = "") -> dict[str, Any]:
+def _recipe_summary(
+    recipe: dict[str, Any], pantry: str = "", products: bool = True
+) -> dict[str, Any]:
     """A recipe in the collection without its ingredients and steps (those come on
     request), and whether its items are linked to products (ready)."""
-    status = recipe_links(recipe, pantry)
+    status = recipe_links(recipe, pantry, products)
     return {
         key: recipe.get(key)
         for key in (
@@ -163,6 +178,10 @@ def _recipe_summary(recipe: dict[str, Any], pantry: str = "") -> dict[str, Any]:
             "favorite",
             "source",
             "site",
+            "url",
+            "servings_said",
+            "time_about",
+            "ahead",
             "created",
             "times_planned",
             "last_planned",
@@ -191,7 +210,8 @@ def _receipts_payload(coordinator: Any) -> dict[str, Any]:
     }
 
 
-def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
+def _state(hass: HomeAssistant, entry: RemaConfigEntry, receipts: bool = True) -> dict[str, Any]:
+    """Everything the panel shows; without the receipts (most of it) for the cards."""
     data = entry.runtime_data
     store = data.store
     offers = data.offers.data
@@ -231,6 +251,8 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
         ),
         "title": entry.title,
         "settings": store.settings,
+        # What is looked for of the family's own words about what they can't have.
+        "safety": safety.told(store.settings, bool(store.declarations.texts)),
         "favorites": store.favorites,
         "plans": [plan_summary(plan) for plan in store.plans],
         "freezer_plans": [plan_summary(plan) for plan in store.freezer_plans],
@@ -249,13 +271,21 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
         "freezer_confirmed": inventory(hass).data.get("confirmed", {}),
         # When a setting the plans are made from last changed: "Opdater madplan".
         "settings_changed": store.settings_changed or None,
-        "recipes": [_recipe_summary(r, store.settings["pantry"]) for r in store.recipes],
+        "recipes": [
+            _recipe_summary(r, store.settings["pantry"], data.planner.prices) for r in store.recipes
+        ],
         "watch": store.watch,
         "own_favorites": store.own_favorites,
         # The food budget (budget.py): None when the family keeps none.
         "budget": budget_summary(store),
         "notify_targets": notify_targets(hass),
-        "recipe_sites": [{"id": site.id, "name": site.name} for site in SITES.values()],
+        # The sites, with how many recipes were found on each when it has been read.
+        "recipe_sites": [
+            {"id": site.id, "name": site.name, **(data.planner.sites.status().get(site.id) or {})}
+            for site in SITES.values()
+        ],
+        # How far REMA's recipes are: a new family has none to plan from at first.
+        "catalog": data.planner.rema_catalog.progress(),
         # The shop: REMA 1000 (with its login), or another without prices and app.
         "shop": {
             "id": shop,
@@ -274,10 +304,18 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
             ),
             "rema_only": rema_only(shop) or list(REMA_ONLY),
         },
-        # One-time notes to show (the family closes them once).
-        "notices": [n for n in NOTICES if n not in store.seen and (shop == REMA)],
+        # A family that hasn't said who they are is asked before the first plan.
+        "set_up": store.set_up,
+        # One-time notes to show (the family closes them once): what is new after an update.
+        "notices": [n for n in NOTICES if n not in store.seen and shop == REMA and store.set_up],
+        # The last change of a plan, and the word that takes it back (undo.py).
+        "undo": {"plan_id": change.plan_id, "token": change.token}
+        if (change := data.planner.last_change)
+        else None,
         "status": data.planner.status,
-        "default_start": data.planner.default_start().isoformat(),
+        # Without an AI the dishes come from recipes alone: the panel says so, and asks for sites.
+        "ai_ready": data.planner.ai_available(),
+        "default_start": data.planner.free_start().isoformat(),
         "ai_entities": ai_choices(hass),
         "catalogs": {
             "current": _catalog(offers.current) if offers else None,
@@ -295,6 +333,7 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
                     "product_id": i.product_id,
                     "underline": i.underline,
                     "price": i.total_price,
+                    "image": i.image,
                     "came": came.get(i.id),
                 }
                 for i in shopping.items
@@ -316,21 +355,73 @@ def _state(hass: HomeAssistant, entry: RemaConfigEntry) -> dict[str, Any]:
         # The shared list in eTilbudsavis (etilbud.py), never its login.
         "etilbud": etilbud_list(hass).public(),
         # Digital receipts (REMA only): the list, per-item stats and count.
-        "receipts": _receipts_payload(data.receipts) if data.receipts is not None else None,
+        "receipts": _receipts_payload(data.receipts)
+        if receipts and data.receipts is not None
+        else None,
     }
 
 
+# Commands that only read: they don't wait for a change on its way (all others do).
+_READS = frozenset(
+    {
+        "state", "subscribe", "plan", "plan/report", "receipt", "allergies/read", "health",
+        "search", "search/everywhere", "swap/options", "list/compare", "baskets/compare",
+        "chains", "chains/compare", "chains/offers", "chains/products", "candidates",
+        "favorites", "favorites/own", "budget", "nutrition", "items/images", "product/contents",
+        "etilbud/lists", "recipes/get", "recipes/links", "rema_recipes/get", "rema_recipes/list",
+        "sites/search", "sites/recipe", "mealie/recipes", "watch", "store/ask", "notice_seen",
+        # Takes both shops' locks itself, in one order.
+        "store/switch",
+        # The AI: read without the lock (lock.py, rule 2). Scanning and importing change no
+        # plan; a day's recipe written again takes the lock itself, to keep it.
+        "recipes/scan", "recipes/import", "recipe",
+    }
+)  # fmt: skip
+# Logins and accounts: an administrator's (the rest of the family plans and shops).
+_ADMIN = frozenset(
+    {
+        "receipt_login/add", "receipt_login/remove", "etilbud/code", "etilbud/login",
+        "etilbud/logout", "etilbud/choose", "etilbud/remove", "store/switch",
+    }
+)  # fmt: skip
+
+
 def _wrap(handler: _Handler) -> _Handler:
-    """Turn errors into websocket error messages."""
+    """Turn errors into websocket error messages. A command that changes something waits
+    for the one before it (lock.py); logins are for administrators."""
 
     @functools.wraps(handler)
     async def wrapper(
         hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
     ) -> None:
+        kind = str(msg.get("type") or "").removeprefix(f"{DOMAIN}/")
+        user = getattr(connection, "user", None)
+        if kind in _ADMIN and user is not None and not user.is_admin:
+            connection.send_error(
+                msg["id"], websocket_api.ERR_UNAUTHORIZED, "Kun en administrator kan ændre det"
+            )
+            return
         try:
-            await handler(hass, connection, msg)
+            if kind in _READS:
+                await handler(hass, connection, msg)
+                return
+            async with _entry(hass, msg).runtime_data.planner._send_lock:
+                await handler(hass, connection, msg)
         except (HomeAssistantError, RemaError, ValueError) as err:
             connection.send_error(msg["id"], "middagsro_error", await _async_danish(hass, err))
+
+    return wrapper
+
+
+def _undoable(handler: _Handler) -> _Handler:
+    """A command whose change of the plan can be taken back (undo.py)."""
+
+    @functools.wraps(handler)
+    async def wrapper(
+        hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+    ) -> None:
+        async with undoable(_entry(hass, msg).runtime_data.planner, msg["plan_id"]):
+            await handler(hass, connection, msg)
 
     return wrapper
 
@@ -370,7 +461,26 @@ async def ws_notice_seen(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command({vol.Required("type"): "middagsro/subscribe", ENTRY: str})
+@websocket_api.websocket_command({vol.Required("type"): "middagsro/plan/report", ENTRY: str})
+@websocket_api.async_response
+@_wrap
+async def ws_plan_report(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Which products the family put right, plan by plan, and the AI's last answers as they
+    came: to find faults by. Read here only; nothing leaves the house."""
+    store = _entry(hass, msg).runtime_data.store
+    connection.send_result(msg["id"], {**report(store.plans), "answers": store.answers})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/subscribe",
+        ENTRY: str,
+        # Only that something changed (the panel reads its own, fuller state then).
+        vol.Optional("changed_only", default=False): bool,
+    }
+)
 @websocket_api.async_response
 @_wrap
 async def ws_subscribe(
@@ -395,7 +505,12 @@ async def ws_subscribe(
             # Reloaded (new settings, a new login): the cards subscribe again.
             connection.send_message(websocket_api.event_message(msg_id, {"reload": True}))
             return
-        connection.send_message(websocket_api.event_message(msg_id, _state(hass, entry)))
+        connection.send_message(
+            websocket_api.event_message(
+                msg_id,
+                {"changed": True} if msg["changed_only"] else _state(hass, entry, receipts=False),
+            )
+        )
 
     @callback
     def changed(*_: Any) -> None:
@@ -706,18 +821,49 @@ async def ws_settings(
     changed in it, so what another phone saved meanwhile stays."""
     entry = _entry(hass, msg)
     store = entry.runtime_data.store
+    before = store.settings
+    # Merged once it is this save's turn (the family's lock), so a save from another phone
+    # on another shop meanwhile stays.
     settings = await store.async_set_settings(
-        merge_settings(store.settings, msg["base"], msg["settings"])
+        (lambda now: merge_settings(now, msg["base"], msg["settings"]))
         if "base" in msg
         else msg["settings"]
     )
+    # Who eats changed: the plans not yet over follow at once, so what is sent next is for
+    # the family as it is now (lock.py: this command holds the lock). Their mark was saved
+    # with the settings, so a power cut before this is made up for (MealPlanner.async_follow).
+    await entry.runtime_data.planner.async_follow()
     entry.runtime_data.planner._notify()  # the budget's sensors follow
     # Just turned receipt booking on: book what is already known without waiting
     # for the next poll (the coordinator's listener books on refresh).
     receipts = entry.runtime_data.receipts
     if settings.get("book_receipts") and receipts is not None:
         await receipts.async_request_refresh()
+    if settings != before and safety.has_rules(settings):
+        # The plans were looked through by name just now; by the products' own texts next.
+        planner = entry.runtime_data.planner
+        entry.async_create_background_task(
+            hass, planner.async_look_again(), "middagsro ingredient texts"
+        )
     connection.send_result(msg["id"], settings)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/allergies/read",
+        ENTRY: str,
+        vol.Optional("allergies", default=list): [str],
+        vol.Optional("peanuts_ok", default=False): bool,
+        vol.Optional("allergies_other", default=""): vol.All(str, vol.Length(max=2000)),
+        vol.Optional("avoid_other", default=""): vol.All(str, vol.Length(max=2000)),
+    }
+)
+@callback
+def ws_allergies_read(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """What would be looked for of what is written in the form, as it is being written."""
+    connection.send_result(msg["id"], safety.told(msg))
 
 
 @websocket_api.websocket_command(
@@ -910,6 +1056,9 @@ async def ws_freezer_generate(
             await async_generate_freezer(
                 planner, msg["count"], msg.get("note"), use_freezer=msg["use_freezer"]
             )
+        except asyncio.CancelledError:
+            planner._set_status("idle")  # unloaded: never "being made" for good
+            raise
         except Exception as err:  # match the weekly background task's error reporting
             if isinstance(err, ValueError) or getattr(err, "translation_key", "") in (
                 "ai_no_credit",
@@ -947,23 +1096,6 @@ async def ws_freezer_portions(
         _entry(hass, msg).runtime_data.planner, msg["plan_id"], msg["date"], msg["portions"]
     )
     connection.send_result(msg["id"], plan)
-
-
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "middagsro/send/restore",
-        ENTRY: str,
-        vol.Optional("plan_id"): vol.Any(str, None),
-    }
-)
-@websocket_api.async_response
-@_wrap
-async def ws_send_restore(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Put the items sent last back on the family's list."""
-    plan = await _entry(hass, msg).runtime_data.planner.async_restore_sent(msg.get("plan_id"))
-    connection.send_result(msg["id"], {"plan_id": plan["id"]})
 
 
 @websocket_api.websocket_command(
@@ -1107,8 +1239,9 @@ async def ws_list_add(
         item["name"] = name
     else:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="empty_quick_add")
+    note = await safety.async_clear_items(data.planner, [item])
     await data.shopping_list.async_add_items([item])
-    connection.send_result(msg["id"], True)
+    connection.send_result(msg["id"], {"note": note} if note else True)
 
 
 @websocket_api.websocket_command(
@@ -1164,6 +1297,7 @@ async def ws_swap_options(
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_swap(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
@@ -1490,6 +1624,7 @@ async def ws_links_share(
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_plan_remove(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
@@ -1510,6 +1645,7 @@ async def ws_plan_remove(
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_day_clear(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
@@ -1525,6 +1661,7 @@ async def ws_day_clear(
         ENTRY: str,
         vol.Required("plan_id"): str,
         vol.Required("date"): str,
+        vol.Optional("dish"): vol.Any(None, str),
     }
 )
 @websocket_api.async_response
@@ -1532,9 +1669,36 @@ async def ws_day_clear(
 async def ws_day_approve(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Say yes to a new dish (it goes in the collection, and the list can be sent)."""
+    """Say yes to a new dish (it goes in the collection, and the list can be sent): the
+    dish on the screen, never another one put on the day since (a page from before 3.2
+    doesn't say which: it is asked to be loaded again)."""
     planner = _entry(hass, msg).runtime_data.planner
-    plan = await async_approve_day(planner, msg["plan_id"], msg["date"])
+    if msg.get("dish") is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="page_old")
+    plan = await async_approve_day(planner, msg["plan_id"], msg["date"], msg["dish"])
+    connection.send_result(msg["id"], plan)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/day/keep",
+        ENTRY: str,
+        vol.Required("plan_id"): str,
+        vol.Required("date"): str,
+        vol.Required("why"): [str],
+        vol.Optional("dish"): vol.Any(None, str),
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_day_keep(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Have a dinner though it has something in it the family can't have (none: not after all)."""
+    planner = _entry(hass, msg).runtime_data.planner
+    if msg["why"] and msg.get("dish") is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="page_old")
+    plan = await async_keep_day(planner, msg["plan_id"], msg["date"], msg["why"], msg.get("dish"))
     connection.send_result(msg["id"], plan)
 
 
@@ -1548,6 +1712,7 @@ async def ws_day_approve(
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_day_restore(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
@@ -1568,6 +1733,7 @@ async def ws_day_restore(
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_day_text(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
@@ -1601,6 +1767,7 @@ async def ws_plan_sync(
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_day_leftovers(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
@@ -1621,12 +1788,76 @@ async def ws_day_leftovers(
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_day_move(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Swap a day's dinner with the day before or after."""
     planner = _entry(hass, msg).runtime_data.planner
     plan = await async_move_day(planner, msg["plan_id"], msg["date"], msg["direction"])
+    connection.send_result(msg["id"], plan)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/day/people",
+        ENTRY: str,
+        vol.Required("plan_id"): str,
+        vol.Required("date"): str,
+        vol.Required("people"): vol.All(int, vol.Range(min=1, max=40)),
+    }
+)
+@websocket_api.async_response
+@_wrap
+@_undoable
+async def ws_day_people(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """How many eat on a day: its amounts and the list follow."""
+    planner = _entry(hass, msg).runtime_data.planner
+    plan = await async_set_people(planner, msg["plan_id"], msg["date"], msg["people"])
+    connection.send_result(msg["id"], plan)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/plan/home",
+        ENTRY: str,
+        vol.Required("plan_id"): str,
+        vol.Required("name"): str,
+        vol.Required("have"): bool,
+    }
+)
+@websocket_api.async_response
+@_wrap
+@_undoable
+async def ws_plan_home(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The answer to "Tjek hjemme": the family has it, or it goes on the list."""
+    planner = _entry(hass, msg).runtime_data.planner
+    plan = await async_say_home(planner, msg["plan_id"], msg["name"], msg["have"])
+    connection.send_result(msg["id"], plan)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/plan/undo",
+        ENTRY: str,
+        vol.Required("plan_id"): str,
+        vol.Required("token"): str,
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_plan_undo(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Take the last change of a plan back ("Fortryd")."""
+    planner = _entry(hass, msg).runtime_data.planner
+    plan, recipes = await async_undo(planner, msg["plan_id"], msg["token"])
+    if recipes:
+        await _async_kept(planner, recipes)
     connection.send_result(msg["id"], plan)
 
 
@@ -1644,6 +1875,7 @@ async def ws_day_move(
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_plan_line(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
@@ -1658,6 +1890,8 @@ async def ws_plan_line(
         product_id=msg.get("product_id"),
         bought=msg.get("bought"),
     )
+    if msg.get("product_id") is not None:
+        await _async_keep(planner, plan, msg["line_id"], chosen=True)
     connection.send_result(msg["id"], plan)
 
 
@@ -1667,21 +1901,79 @@ async def ws_plan_line(
         ENTRY: str,
         vol.Required("plan_id"): str,
         vol.Required("line_id"): str,
-        vol.Required("action"): vol.In(["keep", "choose", "skip", "have", "unskip", "forget"]),
+        vol.Required("action"): vol.In(
+            ["keep", "unkeep", "choose", "skip", "have", "unskip", "forget"]
+        ),
         vol.Optional("product_id"): vol.Any(int, None),
+        # What the family saw as they said yes to something they can't have.
+        vol.Optional("shown"): {vol.Required("for"): str, vol.Required("why"): [str]},
     }
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_plan_review(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """The family's answer to an uncertain shopping line."""
     planner = _entry(hass, msg).runtime_data.planner
     plan = await async_review_line(
-        planner, msg["plan_id"], msg["line_id"], msg["action"], msg.get("product_id")
+        planner,
+        msg["plan_id"],
+        msg["line_id"],
+        msg["action"],
+        msg.get("product_id"),
+        msg.get("shown"),
     )
+    if msg["action"] in ("keep", "choose", "skip"):
+        await _async_keep(planner, plan, msg["line_id"], chosen=msg["action"] == "choose")
     connection.send_result(msg["id"], plan)
+
+
+async def _async_keep(planner: Any, plan: dict[str, Any], line_id: str, *, chosen: bool) -> None:
+    """The family answered for a line: the recipes it is for keep the answer, so it is
+    not asked again (``kept`` on the line says which, and can be taken back)."""
+    line = next((item for item in plan["shopping"] if item.get("id") == line_id), None)
+    if line is not None and note_used(planner.store, plan, line, chosen=chosen):
+        await _async_kept(planner, line["kept"])
+
+
+async def _async_kept(planner: Any, changed: list[dict[str, Any]]) -> None:
+    for recipe_id in {k["recipe"] for k in changed}:
+        recipe = find_recipe(planner.store, recipe_id)
+        if recipe and recipe.get("rema_slug"):
+            # One of REMA's: the family's product is kept on REMA's recipe too.
+            await planner.rema_catalog.async_save_links(recipe["rema_slug"], recipe["ingredients"])
+    await planner.store.async_save()
+    planner._notify()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/recipes/unkeep",
+        ENTRY: str,
+        vol.Required("plan_id"): str,
+        vol.Required("line_id"): str,
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_recipe_unkeep(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Take back that a line's product was kept in its recipes (the line stays as it is)."""
+    planner = _entry(hass, msg).runtime_data.planner
+    plan = planner.store.get_plan(msg["plan_id"])
+    line = next(
+        (i for i in (plan or {}).get("shopping") or [] if i.get("id") == msg["line_id"]), None
+    )
+    if plan is None or line is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="line_not_found")
+    changed = list(line.get("kept") or [])
+    names = undo_kept(planner.store, line)
+    if changed:
+        await _async_kept(planner, changed)
+    connection.send_result(msg["id"], {"recipes": names})
 
 
 @websocket_api.websocket_command(
@@ -1712,6 +2004,30 @@ async def ws_health(
     except RemaError:
         table = {}
     connection.send_result(msg["id"], plan_health(plan, store.settings, table))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "middagsro/product/contents",
+        ENTRY: str,
+        vol.Required("product_id"): int,
+        vol.Optional("name", default=""): vol.All(str, vol.Length(max=300)),
+    }
+)
+@websocket_api.async_response
+@_wrap
+async def ws_product_contents(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """What the shop writes is in a product, in pieces with the allergens and the family's
+    own marked; and which of their rules it says nothing of (empty: the shop has no text)."""
+    data = _entry(hass, msg).runtime_data
+    known = data.store.declarations
+    number = msg["product_id"]
+    await known.async_read(data.client, [{"id": number, "name": msg["name"]}])
+    connection.send_result(
+        msg["id"], safety.contents(known.texts.get(str(number), ""), data.store.settings)
+    )
 
 
 @websocket_api.websocket_command(
@@ -1806,7 +2122,29 @@ async def ws_recipe_get(
     recipe = find_recipe(store, msg["recipe_id"])
     if recipe is None:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="recipe_not_found")
-    connection.send_result(msg["id"], recipe)
+    connection.send_result(
+        msg["id"],
+        {**recipe, **_recipe_food(recipe, store)},
+    )
+
+
+def _recipe_food(recipe: dict[str, Any], store: RemaPlanStore) -> dict[str, list[str]]:
+    """What of a recipe the family can't have ("piskefløde (mælkeallergi)"), and what they
+    must read on the packages for ("mælk (pølser)")."""
+    settings, declared = store.settings, store.declarations.texts
+    bad = safety.recipe_conflicts(recipe, settings, declared)
+    maybe: dict[str, list[str]] = {}
+    for item in recipe.get("ingredients") or []:
+        if isinstance(item, dict) and item.get("name"):
+            texts = [{"name": text} for text in safety.side_texts(item)]
+            for one in (item, *texts):
+                for what in safety.look(one, settings, declared).may:
+                    maybe.setdefault(what, []).append(str(item["name"]))
+    may = [f"{what} ({', '.join(dict.fromkeys(names))})" for what, names in maybe.items()][:8]
+    return {
+        "conflicts": [f"{what} ({why})" for what, why in bad][:8],
+        **({"may": may} if may else {}),
+    }
 
 
 @websocket_api.websocket_command(
@@ -1834,6 +2172,8 @@ async def ws_candidates(
         ENTRY: str,
         vol.Required("recipe"): dict,
         vol.Optional("suggest", default=False): bool,
+        # What else the shop has for the ones that are linked ("Vælg anden vare (3)").
+        vol.Optional("others", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -1845,12 +2185,14 @@ async def ws_recipe_links(
     and (suggest) products for those that have none. The recipe may be unsaved."""
     data = _entry(hass, msg).runtime_data
     # Row for row as the panel has them (also an empty row), so the answers line up.
-    recipe = {
+    recipe: dict[str, Any] = {
         "ingredients": [
             {
                 "name": str(item.get("name") or "")[:200],
                 "amount": str(item.get("amount") or "")[:60],
+                "note": str(item.get("note") or "")[:200],
                 "product": item.get("product") if isinstance(item.get("product"), dict) else None,
+                "link": item.get("link") if isinstance(item.get("link"), dict) else {},
                 "basic": bool(item.get("basic")),
             }
             if isinstance(item, dict)
@@ -1858,10 +2200,10 @@ async def ws_recipe_links(
             for item in (msg["recipe"].get("ingredients") or [])[:80]
         ]
     }
-    if msg["suggest"]:
-        result = await async_suggest_links(data.planner, recipe)
+    if msg["suggest"] or msg["others"]:
+        result = await async_suggest_links(data.planner, recipe, msg["others"])
     else:
-        result = recipe_links(recipe, data.store.settings["pantry"])
+        result = recipe_links(recipe, data.store.settings["pantry"], data.planner.prices)
     connection.send_result(msg["id"], result)
 
 
@@ -1875,7 +2217,7 @@ async def ws_recipe_save(
 ) -> None:
     """Add a recipe to the collection, or save changes to one."""
     data = _entry(hass, msg).runtime_data
-    recipe = await async_save_recipe(data.store, msg["recipe"])
+    recipe = await async_save_recipe(data.store, stamp(msg["recipe"], data.store.shop))
     if recipe.get("rema_slug"):
         # One of REMA's: the family's products are kept on REMA's recipe too.
         await data.planner.rema_catalog.async_save_links(recipe["rema_slug"], recipe["ingredients"])
@@ -1964,6 +2306,7 @@ async def ws_recipe_rate_day(
         vol.Required("type"): "middagsro/sites/search",
         ENTRY: str,
         vol.Required("query"): str,
+        vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0, max=1000)),
         # Other sites than the chosen ones (to try a site before choosing it).
         vol.Optional("sites"): [vol.In(SITES)],
     }
@@ -1976,8 +2319,10 @@ async def ws_sites_search(
     """Search the family's recipe sites."""
     planner = _entry(hass, msg).runtime_data.planner
     sites = msg.get("sites") or planner.store.settings["recipe_sites"]
-    results = await planner.sites.async_search(sites, msg["query"]) if sites else []
-    connection.send_result(msg["id"], {"results": results})
+    results = (
+        await planner.sites.async_search(sites, msg["query"], offset=msg["offset"]) if sites else []
+    )
+    connection.send_result(msg["id"], {"results": results, "more": len(results) == PAGE_OF_HITS})
 
 
 @websocket_api.websocket_command(
@@ -1992,12 +2337,23 @@ async def ws_sites_recipe(
     planner = _entry(hass, msg).runtime_data.planner
     if site_of(msg["url"]) is None:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="recipe_bad_link")
+    # One the family has already is shown as they have it, with their products.
+    mine = next((r for r in planner.store.recipes if r.get("url") == msg["url"]), None)
+    if mine is not None:
+        connection.send_result(
+            msg["id"],
+            {**mine, **_recipe_food(mine, planner.store)},
+        )
+        return
     recipe = await planner.sites.async_recipe(msg["url"], lambda page: async_extract(planner, page))
     if recipe is None:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="recipe_not_on_page"
         )
-    connection.send_result(msg["id"], recipe)
+    connection.send_result(
+        msg["id"],
+        {**recipe, **_recipe_food(recipe, planner.store)},
+    )
 
 
 @websocket_api.websocket_command(
@@ -2041,6 +2397,7 @@ async def ws_recipe_import(
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_recipe_plan(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
@@ -2192,6 +2549,7 @@ async def ws_chain_add(
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_chain_line(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
@@ -2395,6 +2753,7 @@ async def ws_rema_recipe(
 )
 @websocket_api.async_response
 @_wrap
+@_undoable
 async def ws_rema_recipe_plan(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
@@ -2673,7 +3032,8 @@ _IMAGES = f"{DOMAIN}_item_products"
     {
         vol.Required("type"): "middagsro/items/images",
         ENTRY: str,
-        vol.Required("names"): vol.All([str], vol.Length(max=40)),
+        vol.Optional("names", default=list): vol.All([str], vol.Length(max=40)),
+        vol.Optional("ids", default=list): vol.All([int], vol.Length(max=40)),
         vol.Optional("products", default=False): bool,
     }
 )
@@ -2683,6 +3043,9 @@ async def ws_item_images(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """A picture for receipt lines (by name, from REMA's search; kept while HA runs).
+
+    With ``ids`` the answer is a picture per product id instead: for items on the
+    shop's list that came without one (added in the shop's own app).
 
     With ``products`` the answer is the matched product itself (id, name, image,
     price), so the panel can put a receipt line straight on the list.
@@ -2706,6 +3069,23 @@ async def ws_item_images(
             else None
         )
 
+    if msg["ids"]:
+        # Items on the shop's list that came without a picture: the product by its id.
+        ids = [pid for pid in dict.fromkeys(msg["ids"]) if f"#{pid}" not in cache]
+        if ids:
+            try:
+                products = await client.async_get_products(ids)
+            except (RemaError, HomeAssistantError, TimeoutError, OSError):
+                products = []
+            got = {p.id: p.image for p in products}
+            for pid in ids:
+                if pid in got:
+                    cache[f"#{pid}"] = {"image": got[pid]}
+        connection.send_result(
+            msg["id"],
+            {str(pid): (cache.get(f"#{pid}") or {}).get("image") for pid in msg["ids"]},
+        )
+        return
     names = list(dict.fromkeys(n.strip() for n in msg["names"] if n.strip()))
     await asyncio.gather(*(one(name) for name in names))
     found = {name: cache.get(name) for name in names}
@@ -2766,7 +3146,6 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_freezer_generate,
         ws_freezer_portions,
         ws_send,
-        ws_send_restore,
         ws_recipe,
         ws_plan_delete,
         ws_search,
@@ -2782,14 +3161,20 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_day_clear,
         ws_day_restore,
         ws_day_approve,
+        ws_day_keep,
+        ws_allergies_read,
         ws_day_text,
         ws_day_leftovers,
         ws_plan_sync,
         ws_day_move,
         ws_recipe_scan,
+        ws_recipe_unkeep,
         ws_sites_search,
         ws_sites_recipe,
         ws_mealie_recipes,
+        ws_day_people,
+        ws_plan_home,
+        ws_plan_undo,
         ws_plan_line,
         ws_plan_review,
         ws_plan_rematch,
@@ -2797,6 +3182,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_links_share,
         ws_health,
         ws_nutrition,
+        ws_product_contents,
         ws_mealie_save,
         ws_mealie_sync,
         ws_recipe_get,
@@ -2831,5 +3217,6 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_purchase_edit,
         ws_purchase_delete,
         ws_subscribe,
+        ws_plan_report,
     ):
         websocket_api.async_register_command(hass, command)

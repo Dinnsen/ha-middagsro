@@ -11,7 +11,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.middagsro import matching, mealplan as mp
 from custom_components.middagsro.api import Offer, Product
 from custom_components.middagsro.bilka import BILKA_ID
-from custom_components.middagsro.ingredients import lookup, variety_conflict, variety_missing
+from custom_components.middagsro.ingredients import lookup, variety_conflict
 from custom_components.middagsro.words import ingredient_name
 from homeassistant.core import HomeAssistant
 
@@ -78,8 +78,6 @@ def test_varieties() -> None:
     """A colour or a sort the line names must not be another on the product."""
     assert variety_conflict("Rød peberfrugt", "GUL/ORANGE PEBER")
     assert not variety_conflict("Rød peberfrugt", "ØKO. PEBER")
-    assert variety_missing("Rød peberfrugt", "ØKO. PEBER")
-    assert not variety_missing("Rød peber", "RØD PEBER")
     assert variety_conflict("Romainesalat", "ICEBERG SALAT")
     assert variety_conflict("Romainesalat", "ØKO. HJERTESALAT")
     assert not variety_conflict("Salat", "ICEBERG SALAT")
@@ -168,7 +166,7 @@ async def test_bilka_for_what_rema_has_no_sure_product(
     assert not mp.needs_review(lines["a"])
     assert "buy_at" not in lines["b"]
     assert mp.needs_review(lines["b"])
-    assert lines["b"]["note"] == "Ingen sikker vare i REMA eller Bilka – tilføjes som fritekst"
+    assert lines["b"]["note"] == "Ikke fundet hos REMA eller Bilka"
     assert "buy_at" not in lines["c"]  # a sure REMA line is not looked for elsewhere
     assert plan["total"] == round(14.95 + 8, 2)
 

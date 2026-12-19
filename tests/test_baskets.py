@@ -258,10 +258,10 @@ async def test_like_is_compared_with_like() -> None:
     ]
     assert found["Madlavningsfløde"][2] == 27.9
     assert found["Piskefløde eller mælk"][2] == 12.95
-    assert found["Fettuccine spinat pasta"][0] == "Fettuccine m. æg"
+    assert found["Fettuccine spinat pasta"][0] == "Fettuccine øko. (frisk)"
     assert found["Lasagneplader"] == ("Lasagneplader", 1, 9.95)  # dry, as here
-    # No tortelloni for the fettuccine, but not the spinach one either: to be looked at.
-    assert [i["name"] for i in shop["items"] if i["unsure"]] == ["Fettuccine spinat pasta"]
+    # No tortelloni for the fettuccine, but the one its small print says is with spinach.
+    assert [i["name"] for i in shop["items"] if i["unsure"]] == []
     assert shop["missing"] == [] and shop["missing_cost"] == 0 and not shop["error"]
 
     found = {item["name"]: item["product"]["name"] for item in other["items"]}
@@ -454,3 +454,15 @@ async def test_websocket_compare_transfer_and_images(
         "BROCCOLI": {"id": 1, "name": "BROCCOLI", "image": "b.png", "price": 10.0},
         "INGEN": {"id": 2, "name": "Uden billede", "image": None, "price": 5.0},
     }
+    # By product id: items put on the list in REMA's own app come without a picture.
+    mock_client.async_get_products.reset_mock(side_effect=True)
+    mock_client.async_get_products.side_effect = [
+        [_product(7, "MADSNOR", 10.0, "m.png"), _product(8, "LAURBÆRBLADE", 5.75)],
+        RemaError("nede"),
+    ]
+    msg = await _ws(client, 7, type="middagsro/items/images", ids=[7, 8, 9, 7])
+    assert msg["result"] == {"7": "m.png", "8": None, "9": None}
+    # Kept: only the unknown one is asked again, and a failure answers nothing.
+    msg = await _ws(client, 8, type="middagsro/items/images", ids=[7, 9])
+    assert msg["result"] == {"7": "m.png", "9": None}
+    assert mock_client.async_get_products.call_args.args[0] == [9]

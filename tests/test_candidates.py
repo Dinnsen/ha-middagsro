@@ -76,7 +76,13 @@ def test_price_a_recipe() -> None:
         {"name": "salt"},
     ]
     price = cd.price_recipe(ingredients, prices, offers, ["salt"])
+    assert [(i["name"], cost) for i, cost in price.pop("items")] == [
+        ("hakket oksekød", 40.0),
+        ("kyllingebryst", 40.0),
+        ("spaghetti", 9.0),
+    ]
     assert price == {
+        "unpriced": [],
         "cost": 89.0,  # 600 g at the offer's 30 kr. for 450 g
         "saving": 5.0,
         "on_offer": ["hakket oksekød", "kyllingebryst"],
@@ -100,6 +106,9 @@ def test_price_a_recipe() -> None:
         [{"name": "kyllingebryst", "product": {"id": 9, "underline": "450 GR."}}], {}, offers, []
     )
     assert (unknown["cost"], unknown["saving"]) == (30.0, 0.0)
+    # Nobody knows the price: a guess, never free ("Hel kylling" was the cheapest dish).
+    free = cd.price_recipe([{"name": "hel kylling", "product": {"id": 9}}], {}, {}, [])
+    assert (free["cost"], free["unpriced"]) == (cd.GUESS_MEAT, ["hel kylling"])
 
 
 def _own(name: str, *ingredients: dict[str, Any], **extra: Any) -> dict[str, Any]:
@@ -126,6 +135,7 @@ async def test_the_weeks_dinners(
         _own("Pasta med smør", {"name": "spaghetti", "product": {"id": 60002}},
              rema_slug="dobbelt"),
         _own("Suppe", {"name": "porrer"}),
+        _own("Rösti", {"name": "kartofler", "product": {"id": 50003}}),
         _own("Lasagne", beef),
         _own("Rødbedesuppe med feta", {"name": "rødbeder"}, rating="dislike"),
     ]  # fmt: skip
@@ -158,7 +168,9 @@ async def test_the_weeks_dinners(
     )
     result = await cd.async_candidates(planner, START)
     names = [c["name"] for c in result["candidates"]]
+    # Those whose main item is on offer first; a side ("Rösti") is no dinner.
     assert names == ["Spaghetti bolognese", "Kyllingegryde", "Kylling i cremet svampesauce med ris"]
+    assert [c["main_offer"] for c in result["candidates"]] == [True, True, True]
     first, chicken, rema = result["candidates"]
     assert (first["per_person"], first["on_offer"], first["source"]) == (
         6.12,
@@ -173,7 +185,7 @@ async def test_the_weeks_dinners(
         2.0,
     )
     assert result["without_offers"] == 1  # Pasta med smør
-    assert result["left_out"] == {"rules": 1, "recent": 1, "disliked": 1, "not_ready": 3}
+    assert result["left_out"] == {"rules": 1, "recent": 1, "disliked": 1, "not_ready": 3, "side": 1}
     offers_first = await cd.async_candidates(planner, START, "offers")
     assert offers_first["candidates"][0]["name"] == "Kyllingegryde"
 

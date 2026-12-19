@@ -242,6 +242,12 @@
     "recipe_failed": {
       "message": "The recipe could not be written: {error}"
     },
+    "day_changed": {
+      "message": "The day was changed from another screen meanwhile. Try again."
+    },
+    "undo_gone": {
+      "message": "The plan has been changed since, so this can't be undone here."
+    },
     "day_not_skipped": {
       "message": "That day is not skipped."
     },
@@ -253,6 +259,9 @@
     },
     "day_not_new": {
       "message": "That dish is not a new dish waiting for approval."
+    },
+    "day_no_dish": {
+      "message": "The day has no dish to write a recipe for."
     },
     "day_not_found": {
       "message": "That day is not in the meal plan."
@@ -277,6 +286,9 @@
     },
     "line_sent": {
       "message": "The item has been sent already: change it on the shopping list."
+    },
+    "line_sent_move": {
+      "message": "The item has been sent already, and the shop didn't take it off the list now, so it was not moved. Try again in a moment."
     },
     "line_not_found": {
       "message": "The item is not on the meal plan's shopping list."
@@ -316,9 +328,6 @@
     },
     "rema_recipes_failed": {
       "message": "REMA 1000's recipes could not be read: {error}"
-    },
-    "nothing_to_restore": {
-      "message": "There is no sent basket to put back."
     },
     "watch_item_required": {
       "message": "Pick a product or write what to watch."
@@ -377,8 +386,26 @@
     "review_needed": {
       "message": "{count} must be checked before the list is sent – see the yellow box at the top of the shopping list."
     },
+    "ai_timeout": {
+      "message": "The AI did not answer within {minutes} minutes"
+    },
+    "no_dinners": {
+      "message": "{reason}, and there are too few recipes to choose from. Choose recipe sites in the settings, or save some recipes"
+    },
+    "store_lost": {
+      "message": "Middagsro's stored settings, allergies among them, can't be read, so it has stopped. Restore a Home Assistant backup. To start over instead, remove Middagsro under Devices & services and add it again."
+    },
     "ai_no_dinners": {
       "message": "The AI answered without dinners for {count} of the days. Your meal plan is not changed. Try again in a moment."
+    },
+    "page_old": {
+      "message": "The page is older than Middagsro. Reload it and look at the dish again."
+    },
+    "dish_changed": {
+      "message": "The day has another dish than the one you saw: {dish} (you saw {shown}). Look at the new dish before saying yes."
+    },
+    "unsafe_changed": {
+      "message": "The item is not what you saw any more: {item} ({why}). Look at it again before you say yes."
     },
     "unsafe_items": {
       "message": "Not sent: {items}. This does not fit the allergies and foods to avoid in your settings. Change the product, or press Behold on it if it is fine."
@@ -415,6 +442,12 @@
     },
     "receipt_login_failed": {
       "message": "Could not fetch receipts: {error}"
+    },
+    "list_unread": {
+      "message": "{shop} doesn't answer, so what got on the list last time can't be seen. Try again in a moment."
+    },
+    "not_saved": {
+      "message": "Middagsro could not save the change on Home Assistant's disk ({error}). Is the disk full? The change is lost after a restart"
     }
   },
   "issues": {

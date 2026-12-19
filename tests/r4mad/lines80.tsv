@@ -1,0 +1,100 @@
+# r4mad: 80 recipe lines (4 pers.) written and labelled before the first run.
+# text	what the product must say (regex on "name / underline", lower case)	need (g, ml or stk; "-" = don't count)
+# Frikadeller med kartoffelsalat
+500 g hakket svinekød	svin|gris	500
+1 løg	løg	1
+1 æg	æg	1
+2 dl mælk	mælk	200
+3 spsk rasp	rasp	30
+1 kg kartofler	kartof	1000
+1 dl mayonnaise	mayonnaise|mayo	100
+1 dl creme fraiche	cr[eè]me fra[iî]che	100
+1 bundt purløg	purløg	-
+# Boller i karry
+600 g hakket kalv og flæsk	kalv	600
+2 spsk karry	karry	-
+40 g smør	smør	40
+3 spsk hvedemel	mel	30
+5 dl hønsebouillon	bouillon|fond	500
+300 g ris	ris	300
+# Stegt flæsk med persillesovs
+800 g stegeflæsk i skiver	flæsk	800
+1 kg nye kartofler	kartof	1000
+5 dl sødmælk	mælk	500
+1 bundt persille	persille	-
+# Chili con carne
+500 g hakket oksekød	okse	500
+2 dåser hakkede tomater	tomat	800
+1 dåse kidneybønner	kidney	400
+1 rød peberfrugt	peberfrugt	1
+2 fed hvidløg	hvidløg	-
+1 tsk spidskommen	spidskommen|kommen	-
+1 dl creme fraiche 18%	cr[eè]me fra[iî]che	100
+# Laksefrikadeller
+400 g laksefilet	laks	400
+2 spsk kapers	kapers	-
+1 citron	citron	1
+2 dl græsk yoghurt	yoghurt	200
+1 agurk	agurk	1
+# Burritos
+8 tortillas	tortilla	8
+400 g kyllingebryst	kylling	400
+200 g revet cheddar	cheddar	200
+1 dåse sorte bønner	bønne	400
+1 avocado	avocado	1
+1 glas salsa	salsa	-
+# Shakshuka
+6 æg	æg	6
+1 dåse flåede tomater	tomat	400
+1 løg	løg	1
+1 tsk røget paprika	paprika	-
+100 g feta	feta	100
+# Caesarsalat
+2 hjertesalater	salat	2
+4 skiver bacon	bacon	-
+100 g parmesan	parmesan|parmigiano|grana	100
+1 baguette	baguette|flute	1
+# Mørbradgryde
+600 g svinemørbrad	mørbrad	600
+250 g champignon	champignon	250
+2,5 dl piskefløde	fløde	250
+1 spsk tomatpuré	tomatpur|tomatkoncentrat	-
+1 spsk dijonsennep	sennep|dijon	-
+# Grøntsagslasagne
+12 lasagneplader	lasagne	-
+2 squash	squash|courgette	2
+1 aubergine	aubergine	1
+250 g ricotta	ricotta	250
+125 g mozzarella	mozzarella	125
+# Fiskefrikadeller
+500 g fiskefars	fiskefars	500
+1 dl remoulade	remoulade	100
+2 gulerødder	gulerød	2
+# Pizza
+25 g gær	gær	25
+500 g hvedemel	hvedemel|mel	500
+1 dl olivenolie	olivenolie|olie	100
+200 g pepperoni	pepperoni	200
+1 dåse tomatsauce	tomat	-
+# Gulerodssuppe
+1 kg gulerødder	gulerød	1000
+1 dåse kokosmælk	kokosmælk	400
+1 stk frisk ingefær	ingefær	-
+1 l grøntsagsbouillon	bouillon|fond	1000
+# Æblekage
+1 kg æbler	æble	1000
+200 g makroner	makron	200
+2,5 dl piskefløde	fløde	250
+100 g sukker	sukker	100
+50 g ribsgelé	ribs|gelé	-
+# Pandekager
+3 dl hvedemel	mel	180
+5 dl mælk	mælk	500
+3 æg	æg	3
+1 glas jordbærsyltetøj	jordbær	-
+# Hakkebøf med bløde løg
+600 g hakket oksekød 8-12%	okse	600
+4 løg	løg	4
+1 dl sovsekulør	kulør|sovse	-
+500 g ærter frost	ærter	500
+4 spsk smør	smør	50

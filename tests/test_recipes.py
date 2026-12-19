@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date
-import json
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -13,8 +12,9 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.middagsro import mealplan as mp, planedit as pe, recipes as rc
-from custom_components.middagsro.storage import clean_settings
+from custom_components.middagsro import planedit as pe, recipes as rc
+from custom_components.middagsro.dishes import household_portions
+from custom_components.middagsro.recipe_page import iso_minutes
 import homeassistant.components.ai_task as ai_task_component  # noqa: F401 - patched in the tests
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -117,19 +117,31 @@ def test_recipe_pages() -> None:
     assert found is not None
     assert found["name"] == "Kylling i karry & ris"
     assert (found["servings"], found["total_minutes"], found["active_minutes"]) == (4, 65, 20)
-    assert found["ingredients"][:3] == ["600 g kyllingebryst", "2 spsk karry", "1 ½ dl fløde"]
-    assert found["steps"] == ["Skær kyllingen.", "Steg den.", "Server med ris."]
+    assert found["ingredients"][:3] == [
+        {"amount": "600 g", "name": "kyllingebryst"},
+        {"amount": "2 spsk", "name": "karry"},
+        {"amount": "1½ dl", "name": "fløde"},
+    ]
+    assert [s["text"] for s in found["steps"]] == [
+        "Skær kyllingen.",
+        "Steg den.",
+        "Server med ris.",
+    ]
     assert found["tip"] == "Mild og god"
     assert rc.parse_recipe_page("<html>ingen opskrift</html>") is None
     veggie = PAGE.replace('"recipeCategory": "Aftensmad"', '"suitableForDiet": "VegetarianDiet"')
+    assert rc.parse_recipe_page(veggie)["type"] == "normal"  # type: ignore[index]  # chicken
+    veggie = veggie.replace("kyllingebryst", "kikærter")
     assert rc.parse_recipe_page(veggie)["type"] == "vegetar"  # type: ignore[index]
     text_steps = PAGE.replace(
         '"recipeInstructions": [', '"recipeInstructions": "Skær.\\nSteg.", "x": ['
     )
-    assert rc.parse_recipe_page(text_steps)["steps"] == ["Skær.", "Steg."]  # type: ignore[index]
-    assert rc._servings(None) == 4
-    assert rc._iso_minutes("P1DT2H") == 1560
-    assert rc._iso_minutes("ca. en time") == 0
+    assert rc.parse_recipe_page(text_steps)["steps"] == [  # type: ignore[index]
+        {"text": "Skær.", "minutes": 0},
+        {"text": "Steg.", "minutes": 0},
+    ]
+    assert iso_minutes("P1DT2H") == 1560
+    assert iso_minutes("ca. en time") == 0
     assert rc.page_text("<style>x</style><p>Hej &amp; velkommen</p>") == "Hej & velkommen"
     assert "SIDENS TEKST" in rc.build_extract_prompt("tekst")
 
@@ -151,14 +163,7 @@ async def test_collection(
     assert (await rc.async_rate(store, new["id"], "favorite"))["favorite"]
     with pytest.raises(ServiceValidationError):
         await rc.async_rate(store, "nope", "like")
-    assert [r["name"] for r in rc.prompt_recipes(store)] == [
-        "Pizza bianca",
-        "Laks med spinat",
-        "Boller i karry",
-    ]
-    assert [r["name"] for r in rc.prompt_recipes(store, ["laks med spinat"])][1] == "Boller i karry"
     assert rc.disliked_names(store) == ["Fiskefrikadeller"]
-    assert rc.ingredient_texts(store.recipes[1]) == ["600 g laksefilet", "250 g spinat"]
     await rc.async_delete_recipe(store, new["id"])
     with pytest.raises(ServiceValidationError):
         await rc.async_delete_recipe(store, new["id"])
@@ -176,16 +181,21 @@ async def test_rating_the_plan(
     # Monday is leftovers of sunday's spaghetti: the spaghetti is rated.
     recipe = await rc.async_rate_day(planner, "p", "2026-10-19", "like")
     assert recipe["name"] == "Spaghetti bolognese"
-    assert recipe["ingredients"] == [{"name": "hakket oksekød", "amount": "500 g"}]
+    # 500 g was for two dinners of 2.9 portions: saved as one dinner, for four.
+    assert household_portions(store.settings) == 2.9
+    assert recipe["ingredients"][0] == {"name": "hakket oksekød", "amount": "345 g"}
+    assert recipe["servings"] == 4
+    day = {"dish": "X", "servings": 4, "makes_leftovers": True,
+           "ingredients": [{"name": "kød", "amount": "800 g"}]}  # fmt: skip
+    single = rc.recipe_from_day(day)  # a freezer plan knows its own servings
+    assert (single["servings"], single["ingredients"][0]["amount"]) == (4, "400 g")
+    day["cooked_for"] = {"portions": 4, "dinners": 2, "amounts": ["1000 g"]}
+    assert rc.recipe_from_day(day, store.settings)["ingredients"][0]["amount"] == "500 g"
     assert (recipe["source"], recipe["times_planned"]) == ("plan", 1)
     plan = store.get_plan("p")
     assert plan is not None
     assert plan["days"][0]["recipe_id"] == recipe["id"]
-    assert rc.day_rating(store, plan["days"][0]) == {
-        "recipe_id": recipe["id"],
-        "rating": "like",
-        "favorite": False,
-    }
+    assert (recipe["rating"], recipe["favorite"]) == ("like", False)
     again = await rc.async_rate_day(planner, "p", "2026-10-18", "favorite")
     assert again is recipe
     assert recipe["favorite"]
@@ -193,7 +203,6 @@ async def test_rating_the_plan(
     await rc.async_save_recipe(store, {"name": "Kyllingewok med broccoli"})
     wok = await rc.async_rate_day(planner, "p", "2026-10-20", "dislike")
     assert wok["ingredients"]
-    assert rc.day_rating(store, {"dish": "Ukendt"})["rating"] is None
     with pytest.raises(ServiceValidationError):
         await rc.async_rate_day(planner, "p", "2026-01-01", "like")
     with pytest.raises(ServiceValidationError):
@@ -231,7 +240,7 @@ async def test_links(
         recipe = await rc.async_import(planner, "https://opskrift.dk/karry")
         assert recipe["id"] is None
         assert (recipe["name"], recipe["source"]) == ("Kylling i karry & ris", "link")
-        assert recipe["ingredients"][2] == {"amount": "1 ½ dl", "name": "fløde"}
+        assert recipe["ingredients"][2] == {"amount": "1½ dl", "name": "fløde"}
         assert planner.store.recipes[0]["id"] == "laks"  # not saved
 
         ai = FakeAI()
@@ -322,71 +331,57 @@ async def test_only_pages_on_the_internet(hass: HomeAssistant) -> None:
 async def test_plans_use_the_collection(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, ai_task: str
 ) -> None:
-    """Liked dishes are offered to the AI, disliked ones are avoided, and Overrask os."""
+    """Liked dishes are among the AI's choices, disliked ones never, and Overrask os."""
     planner = init_integration.runtime_data.planner
-    prompt = mp.build_prompt(
-        settings=clean_settings({"disliked_dishes": ["Leverpostej"]}),
-        dates=[date(2026, 10, 25)],
-        catalog=None,
-        offers=[],
-        favorites_due=[{"id": "f1", "text": "Lasagne"}],
-        favorites_optional=[],
-        recent_dishes=[],
-        own=rc.prompt_recipes(planner.store),
-        disliked=rc.disliked_names(planner.store),
-    )
-    assert "FAMILIENS OPSKRIFTSSAMLING" in prompt
-    assert "laks | ❤️ Laks med spinat | 600 g laksefilet, 250 g spinat" in prompt
-    assert "Leverpostej; Fiskefrikadeller" in prompt
-    surprise = mp.build_prompt(
-        settings=clean_settings({}),
-        dates=[date(2026, 10, 25)],
-        catalog=None,
-        offers=[],
-        favorites_due=[{"id": "f1", "text": "Lasagne"}],
-        favorites_optional=[{"id": "f2", "text": "Pizza"}],
-        recent_dishes=[],
-        own=rc.prompt_recipes(planner.store),
-        surprise=True,
-    )
-    assert "OVERRASK FAMILIEN" in surprise
-    assert "OPSKRIFTSSAMLING" not in surprise
-    assert "Lasagne" not in surprise
-
-    answer = {
-        "days": [
-            {"date": "2026-10-25", "dish": "Laks med spinat", "recipe_id": "laks"},
-            {"date": "2026-10-26", "dish": "Kyllingewok", "recipe_id": "findes-ikke"},
-        ],
-        "shopping": [],
-    }
     prompts: list[str] = []
 
     async def fake(hass: HomeAssistant, **kwargs: Any) -> SimpleNamespace:
         if kwargs["task_name"] == "REMA 1000 madplan":
             prompts.append(kwargs["instructions"])
-            return SimpleNamespace(data=json.loads(json.dumps(answer)))
+            laks = next(
+                (
+                    x.split(" | ")[0]
+                    for x in prompts[-1].splitlines()
+                    if " | Laks med spinat |" in x
+                ),
+                "ny",
+            )
+            return SimpleNamespace(
+                data={
+                    "days": [
+                        {"date": "2026-10-25", "id": laks, "dish": "Tacos"},
+                        {"date": "2026-10-26", "id": "ny", "dish": "Kyllingewok"},
+                    ]
+                }
+            )
         return SimpleNamespace(data=RECIPE)
 
-    await planner.store.async_set_settings({"days": 2})
+    planner.store.plans.clear()
+    await planner.store.async_set_settings({**planner.store.settings, "days": 2})
     planner._get_catalogs = lambda: (None, None)  # no avis known: any week can be made
     with patch("homeassistant.components.ai_task.async_generate_data", new=fake):
         plan = await planner.async_generate(date(2026, 10, 25))
+        shown = prompts[0].split("<data>\n")[1]
+        assert "Laks med spinat" in shown and "familiens favorit" in shown
+        assert "Fiskefrikadeller" not in shown and "❤" not in prompts[0]
         first, second = plan["days"]
-        assert first["recipe_id"] == "laks"
+        assert (first["recipe_id"], first["dish"]) == ("laks", "Laks med spinat")
         assert first["steps"] == [{"text": "Bag laksen.", "minutes": 0}]
-        assert second["recipe_id"] is None
+        assert second["recipe_id"] is None and second["new_dish"]
         assert second["steps"][0]["text"] == "Steg kyllingen."
         assert rc.find_recipe(planner.store, "laks")["times_planned"] == 1  # type: ignore[index]
         assert not plan["surprise"]
 
         planner.async_start_generation(date(2026, 10, 25), surprise=True)
         await planner._task
-    assert "OVERRASK FAMILIEN" in prompts[-1]
+    assert "Overrask familien" in prompts[-1]
+    assert (
+        "Laks med spinat" not in prompts[-1].split("<data>\n")[1]
+    )  # what they know is no surprise
     latest = planner.store.latest_plan
     assert latest is not None
     assert latest["surprise"]
-    assert latest["days"][0]["recipe_id"] is None  # not offered when surprising
+    assert latest["days"][0]["recipe_id"] is None
 
 
 async def test_swap_and_plan_from_the_collection(
@@ -396,21 +391,19 @@ async def test_swap_and_plan_from_the_collection(
     planner = init_integration.runtime_data.planner
     options = {
         "options": [
-            {"dish": "Laks med spinat", "recipe_id": "laks"},
-            {"dish": "Pizza", "recipe_id": "findes-ikke"},
+            {"id": "r1"},
+            {"id": "ny", "dish": "Pizza"},
         ]
     }
-    ai = FakeAI(options=options, items={"add": [], "uses": []})
+    ai = FakeAI(options=options)
     with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
         result = await pe.async_swap_options(planner, "p", "2026-10-20")
         assert [o["recipe_id"] for o in result["options"]] == ["laks", None]
         swap_prompt = ai.prompts["REMA 1000 andre retter"][0]
-        assert "laks | ❤️ Laks med spinat" in swap_prompt
-        assert "Fiskefrikadeller" in swap_prompt  # thumbs down: not suggested
+        assert "r1 | Laks med spinat" in swap_prompt
+        assert "Fiskefrikadeller" not in swap_prompt  # thumbs down: not suggested
         plan = await pe.async_swap_dish(planner, "p", "2026-10-20", result["options"][0])
-        assert (
-            "Familiens egen opskrift bruger: 600 g laksefilet" in ai.prompts["REMA 1000 ny ret"][0]
-        )
+        assert list(ai.prompts) == ["REMA 1000 andre retter"]  # the recipe says what to buy
         tuesday = plan["days"][2]
         assert (tuesday["recipe_id"], tuesday["steps"][0]["text"]) == ("laks", "Bag laksen.")
         assert rc.find_recipe(planner.store, "laks")["times_planned"] == 1  # type: ignore[index]

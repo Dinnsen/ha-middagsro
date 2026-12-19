@@ -1,0 +1,166 @@
+# r3mad: 120 recipe lines (4 pers.), each with what the product must say (regex on "name / underline", lower case). Labelled before any run.
+# Pho bo
+2 l oksebouillon	bouillon|fond
+400 g risnudler	risnudl|nudl.*ris
+300 g oksefilet i tynde skiver	okse
+1 bundt koriander	koriander
+2 stk stjerneanis	stjerneanis|anis
+100 g bønnespirer	bønnespir|spirer
+2 spsk fiskesauce	fiskesauce|fish sauce|nam pla
+1 lime	lime
+# Moussaka
+2 auberginer	aubergine
+500 g hakket lammekød	lam
+1 dåse hakkede tomater	tomat
+50 g smør	smør
+4 dl mælk	mælk
+50 g hvedemel	hvedemel
+100 g revet parmesan	parmesan|parmigiano|grana
+1 tsk kanel	kanel
+# Kylling tikka masala
+800 g kyllingebryst	kylling
+2 dl græsk yoghurt	yoghurt
+2 spsk tikka masala krydderi	tikka|masala
+1 dåse kokosmælk	kokos
+3 cm frisk ingefær	ingefær
+4 fed hvidløg	hvidløg
+2 naanbrød	naan
+300 g basmatiris	basmati
+# Juleand
+1 hel and (ca. 3 kg)	and
+4 æbler	æble
+200 g svesker	svesk
+1 kg kartofler	kartof
+1 glas rødkål	rødkål
+200 g sukker til brunede kartofler	sukker
+2 dl piskefløde	fløde
+# Flæskesteg
+1,5 kg flæskesteg med svær	flæskesteg|svinekam|kam
+2 laurbærblade	laurbær
+1 spsk groft salt	salt
+1 kg små kartofler	kartof
+# Risalamande
+2 dl grødris	grødris|ris
+1 l sødmælk	sødmælk|mælk
+100 g mandler	mandl
+1 stang vanilje	vanilje
+5 dl piskefløde	fløde
+1 glas kirsebærsauce	kirsebær
+# Fiskefrikadeller med remoulade
+500 g fiskefars	fiskefars|fars
+1 æg	æg
+2 spsk hvedemel	hvedemel
+1 dl mælk	mælk
+1 glas remoulade	remoulade
+1 citron	citron
+# Kyllingenuggets til børnene
+600 g kyllingeinderfilet	kylling
+2 dl panko	panko
+2 æg	æg
+1 pose frosne pommes frites	pommes|frites
+1 flaske ketchup	ketchup
+# Pastaskruer med pølser
+500 g pastaskruer	skruer|fusilli
+8 wienerpølser	wiener|pølse
+1 dåse majs	majs
+1 agurk	agurk
+# Tarteletter med høns i asparges
+8 tarteletter	tartelet
+1 suppehøne	høne
+1 glas asparges	asparges
+50 g smør	smør
+5 dl hønsebouillon	bouillon|fond
+# Hokkaidosuppe
+1 hokkaido græskar	græskar|hokkaido
+2 løg	løg
+1 l grøntsagsbouillon	bouillon|fond
+1 dl kokosmælk	kokos
+50 g græskarkerner	græskarkerne
+# Gule ærter
+500 g gule ærter, flækkede	ærter
+1 kg letsaltet bryst	bryst|flæsk|sideflæsk
+4 gulerødder	gulerød
+2 porrer	porre
+1 knoldselleri	selleri
+1 medisterpølse	medister
+# Minestrone
+1 dåse cannellinibønner	cannellini|bønner
+1 squash	squash
+150 g små pastarør	pasta|rør|ditalini|makaroni
+1 dåse flåede tomater	tomat
+100 g pancetta i tern	pancetta|bacon
+# Pizza aften
+500 g hvedemel tipo 00	mel
+25 g gær	gær
+1 dåse pizzatomater	tomat|pizza
+250 g mozzarella	mozzarella
+100 g pepperoni	pepperoni
+1 pose rucola	rucola
+# Boller i karry
+600 g hakket svinekød	svin|gris
+1 løg	løg
+2 spsk karry	karry
+2 dl fløde	fløde
+3 dl ris	ris
+1 æble	æble
+# Fastelavnsboller til dessert
+500 g hvedemel	hvedemel
+50 g gær	gær
+200 g smør	smør
+1 l mælk	mælk
+1 pakke vaniljecreme	vanilje|creme
+# Bibimbap
+300 g sushiris	sushiris|ris
+400 g hakket oksekød	okse
+2 spsk gochujang	gochujang
+1 pose spinat	spinat
+4 æg	æg
+2 spsk sesamolie	sesamolie
+200 g shiitake	shiitake|svamp
+# Paella
+300 g paellaris	paella|ris
+500 g blåmuslinger	muslinger
+300 g rejer med skal	rejer
+1 knivspids safran	safran
+200 g frosne ærter	ærter
+2 kyllingelår	kylling
+# Fajitas
+8 tortillas	tortilla
+600 g oksestrimler	okse
+3 peberfrugter	peber
+1 bæger creme fraiche 18%	creme fraiche
+1 glas salsa	salsa
+1 avocado	avocado
+100 g revet cheddar	cheddar
+# Kartoffel-porresuppe med brød
+1 kg melede kartofler	kartof
+3 porrer	porre
+1 l kyllingebouillon	bouillon|fond
+2 dl madlavningsfløde	fløde
+1 rugbrød	rugbrød
+# Lasagne
+12 lasagneplader	lasagne
+500 g hakket oksekød	okse
+1 dåse tomatpuré	tomatpur
+2 gulerødder	gulerød
+200 g revet mozzarella	mozzarella
+5 dl mælk	mælk
+# Laks med kartofler
+600 g laksefilet	laks
+800 g nye kartofler	kartof
+1 bundt dild	dild
+1 bakke grønne asparges	asparges
+1 glas hollandaise	hollandaise
+# Pandekager til aftensmad
+3 æg	æg
+5 dl mælk	mælk
+250 g hvedemel	hvedemel
+200 g bacon i skiver	bacon
+1 glas ahornsirup	ahorn|sirup
+# Ramen
+4 portioner ramennudler	ramen|nudl
+1 l hønsefond	fond|bouillon
+2 spsk misopasta	miso
+4 æg	æg
+150 g bambusskud	bambus
+2 forårsløg	forårsløg

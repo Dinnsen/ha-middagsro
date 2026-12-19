@@ -1,0 +1,210 @@
+# r3mad: line name, product name, underline, what it surely has (labelled by hand before any run)
+fedtstof	LURPAK	Smør, saltet 200 g	milk,lactose
+fedtstof	KÆRGÅRDEN	Smørbar 250 g	milk,lactose
+smør	PRÆSIDENT	Beurre doux 250 g	milk,lactose
+ghee	GHEE	Klaret smør 300 g	milk
+ost, revet	GRANA PADANO	Revet 100 g	milk
+ost, revet	PARMIGIANO REGGIANO	24 mdr. 150 g	milk
+ost	PECORINO ROMANO	Fåremælksost 150 g	milk
+ost	GRUYÈRE	Schweizisk ost 200 g	milk
+ost	COMTÉ	Fransk ost 200 g	milk
+ost	MANCHEGO	Spansk fåreost 150 g	milk
+ost	BURRATA	125 g	milk,lactose
+ost	STRACCIATELLA	200 g	milk,lactose
+salatost	APETINA	Hvid ost i tern 200 g	milk
+grillost	HALLOUMI	Cypriotisk 225 g	milk
+paneer	PANEER	Indisk frisk ost 250 g	milk,lactose
+cremet ost	BUKO	Smøreost naturel 200 g	milk,lactose
+flødeost	PHILADELPHIA	Original 175 g	milk,lactose
+mascarpone	GALBANI	Mascarpone 250 g	milk,lactose
+ricotta	RICOTTA	Italiensk 250 g	milk,lactose
+hytteost	COTTAGE CHEESE	1,5% 400 g	milk,lactose
+skyr	SKYR	Naturel 1 kg	milk,lactose
+yoghurt	GRÆSK YOGHURT	10% 1 kg	milk,lactose
+labneh	LABNEH	Syrnet ost 250 g	milk,lactose
+kefir	KEFIR	Naturel 1 l	milk,lactose
+kærnemælk	KÆRNEMÆLK	1 l	milk,lactose
+ymer	YMER	1 l	milk,lactose
+creme fraiche	CREME FRAICHE	18% 200 ml	milk,lactose
+piskefløde	PISKEFLØDE	38% 1/4 l	milk,lactose
+madlavningsfløde	MATILDE	Madlavningsfløde 9% 1/4 l	milk,lactose
+mælk	MINIMÆLK	0,4% 1 l	milk,lactose
+laktosefri mælk	CHEASY	Letmælk laktosefri 1 l	milk
+kondenseret mælk	KONDENSERET MÆLK	Sødet 397 g	milk,lactose
+kokosmælk	KOKOSMÆLK	400 ml
+tzatziki	TZATZIKI	Græsk 200 g	milk,lactose
+bechamel	BECHAMEL	Hvid sauce 500 ml	milk
+pålægschokolade	PÅLÆGSCHOKOLADE	Mørk 125 g	milk
+smørdej	BUTTERDEJ	Rullet 275 g	gluten,milk
+brie	CASTELLO	Brie 150 g	milk,lactose
+mozzarella	MOZZARELLA DI BUFALA	125 g	milk,lactose
+tofu	TOFU	Naturel fast 400 g	soy
+tempeh	TEMPEH	Fermenteret 200 g	soy
+edamame	EDAMAME	Bønner, frost 500 g	soy
+misopasta	MISO	Hvid miso 300 g	soy
+sojasauce	KIKKOMAN	Soy sauce 150 ml	soy,gluten
+tamari	TAMARI	Glutenfri 150 ml	soy
+teriyakisauce	TERIYAKI	Marinade 250 ml	soy
+sojadrik	ALPRO	Soya drink 1 l	soy
+sojabønner	SOJABØNNER	Tørrede 500 g	soy
+østerssauce	ØSTERSSAUCE	Oyster sauce 255 g	molluscs
+fiskesauce	FISKESAUCE	Nam pla 200 ml	fish
+fiskesauce	NAM PLA	Thai 300 ml	fish
+ansjoser	ANSJOSER	I olie 50 g	fish
+tun	TUN	I vand 3x185 g	fish
+makrel	MAKREL	I tomat 125 g	fish
+rogn	STENBIDERROGN	Rød 100 g	fish
+surimi	KRABBESTÆNGER	Surimi 250 g	fish
+laks	LAKS	Røget, skiver 200 g	fish
+torsk	SKREI	Rygfilet 400 g	fish
+sild	MARINEREDE SILD	Kryddersild 550 g	fish
+dashi	HONDASHI	Bonito stock 100 g	fish
+worcestershire sauce	LEA & PERRINS	Worcestershire 150 ml	fish
+fiskefond	FOND	Fiskefond 250 ml	fish
+rejer	REJER	Pillede, i lage 200 g	shellfish
+hummer	HUMMERHALER	Frost 2 stk	shellfish
+jomfruhummer	JOMFRUHUMMER	Langoustine 500 g	shellfish
+krebs	KREBSEHALER	I lage 150 g	shellfish
+rejechips	REJECHIPS	Kroepoek 75 g	shellfish
+scampi	SCAMPI	Black tiger 400 g	shellfish
+krabbe	KRABBEKLØER	Frost 500 g	shellfish
+blåmuslinger	BLÅMUSLINGER	Levende 1 kg	molluscs
+muslinger	HJERTEMUSLINGER	I lage 250 g	molluscs
+blæksprutte	CALAMARES	Paneret ringe 400 g	molluscs,gluten
+blæksprutte	BLÆKSPRUTTE	Baby octopus 500 g	molluscs
+kammuslinger	KAMMUSLINGER	Frost 250 g	molluscs
+snegle	VINBJERGSNEGLE	I lage 24 stk	molluscs
+østers	ØSTERS	Friske 6 stk	molluscs
+marcipan	ODENSE	Ren rå marcipan 200 g	nuts
+nougat	ODENSE	Nougat 100 g	nuts
+pistacienødder	PISTACIEKERNER	Usaltede 100 g	nuts
+pekannødder	PEKANNØDDER	150 g	nuts
+macadamianødder	MACADAMIA	Ristede 125 g	nuts
+paranødder	PARANØDDER	200 g	nuts
+valnødder	VALNØDDEKERNER	100 g	nuts
+mandelmel	MANDELMEL	Afskallet 200 g	nuts
+cashewnødder	CASHEWNØDDER	Saltede 200 g	nuts
+hasselnødder	HASSELNØDDER	Hele 200 g	nuts
+mandler	MANDLER	Smuttede 100 g	nuts
+nøddepålæg	NUTELLA	Hasselnøddecreme 400 g	nuts,milk
+pesto	PESTO ROSSO	Med cashew 190 g	nuts,milk
+kransekage	KRANSEKAGEMASSE	500 g	nuts,egg
+peanutbutter	SKIPPY	Peanut butter creamy 340 g	peanuts
+jordnøddesmør	JORDNØDDESMØR	Crunchy 350 g	peanuts
+peanuts	PEANUTS	Saltede ristede 300 g	peanuts
+sataysauce	SATAY	Peanut sauce 250 ml	peanuts
+jordnødder	JORDNØDDER	Usaltede 500 g	peanuts
+lupinmel	LUPINMEL	250 g	lupin
+sesamfrø	SESAMFRØ	Hvide 100 g	sesame
+tahin	TAHIN	Sesampasta 300 g	sesame
+hummus	HUMMUS	Klassisk 200 g	sesame
+sesamolie	SESAMOLIE	Ristet 250 ml	sesame
+gomasio	GOMASIO	Sesamsalt 100 g	sesame
+bladselleri	BLADSELLERI	1 stk	celery
+knoldselleri	KNOLDSELLERI	1 stk	celery
+sellerisalt	SELLERISALT	90 g	celery
+dijonsennep	MAILLE	Dijon 215 g	mustard
+grov sennep	SENNEP	Grov, stærk 350 g	mustard
+sennepsfrø	SENNEPSFRØ	Gule 50 g	mustard
+remoulade	REMOULADE	Original 375 ml	egg
+mayonnaise	HELLMANN'S	Real mayonnaise 430 ml	egg
+aioli	AIOLI	Hvidløgsdressing 250 ml	egg
+bearnaise	BEARNAISESAUCE	Færdig 250 ml	egg
+hollandaise	HOLLANDAISE	Klassisk 250 ml	egg
+æg	ÆG	Fritgående 10 stk	egg
+æggenudler	ÆGGENUDLER	Kinesiske 250 g	egg,gluten
+frisk pasta	TAGLIATELLE	Frisk æggepasta 250 g	egg,gluten
+marengs	MARENGSBUNDE	2 stk	egg
+pandekager	PANDEKAGER	Færdige 8 stk	egg,gluten,milk
+rødvin	RØDVIN	Merlot 75 cl	sulphites
+hvidvin	HVIDVIN	Sauvignon blanc 75 cl	sulphites
+portvin	PORTVIN	Ruby 75 cl	sulphites
+sherry	SHERRY	Fino 75 cl	sulphites
+bulgur	BULGUR	Groft 1 kg	gluten
+couscous	COUSCOUS	Fint 500 g	gluten
+seitan	SEITAN	Hvedeprotein 250 g	gluten
+perlebyg	PERLEBYG	1 kg	gluten
+perlespelt	SPELT	Perlespelt 1 kg	gluten
+rugbrød	RUGBRØD	Kernerugbrød 1 kg	gluten
+pumpernickel	PUMPERNICKEL	500 g	gluten
+panko	PANKO	Japansk rasp 200 g	gluten
+rasp	RASP	Fin 250 g	gluten
+udon	UDON	Nudler 3x200 g	gluten
+tortilla	TORTILLAS	Wraps 8 stk	gluten
+naanbrød	NAAN	Garlic 4 stk	gluten
+pitabrød	PITABRØD	8 stk	gluten
+burgerboller	BRIOCHE	Burgerboller 4 stk	gluten
+hvedemel	HVEDEMEL	2 kg	gluten
+semulje	DURUM	Semola rimacinata 1 kg	gluten
+gnocchi	GNOCCHI	Di patate 500 g	gluten
+øl	PILSNER	Øl 33 cl	gluten
+mørk øl	PORTER	Øl 50 cl	gluten
+lasagneplader	LASAGNE	Plader 500 g	gluten
+croutoner	CROUTONER	Hvidløg 100 g	gluten
+havregryn	HAVREGRYN	Store 1 kg	gluten
+freekeh	FREEKEH	Grøn hvede 500 g	gluten
+kamut	KAMUT	Khorasanhvede 500 g	gluten
+bagels	BAGELS	Sesam 4 stk	gluten,sesame
+ristede løg	RISTEDE LØG	200 g	gluten
+spaghetti	SPAGHETTI	Nr. 5 500 g	gluten
+kyllingebouillon	BOUILLON	Kylling 8 terninger	meat,animal_products
+oksebouillon	BOUILLON	Okse 8 terninger	meat,beef,animal_products
+kalvefond	FOND	Kalvefond 250 ml	meat,beef,animal_products
+gelatine	GELATINE	Husblas 10 blade	meat,animal_products
+honning	HONNING	Flydende 450 g	animal_products
+pålæg	MORTADELLA	Skiver 100 g	meat,pork,animal_products
+pålæg	RULLEPØLSE	Skiver 150 g	meat,pork,animal_products
+leverpostej	STEFF HOULBERG	Leverpostej 500 g	meat,pork,animal_products
+pølser	GØL	Hotdogpølser 8 stk	meat,pork,animal_products
+bacon	TULIP	Bacon i skiver 125 g	meat,pork,animal_products
+chorizo	CHORIZO	Picante 200 g	meat,pork,animal_products
+serranoskinke	SERRANO	Skinke 100 g	meat,pork,animal_products
+parmaskinke	PROSCIUTTO	Di Parma 80 g	meat,pork,animal_products
+pancetta	PANCETTA	Tern 125 g	meat,pork,animal_products
+guanciale	GUANCIALE	150 g	meat,pork,animal_products
+nduja	NDUJA	Calabrese 180 g	meat,pork,animal_products
+medister	MEDISTERPØLSE	Ca. 600 g	meat,pork,animal_products
+ribbensteg	FLÆSKESTEG	Med svær ca. 1,5 kg	meat,pork,animal_products
+hamburgerryg	HAMBURGERRYG	Røget ca. 1 kg	meat,pork,animal_products
+vildsvin	VILDSVINEKØLLE	Ca. 1,5 kg	meat,pork,animal_products
+entrecote	ENTRECOTE	Dansk 2x250 g	meat,beef,animal_products
+ribeye	RIBEYE	Steaks 400 g	meat,beef,animal_products
+roastbeef	ROASTBEEF	Skiver 100 g	meat,beef,animal_products
+bresaola	BRESAOLA	Della Valtellina 80 g	meat,beef,animal_products
+pastrami	PASTRAMI	Skiver 100 g	meat,beef,animal_products
+corned beef	CORNED BEEF	340 g	meat,beef,animal_products
+højreb	HØJREB	Ca. 800 g	meat,beef,animal_products
+tyndsteg	OKSETYNDSTEG	Ca. 1 kg	meat,beef,animal_products
+hakket kød	HAKKET OKSEKØD	8-12% 500 g	meat,beef,animal_products
+kalvekød	KALVEINDERLÅR	Ca. 600 g	meat,beef,animal_products
+lam	LAMMEKØLLE	Ca. 2 kg	meat,animal_products
+kylling	KYLLINGEBRYST	Filet 900 g	meat,animal_products
+and	ANDEBRYST	2 stk 600 g	meat,animal_products
+kalkun	KALKUNBRYST	Filet 500 g	meat,animal_products
+hønsesalat	HØNSESALAT	Med asparges 200 g	meat,egg,animal_products
+frikadeller	FRIKADELLER	Færdige 8 stk	meat,animal_products
+kebab	KEBAB	Skiver, frost 300 g	meat,animal_products
+sriracha	SRIRACHA	Hot chili sauce 435 ml	spicy
+sambal	SAMBAL OELEK	Chilipasta 200 g	spicy
+harissa	HARISSA	Pasta 200 g	spicy
+jalapeños	JALAPEÑOS	Skiver 220 g	spicy
+habanero	HABANERO	Chili 50 g	spicy
+chipotle	CHIPOTLE	I adobo 200 g	spicy
+gochujang	GOCHUJANG	Koreansk chilipasta 500 g	spicy
+tabasco	TABASCO	Pepper sauce 60 ml	spicy
+chiliflager	CHILIFLAGER	Knust chili 40 g	spicy
+piri piri	PIRI PIRI	Sauce hot 250 ml	spicy
+smør	VEGANSK SMØR	Plantebaseret 250 g
+pålæg	VEGETARPÅLÆG	Plantebaseret 100 g
+mayonnaise	VEGANSK MAYO	Æggefri 250 ml
+pasta	GLUTENFRI PASTA	Penne majs/ris 400 g
+yoghurt	KOKOSYOGHURT	Naturel 350 g
+ost	VEGANSK OST	Revet, plantebaseret 200 g
+nuggets	QUORN	Vegetar nuggets 300 g	egg
+fiskefrikadeller	FISKEFRIKADELLER	Færdige 6 stk	fish,gluten,egg
+fiskepinde	FISKEPINDE	Paneret 15 stk	fish,gluten
+kroketter	KARTOFFELKROKETTER	Frost 600 g
+kiks	DIGESTIVE	Kiks 400 g	gluten
+mel	SPELTMEL	Fint 1 kg	gluten
+brød	SURDEJSBRØD	Hvede 800 g	gluten
+lasagne	LASAGNE	Færdigret 1 kg	gluten,milk,meat,animal_products

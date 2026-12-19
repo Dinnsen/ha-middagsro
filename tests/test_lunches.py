@@ -11,19 +11,14 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.middagsro import mealplan as mp
+from custom_components.middagsro import mealplan as mp, needs
 from custom_components.middagsro.const import DOMAIN
-from custom_components.middagsro.inventory import (
-    FreezerInventory,
-    apply_inventory,
-    inventory,
-    prompt_items,
-    surplus,
-)
+from custom_components.middagsro.inventory import FreezerInventory, inventory, prompt_items, surplus
 from custom_components.middagsro.lunches import (
     async_days_off,
     async_lunches,
     clean_ideas,
+    fallback_ideas,
     lunch_prompt,
     must_have_lines,
 )
@@ -33,7 +28,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .conftest import make_plan
-from .test_mealplan import SETTINGS, SHOPPING, START, FakeAI, _generate, ai_answer
+from .test_mealplan import SETTINGS, START, FakeAI, _generate, ai_answer
 
 CALENDAR = "calendar.skole"
 
@@ -121,10 +116,10 @@ def test_weekly_item_lines_follow_the_packed_lunches() -> None:
 
 def test_lunch_prompt_and_ideas() -> None:
     lunch = {"count": 2, "days": ["a", "b"], "off": [], "lunches": 4, "usual_days": 5}
-    text = lunch_prompt({"lunch_ideas": False}, lunch)
-    assert "4 madpakker" in text
-    assert "lunch_ideas" not in text
-    assert "lunch_ideas" in lunch_prompt({"lunch_ideas": True}, lunch)
+    assert lunch_prompt({"lunch_ideas": False}, lunch) == ""  # nothing for the AI to do
+    have = [{"name": "Leverpostej", "group": "madpakker"}, {"name": "Kaffe"}]
+    text = lunch_prompt({"lunch_ideas": True, "must_haves": have}, lunch)
+    assert "lunch_ideas" in text and "Leverpostej" in text and "Kaffe" not in text
     assert lunch_prompt({}, None) == ""
     assert lunch_prompt({}, {**lunch, "lunches": 0}) == ""
     assert clean_ideas("ikke en liste") == []
@@ -148,6 +143,17 @@ async def test_days_off_from_the_calendar(hass: HomeAssistant) -> None:
     off = await async_days_off(hass, CALENDAR, week)
     assert off == {date(2026, 10, 19), date(2026, 10, 20), date(2026, 10, 23)}
     assert await async_days_off(hass, "", week) == set()
+
+
+def test_ideas_without_the_ai() -> None:
+    """Last night's dinner where there was one, and bread otherwise."""
+    dinner = {"date": "2026-10-19", "dish": "Frikadeller", "type": "normal", "ingredients": [{}]}
+    lunch = {"days": ["2026-10-20", "2026-10-21", "2026-10-22"]}
+    assert fallback_ideas({"days": [dinner]}, lunch) == [
+        "Rest af Frikadeller fra aftenen før, og grønt i stave",
+        "Rugbrød med pålæg, og grønt i stave",
+    ]
+    assert fallback_ideas({"days": []}, None) == []
 
 
 async def test_days_off_calendar_that_fails(hass: HomeAssistant) -> None:
@@ -196,16 +202,15 @@ async def test_plan_with_packed_lunches(
         }
     )  # fmt: skip
     dates = mp.plan_dates(START, 7, set())
-    answer = {**ai_answer(dates, SHOPPING), "lunch_ideas": ["Rugbrød med frikadelle", ""]}
+    answer = {**ai_answer(dates), "lunch_ideas": ["Rugbrød med frikadelle", "Majskiks med ost", ""]}
     ai = FakeAI(json.dumps(answer))  # type: ignore[arg-type]
     await _generate(planner, ai)
     plan = store.latest_plan
     assert plan is not None
-    assert "8 madpakker" in ai.prompts[0]
-    assert "lunch_ideas" in ai.prompts[0]
+    assert "lunch_ideas" in ai.prompts[0] and "Pikantost" in ai.prompts[0]
     assert plan["lunch"]["lunches"] == 8
     assert plan["lunch"]["off"] == ["2026-10-21"]
-    assert plan["lunch_ideas"] == ["Rugbrød med frikadelle"]
+    assert plan["lunch_ideas"] == ["Majskiks med ost"]  # the family can't have gluten
     weekly = [line for line in plan["shopping"] if line.get("must_have")]
     bread, milk, other, cheese = weekly
     assert (bread["amount"], bread["packages"], bread["category"]) == (2.0, 2, "Madpakker")
@@ -430,12 +435,25 @@ def test_used_weekly_items_take_from_the_pantry() -> None:
             "must_have": True, "use_mode": "week"}  # fmt: skip
     coffee = {"id": "c", "name": "Kaffe", "search": "kaffe", "amount": 1, "unit": "pk",
               "must_have": True}  # fmt: skip
-    plan = {"shopping": [milk, coffee]}
+    plan: dict[str, Any] = {"shopping": [milk, coffee], "days": []}
     stock = [{"id": "s", "name": "Letmælk", "amount": 2000, "unit": "ml"},
              {"id": "k", "name": "Kaffe", "amount": 1, "unit": "stk"}]  # fmt: skip
-    assert apply_inventory(plan, stock)
-    assert milk["amount"] == 3500
-    assert coffee["amount"] == 1
+    plan.update(use_freezer=True, inventory_snapshot=stock)
+    for _ in range(2):  # once, however often the plan is changed
+        needs.arrange(plan, {})
+        assert milk["amount"] == 3500
+        assert coffee["amount"] == 1
+        assert plan["freezer_used"] == [{**stock[0], "amount": 2000}]
+    # All of it is there: left out, as when the family says so.
+    cocoa = {**milk, "id": "x", "amount": 1000, "name": "Kakao", "search": "kakao"}
+    del cocoa["stock_taken"]
+    plan["shopping"].append(cocoa)
+    plan["inventory_snapshot"] = [
+        *stock,
+        {"id": "z", "name": "Kakao", "amount": 2000, "unit": "ml"},
+    ]
+    needs.arrange(plan, {})
+    assert cocoa["have"] and cocoa["skipped"]
 
 
 async def test_lunches_of_a_generated_plan_without_lunches(
@@ -444,10 +462,10 @@ async def test_lunches_of_a_generated_plan_without_lunches(
     """Without packed lunches the plan has none, and the prompt says nothing of them."""
     planner = init_integration.runtime_data.planner
     dates = mp.plan_dates(START, 7, set())
-    ai = FakeAI(json.dumps({**ai_answer(dates, SHOPPING), "lunch_ideas": ["Æg"]}))  # type: ignore[arg-type]
+    ai = FakeAI(json.dumps({**ai_answer(dates), "lunch_ideas": ["Æg"]}))  # type: ignore[arg-type]
     await _generate(planner, ai)
     plan = init_integration.runtime_data.store.latest_plan
     assert plan is not None
     assert plan["lunch"] is None
     assert plan["lunch_ideas"] == []
-    assert "madpakker" not in ai.prompts[0]
+    assert "MADPAKKER" not in ai.prompts[0]

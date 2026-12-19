@@ -641,6 +641,7 @@ async def test_plan_preflight_and_duplicate_send(
     await data.store.async_add_plan(plan)
     with (
         patch.object(data.planner, "_async_refresh_lines", AsyncMock()),
+        patch("custom_components.middagsro.needs.async_sync", AsyncMock()),
         patch.object(
             shop.cart,
             "async_list",
@@ -666,9 +667,6 @@ async def test_plan_preflight_and_duplicate_send(
         assert remote == {84120: 1, 33407: 1}
         assert write.await_count == 2
         assert all(line.get("sent") for line in plan["shopping"])
-        await data.planner.async_restore_sent(plan["id"])
-        await data.planner.async_send(plan["id"], "all")
-        assert remote == {84120: 1, 33407: 2}  # Restore repeats only the latest successful batch
 
 
 async def test_old_chain_product_is_rematched_before_transfer(

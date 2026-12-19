@@ -8,16 +8,22 @@ from datetime import date, datetime, timedelta
 import logging
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryError,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+)
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .api import Catalog, RemaAuthError, RemaClient, RemaError, is_offer_avis
+from .api import TJEK_DEALER_ID, Catalog, RemaAuthError, RemaClient, RemaError, is_offer_avis
 from .bilka import BILKA_ID
 from .bilka_cart import CONF_PICKUP
 from .budget import async_sync_receipts
@@ -32,6 +38,7 @@ from .coordinator import (
 from .etilbud import etilbud_list
 from .favorites import FavoriteOffers
 from .inventory import inventory
+from .kept_links import prepare as prepare_links, refresh_rema
 from .login_helper import browser_login
 from .mealplan import MealPlanner, signal_plans_updated
 from .migrate import async_migrate
@@ -39,7 +46,8 @@ from .nemlig import NEMLIG_ID, new_session_kwargs
 from .panel import async_register_panel, async_unregister_panel
 from .phone import async_flush as async_flush_phone
 from .services import async_setup_services
-from .storage import STORE_VERSION, RemaPlanStore
+from .sites import STORES as RECIPE_STORES
+from .storage import STORE_VERSION, RemaPlanStore, StoreLostError
 from .store_client import REMA, BilkaStoreClient, NemligStoreClient, StoreClient, store_of
 from .store_selection import selection
 from .watch import CHECK_EVERY as WATCH_CHECK_EVERY, async_check as async_watch_check
@@ -47,6 +55,7 @@ from .websocket import async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
 _SEND_WAIT = 30
+LIST_RETRY_EVERY = timedelta(minutes=20)
 
 PLATFORMS: list[Platform] = [
     Platform.BUTTON,
@@ -136,8 +145,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
             translation_placeholders={"error": str(err)},
         ) from err
 
-    store = RemaPlanStore(hass, entry.entry_id)
-    await store.async_load()
+    # The shop's id on Tjek: what the family said yes to is kept by shop and product.
+    store = RemaPlanStore(hass, entry.entry_id, getattr(client, "dealer_id", TJEK_DEALER_ID))
+    try:
+        await store.async_load()
+    except StoreLostError as err:
+        raise ConfigEntryError(translation_domain=DOMAIN, translation_key="store_lost") from err
     store.prices = client.has_prices
 
     shopping_list = RemaShoppingListCoordinator(hass, entry, client)
@@ -199,6 +212,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
         shopping_list.async_add_items,
         shopping_list.async_take_items,
     )
+    store.shop = planner.shop
+    prepare_links(store, planner.shop)
     if store_id == BILKA_ID and entry.data.get("bilka_rematch"):
         # Keep history intact; old product matches must be checked before send.
         for plan in [*store.plans, *store.freezer_plans]:
@@ -256,6 +271,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
     entry.async_on_unload(planner.async_cancel)
     # REMA's own recipes, read slowly into Home Assistant (rema_catalog.py).
     await planner.rema_catalog.async_load()
+    planner.rema_catalog.refreshed = lambda fresh: refresh_rema(store, fresh)
     planner.rema_catalog.async_start()
     entry.async_on_unload(planner.rema_catalog.async_stop)
 
@@ -273,8 +289,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
         await async_flush_phone(planner, now)
 
     entry.async_on_unload(async_track_time_interval(hass, _flush_held, timedelta(minutes=1)))
+
+    # What a shop didn't take off or put on (it didn't answer) is tried again.
+    async def _retry_lists(_now: datetime) -> None:
+        await planner.async_retry_lists()
+
+    entry.async_on_unload(async_track_time_interval(hass, _retry_lists, LIST_RETRY_EVERY))
+    # Also soon after a start: a household saved just before the power went (storage.py).
+    entry.async_on_unload(async_call_later(hass, 90, _retry_lists))
     entry.async_on_unload(async_call_later(hass, 120, _check_watch))
+    # Saved in another shop while this one was starting (its first refresh waits for the
+    # network): it takes the newest family before anything is sent (store_selection).
+    from .store_selection import async_join_family  # noqa: PLC0415
+
+    await async_join_family(hass, entry.entry_id, store)
     planner.async_restore_sends()
+    entry.async_create_task(hass, planner.async_name_sent(), eager_start=False)
+    await planner.async_tell_interrupted()
     # The shared list in eTilbudsavis, if the family has logged in there (etilbud.py).
     await etilbud_list(hass).async_load()
     entry.async_on_unload(
@@ -285,6 +316,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
     await async_register_panel(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _offers_updated()
+
+    async def _join_again(_now: Any = None) -> None:
+        if entry.state is ConfigEntryState.LOADED:
+            await async_join_family(hass, entry.entry_id, store)
+
+    await async_join_family(hass, entry.entry_id, store)  # a save in between
+    entry.async_on_unload(async_call_later(hass, 1, _join_again))
     return True
 
 
@@ -298,10 +336,16 @@ async def async_remove_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> Non
         ("list", 1),
         ("bilka_transfers", 1),
         ("nemlig_transfers", 1),
+        ("rema_recipes", 1),
+        ("broken", 1),
+        ("known", 1),
+        ("declarations", 1),
     ):
         await Store(hass, version, f"{DOMAIN}.{entry.entry_id}.{name}").async_remove()
     if not hass.config_entries.async_entries(DOMAIN):
         await etilbud_list(hass).async_remove()
+        for name in RECIPE_STORES:
+            await Store(hass, 1, f"{DOMAIN}.{name}").async_remove()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool:
@@ -310,6 +354,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> boo
         # A send on its way is finished first, or nobody knows what got there.
         async with asyncio.timeout(_SEND_WAIT), entry.runtime_data.planner._send_lock:
             pass
+    entry.runtime_data.store.declarations.stop()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded and not [
         e for e in hass.config_entries.async_loaded_entries(DOMAIN) if e.entry_id != entry.entry_id

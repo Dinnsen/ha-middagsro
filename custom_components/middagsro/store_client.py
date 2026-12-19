@@ -235,6 +235,10 @@ class StoreClient(RemaClient):
         """No nutrition tables."""
         return {}
 
+    async def async_get_declarations(self, product_ids: list[int]) -> dict[int, str]:
+        """No ingredient texts: the products are judged by their names."""
+        return {}
+
     async def async_get_recipes(self, **kwargs: Any) -> dict[str, Any]:
         """REMA's recipes need a REMA account."""
         return {}

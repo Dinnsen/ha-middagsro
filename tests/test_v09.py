@@ -3,7 +3,6 @@ changing shopping items and the health summary."""
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -11,7 +10,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.middagsro import health as hl, mealplan as mp, planedit as pe
+from custom_components.middagsro import health as hl, mealplan as mp, needs, planedit as pe
 from custom_components.middagsro.api import RemaError
 from custom_components.middagsro.storage import clean_settings, ensure_line_ids
 import homeassistant.components.ai_task as ai_task_component  # noqa: F401 - patched in the tests
@@ -57,27 +56,10 @@ def test_prompts_use_rules_and_nutrition() -> None:
         }
     )
     plan = make_plan(start="2026-10-12")
-    prompt = mp.build_prompt(
-        settings=settings,
-        dates=[date(2026, 10, 12)],
-        catalog=None,
-        offers=[],
-        favorites_due=[],
-        favorites_optional=[],
-        recent_dishes=[],
-    )
-    assert "FAMILIENS FASTE REGLER" in prompt
-    assert prompt.index("FAMILIENS FASTE REGLER") < prompt.index("Vegetarretter")
-    assert "- Altid frisk broccoli til laks" in prompt
-    assert "800-900 kcal pr. voksenportion" in prompt
-    assert "40 % protein, 35 % kulhydrat og 25 % fedt" in prompt
     recipe = mp.build_recipe_prompt(settings=settings, day=plan["days"][0], plan=plan)
     assert "Altid frisk broccoli til laks" in recipe
     assert "Juster mængderne" in recipe
     assert '"nutrition"' in recipe
-    swap = pe.build_swap_prompt(settings=settings, plan=plan, day=plan["days"][0], offer_lines=[])
-    assert "Altid frisk broccoli til laks" in swap
-    assert "800-900 kcal" in swap
     assert mp.nutrition_target(clean_settings({})) is None
 
 
@@ -101,8 +83,9 @@ def test_line_ids() -> None:
     assert all(line.get("id") for line in plan["shopping"][1:3])
 
 
-def test_own_lines() -> None:
-    """A dish's own items, by its items or (older plans) its ingredients' names."""
+def test_day_lines() -> None:
+    """A dish's items: what its lines are for, or (older plans) its items' or ingredients'
+    names."""
     plan = make_plan(start="2026-10-18")
     ensure_line_ids(plan)
     ids = {line["name"]: line["id"] for line in plan["shopping"]}
@@ -110,12 +93,16 @@ def test_own_lines() -> None:
     # Older plan: by ingredients. Both dishes use hakket oksekød (make_plan).
     sunday["ingredients"] = [{"name": "hakket oksekød"}, {"name": "spaghetti"}]
     tuesday["ingredients"] = [{"name": "hakket oksekød"}, {"name": "frisk persille"}]
-    assert pe.own_lines(plan, sunday) == {ids["Spaghetti"]}
-    assert pe.own_lines(plan, tuesday) == {ids["Persille"]}
+    assert needs.day_lines(plan, sunday) == {ids["Hakket oksekød"], ids["Spaghetti"]}
+    assert needs.day_lines(plan, tuesday) == {ids["Hakket oksekød"], ids["Persille"]}
     # Newer plan: by the items each dish uses.
     sunday["uses"] = ["Hakket oksekød", "Spaghetti"]
     tuesday["uses"] = ["Persille"]
-    assert pe.own_lines(plan, sunday) == {ids["Hakket oksekød"], ids["Spaghetti"]}
+    assert needs.day_lines(plan, sunday) == {ids["Hakket oksekød"], ids["Spaghetti"]}
+    # Since the list follows the dinners: the lines know it themselves.
+    needs.know_lines(plan, {})
+    assert needs.day_lines(plan, tuesday) == {ids["Hakket oksekød"], ids["Persille"]}
+    assert needs.line_of(plan, tuesday, 1) is plan["shopping"][1]
 
 
 @pytest.fixture
@@ -133,7 +120,6 @@ async def test_delete_and_skip_days(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock, ai_task: str
 ) -> None:
     """Deleting a dish empties the day (and its leftovers); skipping removes the day."""
-    store = init_integration.runtime_data.store
     planner = init_integration.runtime_data.planner
     plan = await pe.async_clear_day(planner, "p", "2026-10-18")
     sunday, monday, _tuesday = plan["days"]
@@ -143,18 +129,15 @@ async def test_delete_and_skip_days(
     assert plan["total"] == 0
 
     # An empty day gets a new dish without anything leaving the list.
-    ai = FakeAI(items={"add": [], "uses": ["Persille"], "remove": ["Persille"]})
+    omelet = {
+        "ingredients": [{"name": "Persille", "amount": "1 bundt"}],
+        "steps": ["Pisk.", "Steg."],
+    }
+    ai = FakeAI(recipe=omelet)
     with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
         plan = await pe.async_swap_dish(planner, "p", "2026-10-18", {"dish": "Omelet"})
     assert plan["days"][0]["dish"] == "Omelet"
     assert [line["name"] for line in plan["shopping"]] == ["Persille"]
-    prompt = ai.prompts["REMA 1000 ny ret"][0]
-    assert 'Aftensmaden 2026-10-18 bliver "Omelet"' in prompt
-    assert "remove:" not in prompt
-    swap = pe.build_swap_prompt(
-        settings=store.settings, plan=plan, day={**plan["days"][1], "type": "tom"}, offer_lines=[]
-    )
-    assert "mangler aftensmad" in swap
 
     plan = await pe.async_clear_day(planner, "p", "2026-10-20", skip=True)
     assert [d["date"] for d in plan["days"]] == ["2026-10-18", "2026-10-19"]
@@ -198,6 +181,8 @@ async def test_edit_lines(
     plan["shopping"][2]["packages"] = 4
     plan = await pe.async_edit_line(planner, "p", spaghetti["id"], product_id=60002)
     assert plan["shopping"][2]["packages"] == 4  # an added item keeps its count
+    del plan["shopping"][2]["added"], plan["shopping"][2]["buy_from"]
+    plan["shopping"] = plan["shopping"][:3]  # ... and the dinner had got its own again
 
     mock_client.async_get_products.return_value = []
     with pytest.raises(ServiceValidationError) as err:

@@ -1,0 +1,176 @@
+# Held-out set 2: fresh names, labelled before anything was looked up or run (16 December 2026).
+# name <tab> what the product must say (regular expressions, & is and) <tab> what it must not say
+# "-": nothing is surely right, so the family is asked.
+hakket oksekød, max 12% fedt	(hk|hakket)&okse&(8-12|4-7)	grønt|gris
+600 g hakket okse	(hk|hakket)&(okse|kvæg)	grønt|gris
+hakket blandet kød	-	
+flæskekød i tern	(flæsk|gris).*tern	
+gryderetskød af okse	okse.*tern|gullasch	
+kalvecuvette	kalve.*cuvette	
+svinekotelet uden ben	kotelet	nakke
+benløse svinefileter	(svine|grise).*filet	mørbrad
+nakkesteaks af gris	nakke.*steak	
+frilandsgris mørbrad	mørbrad	ala|okse
+røget flæsk	bacon|røget.*flæsk	kalkun|tern
+bacon i skiver, sprødstegt	bacon.*skive	kalkun
+baconterninger	bacon.*(tern|cubes)	honey|skinke
+skinkestrimler	skinke.*strimler	
+bayonneskinke	bayonne|hamburgerryg	140 gr
+frankfurterpølser	frankfurt	
+hotdogpølser	hotdog.*pølse	
+grillpølser med ost	grill.*ost	
+kyllingepølser	kyllinge ?pølse	
+kyllingebryst, skåret i mundrette stykker	kyllingebryst	bbq|chili|120 gr|peber|stegt|pålæg
+kyllingefileter	kyllinge?.*(bryst|lår|inder)?filet	bbq|honning|lårfilet
+kyllingelår med skind og ben	kyllingelår	filet|bbq|steak
+halve kyllinger	-	
+kyllingekød i strimler	kylling.*strimler	
+kyllingefars	(hk|hakket).*kylling	
+kalkunfilet	kalkun.*(filet|bryst)	pålæg|120 gr
+fersk laks uden skind og ben	laks	røget|gravad|indbagt|fars|sild|citron|foder|salat
+laksefilet i store tern	laks	røget|gravad|indbagt|fars|sild|citron|foder|salat
+røget ørredfilet	ørred	tørrede
+torsk i store stykker	torsk	fars|rogn|lever|foder|&
+hvid fisk, fx torsk eller sej	-	
+sejfilet	\bsej	
+rejer, optøet	rejer	torpedo|oste|salat|paner|lage|mad
+grønlandske rejer	grønn?d?landsk	torpedo
+jomfruhummerhaler	jomfruhummer	
+dåsetun i vand	tun i vand	
+tun i tomatsauce	tun i tomat	
+ansjosfileter i olie	ansjos	
+fiskefrikadeller	fiskefrikadel	
+10 æg	æg( /|$)	snudler|stand|hvide|blomme|salat|pålæg
+pisket æg til pensling	æg( /|$)	snudler|stand|hvide|blomme|salat|pålæg
+frilandsæg	frilandsæg|økologiske æg	
+skummetmælk	skummetmælk	
+laktosefri letmælk	letmælk.*lactofree	
+økologisk sødmælk	sødmælk.*øko	
+2,5 dl piskefløde	piskefløde	
+fløde til madlavning 8%	madlavningsfløde 8%	
+cremefraiche 9 %	fraiche 9%	
+creme fraiche 18 % fedt	creme ?fraiche 18%	
+græsk yoghurt 2%	græsk yog.*2%	
+yoghurt med vanilje	vanilje.*yog	
+skyr med vanilje	skyr.*vanilje|vanilje.*skyr	
+smør, stuetempereret	smør	smørbar|peanut|hvidløg|usaltet|margarine
+saltet smør	smør	smørbar|peanut|hvidløg|usaltet|margarine
+flydende margarine	flydende margarine	
+kryddersmør	kryddersmør	
+kvark	kvark	
+hytteost naturel	hytteost	
+philadelphiaost	philadelphia|flødeost	krydder|hvidløg|urter|peberfr
+smørost	-	
+revet ost 45+	revet.*45	
+revet gouda	revet gouda	
+mozzarella, revet	mozzarella.*revet	vegan
+mozzarellakugler	mozzarella	revet|tern
+en kugle mozzarella	mozzarella	revet|tern
+parmesan, friskrevet	grana|parmig	pizza
+manchego	manchego	
+brieost	brie	
+fetaost, smuldret	feta|salatost	pizza|peberfr
+danbo 45+	danbo	
+4 gulerødder, revet	gulerødder /	snack
+1 porre i fine ringe	porre	fars|suppe|tærte
+2 små løg	løg( /| gram)	rødløg|hvidløg|ristede|sylt|forår|skalotte|purløg|perle
+rødløg, syltet	syltede rødløg	
+et halvt blomkålshoved	blomkål	blanding|ris
+1 broccolihoved	broccoli	blanding|frost|gratin
+hvidkål i fine strimler	hvidkål	hakket|snittet
+blandet salat	salat ?(mix|blanding)|mix salat	
+babyspinat, skyllet	spinat	hakket|helbladet|risotto|fettuc|pizza|laks
+1 bakke champignon	champignon	skiver|hele|sauce|suppe|mix
+shiitakesvampe	shiitake	
+syltede champignoner	champignon (skiver|hele)	danske
+1 rød spidspeber	spidspeber	
+cocktailtomater	cocktailtomat|cherry	
+soltørrede tomater	soltørrede tomat	
+datterinotomater	datterino	
+frosne majskerner	majs.*\[frost\]	kik|gulerod
+kikærter, skyllet og drænet	kikærter	400 gr|mel
+røde kidneybønner	kidney	chilisauce
+hvide bønner på dåse	hvide bønner	tomat|400 gr
+brune bønner	brune bønner	
+linser på dåse	linser.*dåse	
+hakkede tomater med basilikum	hakkede tomat.*basil	
+koncentreret tomatpuré	tomat ?(pur|pasta)	skruer|sauce
+tomatpassata	passata	
+skrællede kartofler	kartofler	søde|bage|flød|halve|asparges|glas|chips|salat
+små kartofler med skræl	små kartofler	
+kartoffelbåde med krydderi	-	
+kartofler til mos	kartofler	søde|bage|flød|halve|asparges|glas|chips|salat
+citronskal	citron	saft|sauce|brus|ego|tea|opvask
+usprøjtet citron	øko.*citron	
+2 limefrugter	lime	shot|juice|brus|max|keld|gum
+1 rødt æble	-	
+grønne vindruer	grønne.*druer	
+friske hindbær	^hindbær	yog|skyr|marm|frost
+frosne blåbær	blåbær.*\[frost\]	juice
+mangotern	^mango /.*(stk|\[frost\])|mangotern	40 gr
+ananas i skiver på dåse	ananasringe	
+frisk persille, hakket	persille	rod|frost
+tørret persille	persille&\d gr	stk|frost
+frisk mynte	mynte	juice|urtete
+frisk citrongræs	citrongræs	tofu
+stødt kanel	stødt kanel	
+hele spidskommen	hele? spidskommen|spidskommen hel	
+stødt sort peber	sort peber	hele|paté
+mild paprika	mild paprika	
+røget paprikapulver	røget paprika	
+karrypulver, stærk	stærk.*karry	
+chilipulver	stødt chili|chili ?pulver	
+tørret oregano	oregano.*gr	stk
+laurbærblade	laurbærblade	
+oksebouillon	okse ?bouillon	kop
+bouillonterninger	bouillon	pulver
+hønsefond	hønse(fond|bouillon)	suppe
+japansk sojasauce	soja ?sauce	dress
+lys soja	lys.*soja	
+sesamolie, ristet	sesamolie	
+ekstra jomfru olivenolie	olivenolie	hvidløg|chili
+solsikkeolie	solsikkeolie	
+rødvinseddike	rødvinseddike	
+hvid balsamicoeddike	hvid.*balsam	
+æbleeddike	æble(cider)? ?eddike	
+flydende honning	honning	mandler|snitte|havregr|cashew|kyl
+durummel	durum.*mel	
+kartoffelmel	kartoffelmel	
+majsstivelse	majsstivelse	
+tørgær	tør ?gær	
+kokosmel	kokosmel	
+kokosflager	kokosflager	
+hakkede hasselnødder	hasselnødde	choko
+pistacienødder	pistacie	\bis\b
+mandelsplitter	mandelsplit	
+mørk chokolade 70%	mørk.*70%	
+spaghetti nr. 5	spaghetti	fuldk|carbonara|sauce
+pastaskruer	pasta skruer|fusilli	majs
+pappardelle	pappardelle	
+frisk spaghetti	-	
+mie nudler	\bmie\b	
+risnudler, brede	risnudler.*bred	
+parboiled ris	parboiled	
+løgsuppe	løgsuppe	
+langkornede ris	\bris\b	grød|nudler|kiks|blomkål|vilde|sushi|brune|cuisine|blanding|eddike|mel|risotto|drik|rosiner
+fuldkornsbulgur	fuldkorn.*bulgur	
+pitabrød, fuldkorn	fuldk.*pita	
+hvidløgsflutes	hvidløg.*(flute|bag)	
+groft rugbrød	groft.*rugbrød|rugbrød.*groft	
+brioche burgerboller	brioche.*(burger|boll)	
+store tortillas	tortilla	chips|fuldk|glutenfri
+panko rasp	panko	
+færdig tærtedej	tærtedej	fuldk
+frossen broccoli	broccoli.*\[frost\]	blanding|gratin
+frosne pommes frites	pommes frites	bbq
+frosne jordbær	^jordbær.*\[frost\]	
+vanilje flødeis	vanil.*\bis\b|vanilje flødeis	yog|choko|skyr
+mørk øl	-	
+citronsaft på flaske	citronsaft	
+hummus naturel	hummus	salat
+pesto rosso	rød pesto|tomatpesto	
+aioli	aioli	
+let mayonnaise	mayonnaise light|let mayonnaise	
+chilisauce, stærk	stærk chilisauce	
+falafler	falafel	
+tofu naturel	tofu	stegt

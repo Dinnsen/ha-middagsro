@@ -242,6 +242,12 @@
     "recipe_failed": {
       "message": "Opskriften kunne ikke skrives: {error}"
     },
+    "day_changed": {
+      "message": "Dagen blev ændret fra en anden skærm imens. Prøv igen."
+    },
+    "undo_gone": {
+      "message": "Planen er ændret siden, så det kan ikke fortrydes her."
+    },
     "day_not_skipped": {
       "message": "Dagen er ikke sprunget over."
     },
@@ -253,6 +259,9 @@
     },
     "day_not_new": {
       "message": "Retten er ikke en ny ret, der venter på godkendelse."
+    },
+    "day_no_dish": {
+      "message": "Dagen har ingen ret at skrive en opskrift til."
     },
     "day_not_found": {
       "message": "Dagen findes ikke i madplanen."
@@ -277,6 +286,9 @@
     },
     "line_sent": {
       "message": "Varen er allerede sendt – ret den på indkøbslisten."
+    },
+    "line_sent_move": {
+      "message": "Varen er allerede sendt, og butikken tog den ikke af listen nu, så den er ikke flyttet. Prøv igen om lidt."
     },
     "line_not_found": {
       "message": "Varen findes ikke på madplanens indkøbsliste."
@@ -316,9 +328,6 @@
     },
     "rema_recipes_failed": {
       "message": "REMA 1000's opskrifter kunne ikke hentes: {error}"
-    },
-    "nothing_to_restore": {
-      "message": "Der er ingen sendt kurv at genskabe."
     },
     "watch_item_required": {
       "message": "Vælg en vare eller skriv, hvad der skal overvåges."
@@ -377,11 +386,29 @@
     "review_needed": {
       "message": "{count} skal tjekkes, før listen sendes – se den gule boks øverst på indkøbslisten."
     },
+    "ai_timeout": {
+      "message": "AI'en svarede ikke inden for {minutes} minutter"
+    },
+    "no_dinners": {
+      "message": "{reason}, og der er for få opskrifter at vælge imellem. Vælg madsider under Indstillinger, eller gem nogle opskrifter"
+    },
+    "store_lost": {
+      "message": "Middagsros gemte indstillinger, også allergier, kan ikke læses, så den er stoppet. Gendan en sikkerhedskopi af Home Assistant. Vil I hellere starte forfra, så slet Middagsro under Enheder og tjenester, og tilføj den igen."
+    },
     "ai_no_dinners": {
       "message": "AI'en svarede uden retter til {count} af dagene. Jeres madplan er ikke ændret. Prøv igen om lidt."
     },
+    "page_old": {
+      "message": "Siden er ældre end Middagsro. Genindlæs den, og se på retten igen."
+    },
+    "dish_changed": {
+      "message": "Dagen har fået en anden ret, end I så: {dish} (I så {shown}). Se på den nye ret, før I siger ja."
+    },
+    "unsafe_changed": {
+      "message": "Varen er en anden, end da I så den: {item} ({why}). Se på den igen, før I siger ja."
+    },
     "unsafe_items": {
-      "message": "Ikke sendt: {items}. Det passer ikke til det, I har skrevet under allergier og fravalg. Skift varen, eller tryk Behold på den, hvis den er i orden."
+      "message": "Ikke sendt: {items}. Det passer ikke til jeres allergier eller fravalg. Skift varen, eller sig ja til den under Indkøb."
     },
     "product_required": {
       "message": "Vælg en vare først."
@@ -415,6 +442,12 @@
     },
     "receipt_login_failed": {
       "message": "Kunne ikke hente kvitteringer: {error}"
+    },
+    "list_unread": {
+      "message": "{shop} svarer ikke, så det kan ikke ses, hvad der kom på listen sidst. Prøv igen om lidt."
+    },
+    "not_saved": {
+      "message": "Middagsro kunne ikke gemme ændringen på Home Assistants disk ({error}). Er disken fuld? Ændringen er væk efter en genstart"
     }
   },
   "issues": {

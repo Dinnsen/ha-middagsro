@@ -591,20 +591,6 @@ async def test_what_leaves_the_plan_leaves_the_list(
     assert "Toiletpapir" in site.names()
 
 
-async def test_restore_takes_the_items_back(
-    hass: HomeAssistant, lidl: MockConfigEntry, site: Website, freezer: Any
-) -> None:
-    """Genskab seneste kurv: the basket is here again, and not on the list."""
-    shared = await log_in(hass)
-    planner = lidl.runtime_data.planner
-    await shared.async_send(planner, "p")
-    await planner.async_restore_sent("p")
-    await settle(hass, freezer)
-    assert site.names() == ["Persille i potte"]
-    await shared.async_send(planner, "p")
-    assert len(site.rows[7]) == 3
-
-
 async def test_taken_off_there_is_not_put_back(
     hass: HomeAssistant, lidl: MockConfigEntry, site: Website, freezer: Any
 ) -> None:

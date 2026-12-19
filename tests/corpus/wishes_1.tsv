@@ -1,0 +1,63 @@
+# What families write, and what it says. Written before the reader was (wishes.py).
+# text | what is read, in any order: kind:word+word@day<last day=number  (a plan from sunday the 18th to saturday)
+# kinds: dish, not, use, quick, slow, cheap, new, away, rest, norest, people, guests, remark, off (a day not on the plan)
+fisk tirsdag | dish:fisk@tir
+Fisk tirsdag og kylling torsdag | dish:fisk@tir dish:kylling@tor
+noget med fisk tirsdag og kylling torsdag | dish:fisk@tir dish:kylling@tor
+vi er 8 på lørdag | people@lør=8
+Lørdag er vi 8 | people@lør=8
+mormor kommer lørdag | remark@lør
+lørdag kommer mormor til middag | remark@lør
+fredag er vi ikke hjemme | away@fre
+vi er ikke hjemme fredag | away@fre
+hurtig mad onsdag | quick@ons
+ingen rester fredag | norest@fre
+brug fløden og de to squash | use:fløde use:squash=2
+ikke pasta i denne uge | not:pasta
+fløden skal bruges inden onsdag | use:fløde<tir
+Fløden skal bruges senest onsdag | use:fløde<ons
+6 gæster lørdag | guests@lør=6
+Vi får to gæster fredag | guests@fre=2
+ingen pasta fredag, vi vil gerne have lasagne | not:pasta@fre dish:lasagne
+Fredag er altid pizzadag | dish:pizza@fre
+fødselsdag lørdag | remark@lør
+Vi skal til fodbold tirsdag, så noget hurtigt | quick@tir
+Onsdag er vi kun to | people@ons=2
+noget let søndag | remark@søn
+gerne noget nyt | new
+suppe mandag | dish:suppe@man
+Vi vil gerne have suppe en dag, og lørdag kommer mormor, så noget lækkert | dish:suppe remark@lør
+kyling onsdag | dish:kylling@ons
+lasange torsdag | dish:lasagne@tor
+spagetti med kødsovs mandag | dish:spaghetti+kødsovs@man
+laks med kartofler onsdag | dish:laks+kartofler@ons
+brug gulerødderne | use:gulerødder
+Vi har 500 g hakket oksekød i fryseren | use:hakket oksekød=500
+hakket oksekød skal bruges inden torsdag | use:hakket oksekød<ons
+ingen svinekød | not:svinekød
+ikke fisk tirsdag | not:fisk@tir
+pizza fredag og rester lørdag | dish:pizza@fre rest@lør
+rester torsdag | rest@tor
+vi spiser ude fredag | away@fre
+Vi skal spise hos farmor søndag | away@søn
+mandag og tirsdag skal det gå stærkt | quick@man quick@tir
+pasta mandag og onsdag | dish:pasta@man dish:pasta@ons
+ikke laks og ikke torsk | not:laks not:torsk
+ingen løg eller svampe | not:løg not:svampe
+vi vil gerne have noget asiatisk | dish:asiatisk
+vegetarisk mandag | dish:vegetarisk@man
+kødfri dag onsdag | dish:kødfri@ons
+noget billigt først på ugen | cheap
+frikadeller søndag, fisk onsdag, pizza fredag | dish:frikadeller@søn dish:fisk@ons dish:pizza@fre
+Tirsdag: fisk. Fredag: tacos | dish:fisk@tir dish:tacos@fre
+højst 20 minutter torsdag | quick@tor=20
+torsdag har vi god tid | slow@tor
+Oskar har svømning onsdag | remark@ons
+lav gerne moussaka | dish:moussaka
+Jeg kunne godt tænke mig tarteletter lørdag | dish:tarteletter@lør
+pizza fredag den 23. | dish:pizza@fre
+fisk to gange | dish:fisk=2
+brug resten af kyllingen mandag | use:kylling@man
+weekenden er vi væk | away@lør away@søn
+ikke noget stærkt, børnene skal med | not:stærkt remark
+Tak for sidst! | remark

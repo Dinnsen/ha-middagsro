@@ -244,7 +244,7 @@ async def test_plan_and_lists(
     # Buy the beef at Netto: not on the REMA list, Netto's price.
     plan = await ch.async_move_line(planner, "p", beef, NETTO, 25.0, "Hakket oksekød 8-12%")
     line = plan["shopping"][0]
-    assert (line["buy_at"], line["cost"], line["bought"]) == (NETTO, 50.0, False)
+    assert (line["buy_at"], line["cost"], line["bought"]) == (NETTO, 25.0, False)
     with patch.object(planner, "_add_items") as add:
         await planner.async_send("p")
     sent = add.call_args.args[0]
@@ -271,9 +271,9 @@ async def test_plan_and_lists(
         await ch.async_add_offer(planner, "p", {"dealer_id": "x", "heading": "Kaffe"})
     plan = await ch.async_chain_line(planner, "p", coffee["id"], packages=2)
     assert plan["shopping"][-2]["cost"] == 78.0
-    # The basket is emptied: the bought beef leaves the plan.
+    # The basket is emptied: the beef is bought, and not bought again.
     plan = await ch.async_clear_chain(planner, "p", NETTO)
-    assert beef not in {line["id"] for line in plan["shopping"]}
+    assert next(line for line in plan["shopping"] if line["id"] == beef)["done"]
     # Back to REMA, and deleting.
     plan = await ch.async_move_line(planner, "p", "egg", NETTO, None, None)
     assert plan["shopping"][-3]["cost"] == 30.0
@@ -374,7 +374,7 @@ async def test_commands(
     )
     assert added["result"]["shopping"][-1]["name"] == "Kaffe"
     cleared = await ws(9, type="middagsro/chains/clear", plan_id="p", dealer_id=NETTO)
-    assert "egg" not in {line["id"] for line in cleared["result"]["shopping"]}
+    assert next(line for line in cleared["result"]["shopping"] if line["id"] == "egg")["done"]
 
 
 def test_unit_prices_and_words() -> None:

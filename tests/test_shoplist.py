@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -11,9 +12,11 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
 from custom_components.middagsro import shoplist
+from custom_components.middagsro.api import ShoppingListItem
 from custom_components.middagsro.bilka import BILKA_ID
 from custom_components.middagsro.chains import REMA_ID, async_add_offer, async_move_line
 from custom_components.middagsro.etilbud import EtilbudError
+from custom_components.middagsro.mealplan import list_entry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
@@ -172,7 +175,8 @@ async def test_one_item_in_etilbudsavis(
     assert all("offer" not in item for item in state["items"])
     await ws("etilbud/item", client_id=coffee["clientId"], delete=True)
     assert site.names() == ["Mælk"]
-    assert "ikke længere" in await ws("etilbud/item", client_id="x", delete=True)
+    await ws("etilbud/item", client_id="x", delete=True)  # gone already: nothing to do
+    assert "ikke længere" in await ws("etilbud/item", client_id="x", count=2)
     assert isinstance(await ws("etilbud/add", name=" "), str)
     site.swallow = True
     with pytest.raises(EtilbudError):
@@ -274,6 +278,10 @@ async def test_where_items_come_from(lidl: MockConfigEntry, ws: Panel, site: Web
     assert here["Hakket oksekød (500 g)"]["plan_id"] == "p"
     assert "must_have" not in here["Hakket oksekød (500 g)"]
     assert here[pasta["name"]]["must_have"] is True
+    # What the plan counted the item at, and from which day: Lister shows the same price.
+    meat = here["Hakket oksekød (500 g)"]
+    assert (meat["cost"], meat["packages"]) == (beef["cost"], beef["packages"])
+    assert meat["price_day"] == (beef.get("buy_from") or plan["start_date"])
     # An old plan's items are no longer told apart.
     plan["start_date"] = "2020-01-01"
     items = (await ws("state"))["rema_list"]["items"]
@@ -318,6 +326,18 @@ async def test_move_to_etilbudsavis_and_back(
     assert [n for n, *_ in await names(ws)].count("Hakket oksekød (500 g)") == 1
 
 
+async def test_move_only_this_shops_items(lidl: MockConfigEntry, ws: Panel, site: Website) -> None:
+    """r3drift: a phone that wasn't up to date moves another chain's item "to the shop": it
+    stays in eTilbudsavis, and never comes on this shop's list."""
+    await log_in(lidl.runtime_data.planner.hass)
+    await ws("etilbud/add", name="Kaffe", dealer_id=COOP)
+    await ws("etilbud/add", name="Te", dealer_id=LIDL)
+    ids = [i["client_id"] for i in (await ws("state"))["etilbud"]["items"]]
+    answer = await ws("list/move", dealer_id=LIDL, to="shop", client_ids=ids)
+    assert answer["moved"] == 1
+    assert ([n for n, *_ in await names(ws)], site.names()) == (["Te"], ["Kaffe"])
+
+
 async def test_move_stops_halfway(lidl: MockConfigEntry, ws: Panel, site: Website) -> None:
     """What did not get to the other list stays where it was."""
     await log_in(lidl.runtime_data.planner.hass)
@@ -360,12 +380,14 @@ async def test_move_with_a_webshops_basket(
     added: list[dict[str, Any]] = []
     taken: list[dict[str, Any]] = []
 
-    async def add(items: list[dict[str, Any]], on_added: Any) -> None:
+    async def add(items: list[dict[str, Any]], on_added: Any, before_write: Any = None) -> None:
         for item in items:
             added.append(item)
             on_added(item)
 
-    async def take(items: list[dict[str, Any]]) -> None:
+    async def take(items: list[dict[str, Any]], before_write: Any = None) -> None:
+        for item in items:
+            item["state"] = "off"
         taken.extend(items)
 
     bilka = SimpleNamespace(
@@ -393,7 +415,7 @@ async def test_move_with_a_webshops_basket(
     )
     assert back["moved"] == 1 and "Letmælk" in site.names()
     assert "cart" not in milk and milk["etilbud"]["on"] is True
-    assert taken == [{"product_id": 5, "name": "Letmælk", "amount": 1}]
+    assert taken == [{"product_id": 5, "name": "Letmælk", "amount": 1, "state": "off"}]
 
 
 async def test_own_product_is_remembered(
@@ -434,7 +456,8 @@ async def test_from_the_basket_to_the_lists(
     assert planner.store.get_plan("p")["status"] == "sent"
     assert await ws("list/take_back", plan_id="p") == {"count": 1}
     beef = lines(lidl)[0]
-    assert (beef["packages"], beef.get("buy_at"), beef.get("listed")) == (2, None, None)
+    # Counted again: the dinner takes 500 g.
+    assert (beef["packages"], beef.get("buy_at"), beef.get("listed")) == (1, None, None)
     assert "Lister" in await ws("list/take_back", plan_id="p")
     assert isinstance(await ws("list/take_back", plan_id="x"), str)
     assert isinstance(await ws("list/put", plan_id="x", picks=[{"line_id": "y"}]), str)
@@ -443,7 +466,9 @@ async def test_from_the_basket_to_the_lists(
     line = await ws("plan/add", plan_id="p", name="Kaffe", listed=True)
     assert line["listed"]
     # Moved home again it takes as many packages as it did here.
+    await ws("plan/line", plan_id="p", line_id=beef["id"], packages=2)
     await ws("list/put", plan_id="p", picks=[both[0]])
+    assert lines(lidl)[0]["packages"] == 1
     await async_move_line(planner, "p", lines(lidl)[0]["id"], None)
     assert (lines(lidl)[0]["packages"], lines(lidl)[0]["listed"] is not None) == (2, True)
 
@@ -610,7 +635,8 @@ async def test_a_product_on_offer_keeps_its_link(
         patch.object(planner.chains, "async_offers", AsyncMock(return_value=found)),
         patch.object(planner.client, "async_get_offer_products", side_effect=products),
     ):
-        assert await shared.async_bring(planner, LIDL, [(None, r) for r in rows], [1] * 3) == [
+        rows_in = [(None, r) for r in rows]
+        assert await shared.async_bring(planner, LIDL, rows_in, [1] * 3, ["a", "b", "c"]) == [
             0,
             1,
             2,
@@ -620,3 +646,22 @@ async def test_a_product_on_offer_keeps_its_link(
         None,
         None,
     ]
+
+
+def test_two_items_of_one_name_are_a_line_each() -> None:
+    """Two rows of the same on the shop's list (an older version made them) are one line
+    each: moving one of them doesn't take both lines along."""
+    line = {"name": "Spaghetti", "amount": 400, "unit": "g", "packages": 1, "sent": "x"}
+    plan = {"start_date": "2026-10-18", "shopping": [{**line, "id": "a"}, {**line, "id": "b"}]}
+    name = list_entry(line)["name"]
+    items = [
+        ShoppingListItem(id=n, name=name, bought=False, amount=1, product_id=None) for n in (1, 2)
+    ]
+    with patch("custom_components.middagsro.shoplist.recent_plans", return_value=[plan]):
+        found = shoplist._lines_of(MagicMock(), items)
+        both = shoplist._lines_of(MagicMock(), [replace(items[0], amount=2)])
+    assert {key: [x["id"] for _p, x in lines] for key, lines in found.items()} == {
+        1: ["a"],
+        2: ["b"],
+    }
+    assert [x["id"] for _p, x in both[1]] == ["a", "b"]

@@ -40,6 +40,7 @@ from .const import (
 from .coordinator import RemaConfigEntry
 from .inventory import PLACES, inventory
 from .mealplan import parse_date
+from .safety import async_clear_items
 from .schema import vol
 
 
@@ -170,13 +171,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
             raise _error(err) from err
         return {"products": [product.as_dict() for product in products]}
 
-    async def add_items(call: ServiceCall) -> None:
+    async def add_items(call: ServiceCall) -> ServiceResponse:
         entry = _get_entry(hass, call)
         items: list[dict[str, Any]] = call.data[ATTR_ITEMS]
+        planner = entry.runtime_data.planner
         try:
+            note = await async_clear_items(planner, items)
             await entry.runtime_data.shopping_list.async_add_items(items)
         except RemaError as err:
             raise _error(err) from err
+        if note:
+            # An automation put it there: nobody saw what it has in it, so it is told.
+            await planner.async_warn("Sat på listen af en automatisering", f"{note}.")
+        return {"note": note} if call.return_response else None
 
     async def get_offers(call: ServiceCall) -> ServiceResponse:
         entry = _get_entry(hass, call)
@@ -207,7 +214,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
         schema=SEARCH_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(DOMAIN, SERVICE_ADD_ITEMS, add_items, schema=ADD_SCHEMA)
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADD_ITEMS,
+        add_items,
+        schema=ADD_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
     async def generate_meal_plan(call: ServiceCall) -> None:
         entry = _get_entry(hass, call)

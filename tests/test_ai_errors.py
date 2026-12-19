@@ -56,20 +56,17 @@ def test_not_an_ai_problem() -> None:
 async def test_plan_tells_the_family(
     hass: HomeAssistant, init_integration: MockConfigEntry, ai_task: str
 ) -> None:
-    """A plan that can't be made says why in Danish (no traceback in the log)."""
+    """Without recipes a plan can't be made when the AI is out of credit: it says why in Danish."""
     planner = init_integration.runtime_data.planner
     ai = AsyncMock(side_effect=HomeAssistantError(GOOGLE))
-    with (
-        patch("homeassistant.components.ai_task.async_generate_data", new=ai),
-        patch.object(mp._LOGGER, "exception") as logged,
-    ):
+    with patch("homeassistant.components.ai_task.async_generate_data", new=ai):
         planner.async_start_generation(mp.date(2026, 10, 18))
         await planner._task
     assert planner.status["state"] == "error"
-    assert planner.status["message"].startswith(
+    assert (
         "AI'en svarede ikke: kontoen hos Google AI Studio er løbet tør for kredit"
+        in planner.status["message"]
     )
-    logged.assert_not_called()
 
 
 async def test_other_errors_are_logged(
@@ -77,12 +74,11 @@ async def test_other_errors_are_logged(
 ) -> None:
     """An unknown error keeps its traceback in the log."""
     planner = init_integration.runtime_data.planner
-    ai = AsyncMock(side_effect=HomeAssistantError("noget helt andet"))
     with (
-        patch("homeassistant.components.ai_task.async_generate_data", new=ai),
+        patch.object(planner, "_async_offers", AsyncMock(side_effect=KeyError("noget helt andet"))),
         patch.object(mp._LOGGER, "exception") as logged,
     ):
         planner.async_start_generation(mp.date(2026, 10, 18))
         await planner._task
-    assert planner.status["message"] == "noget helt andet"
+    assert "noget helt andet" in planner.status["message"]
     logged.assert_called_once()

@@ -12,7 +12,7 @@ import uuid
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from .amounts import base_need, package_size, parse_amount, to_base
+from .amounts import base_need, measure, package_size, to_base
 from .dishes import is_cooked
 from .words import ingredient_name, is_tap_water
 
@@ -236,62 +236,6 @@ def prompt_items(items: list[dict[str, Any]]) -> str:
     )
 
 
-def apply_inventory(plan: dict[str, Any], items: list[dict[str, Any]]) -> bool:
-    """Reduce only known matching units/names. Keep full recipe amounts untouched."""
-    if plan.get("freezer_applied"):
-        return False
-    available = copy.deepcopy(items)
-    used: dict[str, dict[str, Any]] = {}
-    shopping = []
-    recipe_needs: dict[str, dict[str, float]] = {}
-    for day in plan.get("days") or []:
-        if not is_cooked(day):
-            continue
-        for ingredient in day.get("ingredients") or []:
-            parsed = parse_amount(str(ingredient.get("amount") or ""))
-            base = to_base(*parsed) if parsed else None
-            if base:
-                needs = recipe_needs.setdefault(ingredient_key(ingredient["name"]), {})
-                needs[base[0]] = needs.get(base[0], 0) + base[1]
-    for line in plan["shopping"]:
-        weekly = line.get("must_have") and not line.get("use_mode")  # used items count
-        if weekly or line.get("added") or line.get("sent") or line.get("skipped"):
-            shopping.append(line)
-            continue
-        needs = dict(base_need(line))
-        for unit, amount in recipe_needs.get(ingredient_key(line["name"]), {}).items():
-            needs[unit] = max(needs.get(unit, 0), amount)
-        changed = False
-        taken: dict[str, float] = {}
-        for item in available:
-            if ingredient_key(item["name"]) != ingredient_key(line["name"]):
-                continue
-            unit = item["unit"]
-            take = min(item["amount"], needs.get(unit, 0))
-            if take <= 0:
-                continue
-            needs[unit] = round(needs[unit] - take, 3)
-            item["amount"] -= take
-            taken[unit] = taken.get(unit, 0) + take
-            use = used.setdefault(item["id"], {**item, "amount": 0})
-            use["amount"] = round(use["amount"] + take, 3)
-            changed = True
-        if changed:
-            line["freezer_taken"] = taken
-            needs = {u: a for u, a in needs.items() if a > 0}
-            if not needs:
-                continue
-            line["need"] = needs
-            unit, amount = next(iter(needs.items()))
-            line["unit"], line["amount"] = ("pk" if unit == "pack" else unit), amount
-        shopping.append(line)
-    plan["shopping"] = shopping
-    plan["freezer_used"] = list(used.values())
-    allocate_dishes(plan)
-    plan["freezer_applied"] = True
-    return bool(used)
-
-
 def recipe_signature(day: dict[str, Any]) -> list[list[str]]:
     """Changing an ingredient invalidates the old consumption confirmation."""
     return sorted(
@@ -317,11 +261,10 @@ def allocate_dishes(plan: dict[str, Any]) -> None:
             continue
         needs: dict[tuple[str, str], float] = {}
         for ingredient in day.get("ingredients") or []:
-            parsed = parse_amount(str(ingredient.get("amount") or ""))
-            base = to_base(*parsed) if parsed else None
-            if base:
-                key = (ingredient_key(ingredient["name"]), base[0])
-                needs[key] = needs.get(key, 0) + base[1]
+            amount = measure(str(ingredient["name"]), str(ingredient.get("amount") or "")) or {}
+            for unit, quantity in amount.items():
+                key = (ingredient_key(ingredient["name"]), unit)
+                needs[key] = needs.get(key, 0) + quantity
         items = []
         for use in remaining:
             key = (ingredient_key(use["name"]), use["unit"])

@@ -40,6 +40,8 @@ from zoneinfo import ZoneInfo
 import aiohttp
 from yarl import URL
 
+from .allergens import declaration_text
+
 _LOGGER = logging.getLogger(__name__)
 
 LOGIN_API_URL = "https://cphapp.rema1000.dk/api/oauth2/login"
@@ -472,6 +474,14 @@ def _as_str(value: Any) -> str | None:
     return text or None
 
 
+def _image_of(data: dict[str, Any]) -> str | None:
+    """A product's picture in REMA's shape (``images[0].medium``), if it has one."""
+    images = data.get("images") or []
+    if images and isinstance(images[0], dict):
+        return images[0].get("medium") or images[0].get("small") or None
+    return None
+
+
 @dataclass(slots=True)
 class ShoppingListItem:
     """An item on a shopping list."""
@@ -487,6 +497,7 @@ class ShoppingListItem:
     price_over_max: float | None = None
     deposit: float = 0.0
     is_on_discount: bool = False
+    image: str | None = None
 
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> ShoppingListItem:
@@ -505,6 +516,7 @@ class ShoppingListItem:
             price_over_max=_float(pricing.get("price_over_max")),
             deposit=_float(pricing.get("deposit")) or 0.0,
             is_on_discount=bool(pricing.get("is_on_discount")),
+            image=_image_of(store_item),
         )
 
     @property
@@ -536,6 +548,17 @@ class ShoppingList:
         return round(
             sum(item.total_price or 0.0 for item in self.items if not item.bought),
             2,
+        )
+
+    def held(self, item: dict[str, Any]) -> int:
+        """How many of an item ({product_id|name}) are on the list, not bought."""
+        product_id = item.get("product_id")
+        name = str(item.get("name") or "").strip().lower()
+        return sum(
+            int(row.amount or 0)
+            for row in self.items
+            if not row.bought
+            and (row.product_id == product_id if product_id else row.name.strip().lower() == name)
         )
 
     def find(self, *, product_id: int | None, name: str | None) -> ShoppingListItem | None:
@@ -649,10 +672,7 @@ class Product:
             or (bool(underline) and "ØKOLOGISK" in str(underline).upper())
             or bool(re.search(r"(^|[^A-ZÆØÅ])ØKO", str(data.get("name") or "").upper()))
         )
-        images = data.get("images") or []
-        image = None
-        if images and isinstance(images[0], dict):
-            image = images[0].get("medium") or images[0].get("small")
+        image = _image_of(data)
 
         return cls(
             id=int(data["id"]),
@@ -741,6 +761,14 @@ def parse_nutrition(entries: Any) -> dict[str, float]:
             # "< 0,5" is next to nothing.
             out[key] = 0.0 if "<" in value else float(match.group(0).replace(",", "."))
     return out if "kcal" in out else {}
+
+
+def parse_declaration(entry: Any) -> str:
+    """The ingredient text of one product out of REMA's answer: ``declaration`` is always a
+    string, empty for what has none (fruit), else HTML with the allergens in bold and at the
+    end what it may have traces of (seen 17 December 2026). ``warnings`` is an array that was
+    empty in the answers seen, so it isn't read."""
+    return declaration_text(entry.get("declaration")) if isinstance(entry, dict) else ""
 
 
 # A week's avis runs about a week (sunday to saturday); a "Meget mere" avis runs
@@ -1019,6 +1047,7 @@ class RemaClient:
         self._tjek_failed_at: float | None = None
         self._favorites: tuple[float, list[Product]] | None = None
         self._nutrition: dict[int, dict[str, float]] = {}
+        self._declarations: dict[int, str] = {}
         self._offer_products: dict[
             str, tuple[float, tuple[tuple[int, ...], tuple[str, ...], tuple[str, ...]]]
         ] = {}
@@ -1750,9 +1779,11 @@ class RemaClient:
                 )
                 return
             await self.async_update_item(shopping_list.id, existing.id, amount=target, bought=False)
-        except RemaConnectionError:
-            # Lost on the way: REMA may have done it. Look before anyone tries
-            # again, so a second send never puts the item on twice.
+        except (RemaConnectionError, RemaApiError) as err:
+            # Lost on the way, or the proxy in front of REMA said 5xx: REMA may have done
+            # it. Look before anyone tries again, so a second send never puts it on twice.
+            if isinstance(err, RemaApiError) and (err.status or 0) < 500:
+                raise
             if not await self._async_written(shopping_list.id, product_id, name, target, before):
                 raise
         if existing is not None:
@@ -2124,6 +2155,34 @@ class RemaClient:
             for pid in list(cache)[:1500]:  # the oldest looked up
                 del cache[pid]
         return {pid: cache[pid] for pid in product_ids if cache.get(pid)}
+
+    async def async_get_declarations(self, product_ids: list[int]) -> dict[int, str]:
+        """The ingredient texts of products as REMA writes them, cached: empty for what has
+        none. One that couldn't be asked about is left out."""
+        cache = self._declarations
+        semaphore = asyncio.Semaphore(6)
+
+        async def lookup(pid: int) -> None:
+            async with semaphore:
+                try:
+                    data = await self._async_request(
+                        "GET",
+                        f"/v3/products/{pid}",
+                        params={"include": "declaration,nutrition_info,warnings"},
+                    )
+                except RemaError as err:
+                    _LOGGER.debug("The ingredients of %s were not found: %s", pid, err)
+                    return
+            entry = (data or {}).get("data") if isinstance(data, dict) else None
+            cache[pid] = parse_declaration(entry)
+
+        await asyncio.gather(
+            *(lookup(pid) for pid in dict.fromkeys(product_ids) if pid not in cache)
+        )
+        if len(cache) > 1000:
+            for pid in list(cache)[:500]:  # the oldest looked up
+                del cache[pid]
+        return {pid: cache[pid] for pid in product_ids if pid in cache}
 
     async def async_get_offers(self, catalog_id: str, max_offers: int = 1000) -> list[Offer]:
         """Return all offers in a tilbudsavis (or in several: "a,b"), each once."""

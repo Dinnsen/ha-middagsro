@@ -477,6 +477,7 @@ def basket_items(data: dict[str, Any]) -> list[ShoppingListItem]:
                 amount=amount,
                 underline=str(line.get("Description") or "") or None,
                 price=_num(line.get("ItemPrice")),
+                image=str(line.get("PrimaryImage") or "") or None,
             )
         )
     return items

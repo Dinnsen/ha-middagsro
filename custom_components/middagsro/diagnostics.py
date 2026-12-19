@@ -14,14 +14,10 @@ from .coordinator import RemaConfigEntry
 from .etilbud import etilbud_list
 
 TO_REDACT = {
-    CONF_EMAIL,
-    CONF_PASSWORD,
-    CONF_SESSION,
-    CONF_REMA_SESSION,
-    "title",
-    "unique_id",
-    "bilka_user_id",
-}
+    CONF_EMAIL, CONF_PASSWORD, CONF_SESSION, CONF_REMA_SESSION, "title", "unique_id",
+    "bilka_user_id", "token", "access_token", "refresh_token", "cookie", "cookies",
+    "api_key", "otp", "bilka_pickup_name", "email", "password",
+}  # fmt: skip
 
 
 def _catalog(catalog: Catalog | None) -> dict[str, Any] | None:

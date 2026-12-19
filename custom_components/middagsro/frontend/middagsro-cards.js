@@ -18,7 +18,7 @@ const VERSION = new URL(import.meta.url).searchParams.get("v") || "";
 // The same address as the panel's, so cards and panel share one copy of its code.
 const PANEL_URL = new URL(`./middagsro-panel.js${VERSION ? `?v=${encodeURIComponent(VERSION)}` : ""}`, import.meta.url).href;
 const STATIC_URL = new URL(".", import.meta.url).pathname.replace(/\/$/, "");
-const { Rema1000Panel, TAB_ICONS, TYPE_LABELS, WEEKDAYS, esc, kr, kr0, dateLabel, sentWhen, localToday } = await import(PANEL_URL);
+const { Rema1000Panel, TAB_ICONS, TYPE_LABELS, WEEKDAYS, esc, kr, kr0, dateLabel, sentWhen, localToday, dansk } = await import(PANEL_URL);
 
 const PANEL_PATH = "/middagsro";
 const TAP_ACTIONS = ["popup", "panel", "none"];
@@ -318,7 +318,7 @@ class MiddagsroCard extends HTMLElement {
       await this._hass.callWS(message);
       this._notify(s.rema ? "Indkøbslisten er sendt til REMA 1000-appen." : "Varerne er sat på indkøbslisten.");
     } catch (err) {
-      this._notify(`Fejl: ${err?.message || err}`);
+      this._notify(dansk(err));
     } finally {
       el.disabled = false;
     }
@@ -471,7 +471,7 @@ class ShoppingCard extends MiddagsroCard {
     }
     const status = s.main.length
       ? `${plural(s.main.length, "vare", "varer")} · ${kr(s.mainCost)}`
-      : s.lastSent ? `Sendt ${sentWhen(s.lastSent)}` : "Kurven er tom";
+      : s.lastSent ? `Sendt ${sentWhen(s.lastSent)}` : "Ingen varer på listen";
     const share = s.total ? Math.round((s.sent / s.total) * 100) : 0;
     return `<div class="mc static">
       <button class="mc-open" data-view="shopping" data-title="${esc(title)}" data-f="card" aria-label="Åbn indkøb">
@@ -588,7 +588,7 @@ class BubbleCard extends MiddagsroCard {
       ? s.list ? `${s.listName}: ${plural(s.list.count, "vare", "varer")}` : TEXT.no_plan
       : s.main.length
         ? `${plural(s.main.length, "vare", "varer")} · ${kr(s.mainCost)}`
-        : s.lastSent ? `Sendt ${sentWhen(s.lastSent)}` : "Kurven er tom";
+        : s.lastSent ? `Sendt ${sentWhen(s.lastSent)}` : "Ingen varer på listen";
     return this._shell({
       view: "shopping",
       title: name,

@@ -12,7 +12,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.middagsro import budget, mealplan as mp, planedit as pe, watch
+from custom_components.middagsro import budget, planedit as pe, watch
 from custom_components.middagsro.api import Catalog, RemaClient
 from custom_components.middagsro.const import DOMAIN
 from custom_components.middagsro.storage import clean_settings
@@ -241,30 +241,6 @@ async def test_items_without_prices(hass: HomeAssistant, netto: MockConfigEntry)
     assert (must["product"], must["note"]) == (None, None)
 
 
-def test_prompt_for_another_shop() -> None:
-    """The AI is told the shop, and that the budget is a guess."""
-    kwargs: dict[str, Any] = {
-        "settings": clean_settings({"budget": 900, "organic": "only"}),
-        "dates": [date(2026, 10, 18)],
-        "catalog": None,
-        "offers": OFFERS,
-        "favorites_due": [],
-        "favorites_optional": [],
-        "recent_dishes": [],
-    }
-    netto = mp.build_prompt(**kwargs, shop="Netto", prices=False)
-    assert "Familien handler i Netto i Danmark." in netto
-    assert "ca. 900 kr. (et skøn" in netto
-    assert "UGENS TILBUD I NETTO" in netto
-    assert "et søgeord til Nettos varesøgning" in netto
-    assert "hvor Netto har dem" in netto
-    rema = mp.build_prompt(**kwargs)
-    assert "Familien handler i REMA 1000 i Danmark." in rema
-    assert "under 900 kr. med REMA 1000-priser" in rema
-    assert "et søgeord til REMA 1000's varesøgning" in rema
-    assert "et skøn" not in rema
-
-
 async def test_budget_without_prices(hass: HomeAssistant, netto: MockConfigEntry) -> None:
     """Only what the family books counts: the plans' prices are only the offers."""
     store = netto.runtime_data.store
@@ -349,9 +325,15 @@ async def test_add_text_to_the_plan(
 async def test_store_choice_notice(
     hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """REMA families are told once that the shop can be chosen."""
+    """REMA families from before are told once that the shop can be chosen; a new one isn't."""
+    store = init_integration.runtime_data.store
+    assert not store.set_up
     client = await hass_ws_client(hass)
     await client.send_json({"id": 1, "type": "middagsro/state"})
+    state = (await client.receive_json())["result"]
+    assert (state["set_up"], state["notices"]) == (False, [])
+    store.set_up = True
+    await client.send_json({"id": 11, "type": "middagsro/state"})
     state = (await client.receive_json())["result"]
     assert state["notices"] == ["store_choice"]
     assert state["shop"] == {
@@ -361,17 +343,16 @@ async def test_store_choice_notice(
         "prices": True,
         "rema_only": state["shop"]["rema_only"],
     }
-    await client.send_json({"id": 2, "type": "middagsro/notice_seen", "notice": "store_choice"})
+    await client.send_json({"id": 12, "type": "middagsro/notice_seen", "notice": "store_choice"})
     assert (await client.receive_json())["success"]
-    await client.send_json({"id": 3, "type": "middagsro/notice_seen", "notice": "store_choice"})
+    await client.send_json({"id": 13, "type": "middagsro/notice_seen", "notice": "store_choice"})
     assert (await client.receive_json())["success"]
     assert init_integration.runtime_data.store.seen == ["store_choice"]
-    await client.send_json({"id": 4, "type": "middagsro/state"})
+    await client.send_json({"id": 14, "type": "middagsro/state"})
     assert (await client.receive_json())["result"]["notices"] == []
-    await client.send_json({"id": 5, "type": "middagsro/notice_seen", "notice": "andet"})
+    await client.send_json({"id": 15, "type": "middagsro/notice_seen", "notice": "andet"})
     assert not (await client.receive_json())["success"]
 
     # Kept on disk.
-    store = init_integration.runtime_data.store
     await store.async_load()
     assert store.seen == ["store_choice"]

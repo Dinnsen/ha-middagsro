@@ -10,7 +10,10 @@ import pytest
 
 from custom_components.middagsro.freezer import async_generate, async_portions, build_prompt
 from custom_components.middagsro.inventory import inventory
+from custom_components.middagsro.planedit import async_approve_day
+from custom_components.middagsro.recipes import clean_recipe
 from custom_components.middagsro.storage import RemaPlanStore
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .conftest import make_plan
 
@@ -78,7 +81,10 @@ async def test_failed_reprice_and_started_transfer_preserve_plan(init_integratio
         plan = await async_generate(planner, 4)
     original = copy.deepcopy(plan)
     with (
-        patch.object(planner, "_async_price_lines", AsyncMock(side_effect=ValueError("offline"))),
+        patch(
+            "custom_components.middagsro.freezer.async_sync",
+            AsyncMock(side_effect=ValueError("offline")),
+        ),
         pytest.raises(ValueError, match="offline"),
     ):
         await async_portions(planner, plan["id"], plan["days"][0]["date"], 16)
@@ -103,8 +109,8 @@ def test_prompt_separates_sides_and_portion_percentage():
     prompt = build_prompt(
         {
             "portion_percent": 200,
-            "allergies": ["mælk"],
-            "avoid": ["fisk"],
+            "allergies": ["milk"],
+            "avoid": ["fish"],
             "allergies_other": "selleri",
             "avoid_other": "oliven",
             "wishes": "mild mad",
@@ -157,6 +163,12 @@ async def test_priced_batch_can_be_sent_without_affecting_weekly_plan(
     with patch.object(planner, "_async_ask_ai", AsyncMock(return_value=answer())):
         plan = await async_generate(planner, 4)
         await async_portions(planner, plan["id"], plan["days"][0]["date"], 16)
+    # The AI wrote them (there were no recipes): nothing is bought before the family's yes.
+    with pytest.raises(ServiceValidationError):
+        await planner.async_send(plan["id"], "all")
+    for day in plan["days"]:
+        assert day["ai_recipe"]
+        await async_approve_day(planner, plan["id"], day["date"], day["dish"])
     line = plan["shopping"][0]
     assert line["product"] is not None
     assert line["amount"] == 2800
@@ -307,3 +319,74 @@ async def test_batch_websocket_accepts_pantry(hass, init_integration, hass_ws_cl
     assert plan["use_freezer"]
     assert plan["shopping"][0]["amount"] == 800
     assert stock.items[0]["amount"] == 800
+
+
+def _stew(name, *items):
+    return clean_recipe(
+        {
+            "name": name,
+            "servings": 2,
+            "favorite": True,
+            "ingredients": list(items),
+            "steps": [{"text": "Lad det simre.", "minutes": 30}],
+        }
+    )
+
+
+async def test_made_of_real_recipes(init_integration, ai_task):
+    """The family's own stews and soups; what is eaten fresh is not frozen, and the AI only
+    writes the one there are too few of."""
+    planner = init_integration.runtime_data.planner
+    planner.store.recipes = [
+        _stew("Chili con carne", "250 g hakket oksekød", "1 dåse hakkede tomater", "150 g ris"),
+        _stew("Gulerodssuppe", "500 g gulerødder", "1 løg"),
+        _stew("Boller i karry", "250 g hakket svinekød", "1 løg", "150 g ris"),
+        _stew("Ovnbagt laks", "300 g laksefilet", "400 g kartofler"),
+        _stew("Grøn salat med feta", "1 salat", "200 g feta"),
+    ]
+    ask = AsyncMock(return_value=answer(1))
+    with patch.object(planner, "_async_ask_ai", ask):
+        plan = await async_generate(planner, 4)
+    names = [d["dish"] for d in plan["days"]]
+    assert sorted(names[:3]) == ["Boller i karry", "Chili con carne", "Gulerodssuppe"]
+    assert names[3] == "Gryderet 0" and plan["days"][3]["new_dish"]
+    assert ask.await_count == 1  # three recipes for three places: nothing to choose
+    chili = next(d for d in plan["days"] if d["dish"] == "Chili con carne")
+    assert [(i["name"], i["amount"]) for i in chili["ingredients"]] == [
+        ("hakket oksekød", "500 g"),  # for four
+        ("hakkede tomater", "2 dåse"),
+    ]
+    assert "uden ris" in chili["tip"] and chili["recipe_id"] and not chili.get("new_dish")
+    assert "Ris" not in [line["name"] for line in plan["shopping"]]
+
+
+async def test_the_ai_chooses_among_them_or_the_rules_do(init_integration, ai_task):
+    planner = init_integration.runtime_data.planner
+    planner.store.recipes = [
+        _stew("Gullasch", "300 g oksekød i tern", "1 løg"),
+        _stew("Skinkestroganoff", "300 g svinekød", "1 løg"),
+        _stew("Kyllingegryde", "300 g kyllingebryst", "1 løg"),
+        _stew("Porresuppe", "2 porrer", "1 løg"),
+        _stew("Linsegryde", "200 g linser", "1 løg"),
+    ]
+    ask = AsyncMock(return_value={"options": [{"id": "r5"}, {"id": "r4"}, {"id": "r99"}, 3]})
+    with patch.object(planner, "_async_ask_ai", ask):
+        plan = await async_generate(planner, 4, "gerne Linsegryde")
+    names = {d["dish"] for d in plan["days"]}
+    assert {"Linsegryde", "Porresuppe"} <= names and len(names) == 4
+    assert "gerne Linsegryde" in ask.await_args.args[0]
+    with patch.object(planner, "_async_ask_ai", AsyncMock(side_effect=HomeAssistantError("nede"))):
+        plan = await async_generate(planner, 4)
+    assert len({d["dish"] for d in plan["days"]}) == 4
+    assert not any(d.get("new_dish") for d in plan["days"])
+
+
+async def test_never_what_the_family_cant_have(init_integration, ai_task):
+    planner = init_integration.runtime_data.planner
+    planner.store.settings["avoid"] = ["beef"]
+    with (
+        patch.object(planner, "_async_ask_ai", AsyncMock(return_value=answer())),
+        pytest.raises(ValueError, match="ikke oksekød"),
+    ):
+        await async_generate(planner, 4)
+    assert not planner.store.freezer_plans

@@ -11,6 +11,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from .allergens import HAS, judge
+from .safety import WHAT, is_own_word, own_of, rules_of
+
 _LOGGER = logging.getLogger(__name__)
 
 GROUP_LABELS = {
@@ -148,23 +151,68 @@ def must_have_lines(
 
 
 def lunch_prompt(settings: dict[str, Any], lunch: dict[str, Any] | None) -> str:
-    """What the AI is told about the week's packed lunches."""
-    if not lunch or not lunch["lunches"]:
+    """Ask the AI for packed lunch ideas, when the family wants them."""
+    if not lunch or not lunch["lunches"] or not settings.get("lunch_ideas"):
         return ""
-    text = (
-        f"\n- Familien smører {lunch['lunches']} madpakker i perioden "
-        f"({lunch['count']} om dagen, {len(lunch['days'])} skoledage). "
-        "Madpakkevarerne er faste varer og skal IKKE på indkøbslisten."
+    have = ", ".join(
+        " ".join(str(item["name"]).split())[:40]
+        for item in settings.get("must_haves") or []
+        if item.get("group") == "madpakker"
     )
-    if settings.get("lunch_ideas"):
-        text += (
-            f" Skriv i lunch_ideas {min(MAX_IDEAS, len(lunch['days']))} korte, varierede "
-            "madpakkeidéer til børn, gerne med ugens tilbud og rester fra aftensmaden "
-            "(fx 'Rugbrød med frikadelle fra mandag og agurkestave'). Varer, som idéerne "
-            "kræver ud over de faste madpakkevarer, må komme på indkøbslisten med "
-            "kategorien 'Madpakker'."
+    never = [WHAT[rule] for rule in rules_of(settings)]
+    never += [word for own in own_of(settings) for word in (*own.foods, *own.words)]
+    return (
+        f"MADPAKKER: skriv i lunch_ideas {min(MAX_IDEAS, len(lunch['days']))} korte, varierede "
+        "idéer til børnenes madpakker af det, familien har, og rester fra aftensmaden (fx "
+        "rugbrød med en rest fra dagen før og grønt i stave). Der købes ikke ekstra ind til dem."
+        + (f" De har altid: {have}." if have else "")
+        + (
+            f" ALDRIG med {', '.join(dict.fromkeys(never))}: det tåler de ikke eller undgår de."
+            if never
+            else ""
         )
-    return text
+    )
+
+
+def safe_ideas(ideas: list[str], settings: dict[str, Any]) -> list[str]:
+    """The ideas with nothing in them the family can't have."""
+    rules = rules_of(settings)
+    own = [word for said in own_of(settings) for word in (*said.foods, *said.words)]
+    return [
+        idea
+        for idea in ideas
+        if not any(judge(idea, rule)[0] == HAS for rule in rules)
+        and not any(is_own_word(idea, word) for word in own)
+    ]
+
+
+# What goes in a lunch box when nothing is left over: the first the family can have.
+_USUAL = [
+    *(
+        f"{bread} med {on}, og grønt i stave"
+        for on in ("pålæg", "avocado", "kartoffel")
+        for bread in ("Rugbrød", "Glutenfrit brød")
+    ),
+    "Frugt og grønt i stave",
+]
+
+
+def fallback_ideas(
+    plan: dict[str, Any], lunch: dict[str, Any] | None, settings: dict[str, Any] | None = None
+) -> list[str]:
+    """Packed lunch ideas without the AI: last night's dinner where it keeps, and bread."""
+    from .dishes import is_cooked  # noqa: PLC0415
+
+    ideas: list[str] = []
+    dinners = {str(d["date"]): d for d in plan.get("days") or []}
+    for day in (lunch or {}).get("days") or []:
+        before = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        dinner = dinners.get(before)
+        if dinner and is_cooked(dinner) and dinner.get("ingredients"):
+            ideas.append(f"Rest af {dinner['dish']} fra aftenen før, og grønt i stave")
+        else:
+            ideas += (safe_ideas(_USUAL, settings or {}) or ["Madpakke, som I plejer"])[:1]
+    return list(dict.fromkeys(ideas))[:MAX_IDEAS]
 
 
 def clean_ideas(raw: Any) -> list[str]:
