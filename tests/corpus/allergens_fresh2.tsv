@@ -1,0 +1,141 @@
+# Fresh held-out set 2, night 19/12: written and labelled before the judge was run on it, after the fixes of set 1.
+# kind (P product name, I recipe line) <tab> name <tab> nearly always has <tab> often has; codes as allergens_fresh1.tsv.
+P	Lurpak Spreadable letsaltet 200 g	m	
+P	Salling Øko frilandsæg M/L 6 stk	e	
+P	Gestus Frikadeller 800 g	P	gmec
+P	Princip glutenfri pålægschokolade		mn
+P	First Price fiskefrikadeller 10 stk	f	gme
+P	Lidl Pilos smør saltet	m	
+P	Lidl Chef Select tikka masala med ris	m	nhuc
+P	Lidl Deluxe pecannødder karamelliserede	n	m
+P	Lidl Crownfield havrefras	g	
+P	Lidl Snack Day jordnøddeflips	p	m
+P	Lidl Alesto cashewmix ristet	n	p
+P	Lidl Vemondo plantedrik havre	g	
+P	Lidl Milbona skyr naturel	m	
+P	Lidl Italiamo gnocchi	g	e
+P	Lidl Kania karry madras		cuh
+P	Lidl Golden Seafood laks portioner	f	
+P	Lidl Nixe tun i solsikkeolie	f	
+P	Lidl Dulano wienerpølser	P	mgc
+P	Nemlig.com hakket kalvekød 8-12%	O	
+P	Nemlig Øko kyllingebrystfilet	B	
+P	Nemlig hjemmelavet pastasalat med kylling	gB	emu
+P	Nemlig.com rugbrødsboller	g	z
+P	Änglamark havregryn	g	
+P	Änglamark kokosmælk		
+P	Coop 365 makaroni	g	
+P	Coop rugbrød solsikke	g	
+P	Bähncke hotdogsennep	u	
+P	Bähncke karrysalat	eu	mc
+P	Nakskov mayonnaise	e	u
+P	Kelsen småkager	gme	n
+P	Galle & Jessen pålægschokolade mørk		mn
+P	Anthon Berg marcipanbrød	n	m
+P	Odense pistaciemarcipan	n	
+P	Haribo Vingummi Bamser	v	
+P	Pågen Krisprolls	g	m
+P	Polarbrød	g	m
+P	Lantmännen Schulstad Grovbagte boller	g	z
+P	Kohberg glutenfri landbrød		e
+P	Sun Lolly saftis		
+P	Premier Is vaniljeis	m	e
+P	Mejerigaarden kakaomælk	m	
+P	Arla Cocio Mint	m	
+P	Thise rygeost	m	
+P	Castello Hvid Kanin brie	m	
+P	Arla Unika Høost 45+ skiver	m	
+P	Mammen ost 30+ 450 g	m	
+P	Rosenborg danablu	m	
+P	Hvide Sande røget hellefisk	f	
+P	Royal Greenland rejer i lage	k	
+P	Jensens Køkken bearnaise	e	m
+P	Knorr Fond Kalv	O	cm
+P	Maggi hønsebouillon	cB	g
+P	Santa Maria Tortilla Original	g	
+P	Santa Maria Taco Seasoning Mix		hc
+P	Old El Paso Crunchy Taco Shells		
+P	Blue Dragon Hoisin	sg	z
+P	Blue Dragon sesamolie	z	
+P	Thai Taste rød karrypasta	h	fk
+P	Lee Kum Kee chiliolie	h	
+P	Barilla Lasagne plader	g	e
+P	De Cecco Orecchiette	g	
+P	Garofalo Fusilli	g	
+P	Rana Tortellini skinke	gmeP	
+P	Pastella frisk spinatpasta	ge	
+P	Gestus pizzabunde 2 stk	g	
+P	Dr. Oetker Ristorante Mozzarella	gm	
+P	Findus Torsk Paneret	fg	e
+P	Findus Wok Teriyaki	sg	
+P	Planteslagterne Hakket	s	g
+P	Naturli' Organic Plant Butter		n
+P	Oatly iKaffe	g	
+P	Alpro Mandel usødet	n	
+P	Alpro Soja Yoghurt naturel	s	
+P	Valsemøllen Ølandshvedemel	g	
+P	Valsemøllen Durum Semola	g	
+P	Amo Rugmel	g	
+P	Kornkammeret Glutenfri Mel		
+P	Urtekram tahin	z	
+P	Urtekram peanutbutter	p	
+P	Urtekram rismælk		
+P	Nature's Path cornflakes		g
+P	Kellogg's Frosties	g	
+P	Kellogg's Rice Krispies	g	
+P	Quaker havregryn	g	
+P	Smørbart Arla Bregott	m	
+P	Kærgården Smørbar plantebaseret		
+P	Sproud ærtedrik		
+P	Fiskefars Bornholmer	f	gme
+P	Røget makrel i olie	f	
+P	Pålægssild karry	f	ue
+P	Kryddersild	f	
+P	Hamburgerryg i skiver Tulip	P	
+P	Rullepølse Den Grønne Slagter	P	O
+P	Kyllingepølser 3-Stjernet	B	mgc
+P	Kalkunbacon	B	
+P	Oksebryst pulled beef	O	gu
+P	Lammeculotte	B	
+P	Vildsvinefars	P	
+P	Hjortekølle	B	
+I	3 spsk parmasan	m	
+I	250 g speltmel	g	
+I	200 g fuldkornsspagetti	g	
+I	1 dl creme fraice	m	
+I	2 tsk worchestersauce	fg	
+I	1 pk butterdejsplader	g	m
+I	500 g kyllingeinderfilet	B	
+I	400 g svinemørbrad	P	
+I	300 g oksefilet	O	
+I	2 dl kokosfløde		
+I	1 dl sojafløde	s	
+I	1 dl havrefløde	g	
+I	2 spsk smeltet smør	m	
+I	100 g mozarella	m	
+I	1 spsk sesamfrø	z	
+I	2 spsk jordnøddesmør	p	
+I	1 spsk misopasta	s	g
+I	2 spsk fiskesovs	f	
+I	1 tsk sambal oelek	h	
+I	200 g skaldyr	k	b
+I	500 g muslinger	kb	
+I	1 spsk kapers		w
+I	1 dl portvin	w	
+I	1 bdt selleri	c	
+I	1 tsk dijon	u	
+I	4 pitabrød	g	
+I	8 rispapir		
+I	200 g glasnudler		
+I	300 g udonnudler	g	
+I	2 æggehvider	e	
+I	1 dl mælk eller havredrik	m	g
+I	50 g hakkede hasselnødder	n	
+I	1 spsk honning eller sirup		v
+I	200 g bacon i strimler	P	
+I	300 g kyllingebryst i strimler	B	
+I	1 tsk karry		cuh
+I	1 dl majsstivelse		
+I	2 skiver ost	m	
+I	1 dl yoghurt (græsk)	m	
+I	1 håndfuld valnødder	n	
