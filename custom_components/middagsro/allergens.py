@@ -86,6 +86,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         håndværker* gravy* fiskegratin* *vaniljekranse* småkager kanelsnegl* pizzasnegl* ostesnegl* wienersnegl* chokoladesnegl* bagersnegl* cruesli* guldkorn lakridskonfekt* romkugl* trøstammer træstam* brunsviger* välling* vælling* tuborg*
         fiskefing* pebernød* oatly* soja soya
         special_k cheerios* pumpernickel* pain_au_* pain_aux_* smørdej* *smørdej worcestershire* worchester* bueno* kinder_bueno* smørkiks* smørkag*
+        krisprolls* frosties* rice_krispies* oetker_ristorante* ristorante_pizza* spagetti* *spagetti spageti* *spageti
         """,
         """
         pølse* *pølse *pølser medister* *postej* pate *pate *pate* paté* *paté farsere* *fars frikadel* *frikadeller *frikadelle *deller ~fiskebol* ~fiskekag* fiskefars kebab* *kebab karbonade* krebinet* *bøf *bøffer
@@ -93,7 +94,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         marinade* *marinade marinere* *marineret *marinerede bbq* *bbq barbecue* yakitori* østerssauce* østerssovs* worcest* wokret* wok *wok woksauce* *chips *snacks snack snacks nachos
         chokolade* *chokolade choko* lakrids* *lakrids iskage* konfekt* *konfekt *bar bar bars *barer proteinbar* müslibar* *pulver_protein proteinpulver
         falafel* *falafel hummusret* vegetar* vegansk* vegan plantefars* plantehak* *plantehak veggie* plantebøf* oumph* quorn* krydderiblanding* kryddermix* *mix mix *blanding røsti* rösti* mos budding* kagecreme* tacokit taco_kit fajita* taco_mix *burger burger
-        cider alkoholfri_øl *æbleskiver sushi* *salat_pasta måltidssalat* *dressing dressing* remoulade* havredrik_glutenfri leverpostej* *lasagnette rice_krispies risifrutti* *drik_korn wasabi* *smag fyld* fromage* marcipan*
+        cider alkoholfri_øl *æbleskiver sushi* *salat_pasta måltidssalat* *dressing dressing* remoulade* havredrik_glutenfri leverpostej* *lasagnette risifrutti* *drik_korn wasabi* *smag fyld* fromage* marcipan*
         ~grød ~grøden
         """,
         """
@@ -110,6 +111,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         risflager majsflager rismælk baobab baobab* tamari* tamari glutenfrit crunchy_dream sodavandsis øllebrødskryd* ginger_ale ingefærøl ginger_beer rodøl blomkålsbund* blomkålspizza* blomkålsnud* majsboller flødeboller_glutenfri ostekugler makroner makron* frugtkage_pynt kassava* piskefløde kalendermalt byg_burger rispapir* ris_papir malted_vinegar_free majs_wrap mandelbund* mandelbrød_glutenfri nøddebund* jordnøddekugler marie marietomat* kokosboller kokosbolle chiafrø hampemel bananmel proteinmel_ærte ærteprotein kokoskager
         tuborg_squash* hotdog_sennep* hotdogsennep* wasabi_past* wasabi_pasta grødris* grød_ris*
         alpro_soya* alpro_soja* soya_drik* soja_drik* soja_yog* soya_yog* tomatsauc* chilisauc* kirsebærsauc* fiskesauc* fish_sauc* chili_sauc* sweet_chili* sød_chili*
+        marcipanbrød* marcipan_brød*
         """,
     ),
     "milk": (
@@ -120,6 +122,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         comte raclette* appenzell* vesterhavs* gammelknas *blåskimmel* blå_skimmel* hvidskimmel* salatost* gedeost* chevre* paneer* labneh* koldskål* valle valleprot* valleprotein* valle* whey* kasein* *kaseinat* casein* laktose* laktalbumin* lactose* kærnemælk* cheese* *cheese cream creamy butter dulce_de_leche
         philadelphia* buko* boursin* rondele* apetina* castello* arla cheasy* mælkebar port_salut kærgården* lurpak* bakkedal* smøreost* cream_cheese karolines cottage_cheese kefir* filmjölk* bufala bøffelmozzarella* babybel* babybell* cheese_dip puck mejeri* osteha* skæreost* skiveost* laktosefri* lactofree *flødeis flødekaram*
         cremefrais* creme_frais* smørblend* smør_blend*
+        fraice* cremefraic* creme_fraic*
         """,
         """
         pesto* *pesto pizza* *pizza *pizzaer lasagne *lasagne lasagner lasagnett* mornay* *mornay* bechamel* cremefine* kagecreme* vaniljecreme* custard* creme_brulee* is flødeis *flødeis vaniljeis chokoladeis jordbæris hindbæris vaffelis nøddeis mandelis lakridsis nougatis pistacieis karamelis yoghurtis skyris dessertis økois softice* ritter_sport* sc_onion* sc_o  soft_ice gelato* sundae* isvafl* ispind* iskage* milkshake* *milkshake pannacotta panna_cotta* tiramisu* risalamand* ris_a_la_* risengrød* mælkesnit* cheesecake* *cheesecake
@@ -130,6 +133,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         smørdej* *smørdej ben_jerry* ben_and_jerry* kanelsnegl* smørkiks* smørkag* bueno* kinder_bueno*
         jerry_s* jerrys*
         brioche* *brioche
+        kelsen*
         """,
         """
         margarine* *margarine becel* minarine pølse* *pølse *pølser *postej* leverpostej* pate* *pate paté* *paté* frikadel* *frikadeller *frikadelle kødbol* boller *boller bolle *bolle medister* nugget* *nuggets fiskepin* paner* *paneret *panerede brioche* croissan* *croissant* naan* ~butterdej* wienerbrød* kringl* *snegle *snegl spandauer*
@@ -162,6 +166,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         dijonnaise* uovo ravioli* *ravioli tortellin* tortellon* girasoli* cookie_dough* re:(?:lakse?|spinat|porre|løg|skinke|kyllinge?|oste?|grøntsags|broccoli|asparges|tomat|svampe|kartoffel|fiske?|tun)tærte[a-zæøå]*
         ægnud*
         frisk_pasta* pasta_frisk frisk_tagliatel* frisk_fettuc* frisk_pappardel* frisk_lasagne* friske_pasta* bernais* *bernaise*
+        frisk_*pasta* friske_*pasta*
         """,
         """
         nudl* *nudler nudel* ramen* udon* gnocchi* tagliatel* tagliolini fettuc* pappardell* lasagnep* lasagneblad* fyldt_pasta* ravioli* tortellin* tortellon* paner* *paneret *panerede *panering nugget* *nuggets *schnitzel schnitz* cordon_bleu fiskepin* fiskefrikad* fiskebol* fiskekag* kødbol* boller_i_karry frikadel* *frikadeller *frikadelle farsbrød* farsere* *postej* pate *pate* *paté* medister*
@@ -235,7 +240,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
     ),
     "mustard": (
         "sennep* *sennep* dijon* mustard* sennps*",
-        "remoulad* *remoulade* piccalil* cæsar* caesar* cesar* ceasar* honningdressing* cremolat_ bretonsk_ hotdogdressing* hot_dog_dressing* rævesauc*",
+        "remoulad* *remoulade* piccalil* cæsar* caesar* cesar* ceasar* honningdressing* cremolat_ bretonsk_ hotdogdressing* hot_dog_dressing* rævesauc* karrysal* karry_sal* karrysalat",
         """
         mayo* *mayo mayonnais* *mayonnaise* aioli* *aioli dressing* *dressing vinaigret* karry* *karry curry* *curry garam_masala* masala* tikka* sylte* syltet* agurkesal* agurke_rel* agurker_syl* asie* cornichon* relish* pølse* *pølse *pølser leverpost* *postej* pate* *paté* marinade* *marinade marinere* *marineret *marinerede bbq* barbecue* bearnais* *bearnaise* hollandais* coleslaw* kålsalat* kartoffelsal* kartoffel_sal* *krydderi krydderibl* krydderim* taco_spice* *ketchup_curry curryketchup* curry_ketchup* spice_ketchup* sandwich* *sandwich burgerdress* burger burgere *burger burgers hotdogs hot_dogs sild sild* *sild *bidder skinkesal* tunsal* tun_sal* rejesal* reje_sal* karrysal* hønsesal* æggesal* italiensk_sal* russisk_sal* makrelsal* *salat_mayo gravad* gravlaks* rævesauc* glaseret_skinke hamburgerryg* suppe_med bouillon* færdigret* pulled* kødbol* frikadel* brun_sauce korma* vindaloo* worcest* *pålæg spegepøl* *spegepølse
         """,
@@ -270,6 +275,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         """,
         """
         osterej* ostereje* østershat* *østershat* østers_hat* østerssvamp* kanelsnegl* *kanelsnegl* vaniljesnegl* chokoladesnegl* wienersnegl* pizzasnegl* ostesnegl* remonces* *rejernes hummus* rejse* rejsen krebsfri krebsens skagenrød sushiris* sushi_ris* sushi_ingefær* sushieddik* sneglehus* poke_og_sushi_ris østersøen østersø* kringlesnegle vindruesnegl_ kanel_snegle*
+        golden_seafood*
         """,
     ),
     "molluscs": (
@@ -278,7 +284,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         """,
         "østerssauc* østers_sauc* østerssovs* oystersauc* moules* frutti_di_mare* bouillabaisse*",
         "skaldyr* *skaldyr* seafood* paella* fiskesup* fiskesauc* sushi* rejer_vannam surimi* fisk_og_skaldyr xo_sauce* vannamei*",
-        "østershat* *østershat* østers_hat* østerssvamp* kanelsnegl* *kanelsnegl* vaniljesnegl* chokoladesnegl* wienersnegl* pizzasnegl* ostesnegl* kanel_snegle* sneglehus* sushiris* sushi_ris* sushi_ingefær* sushieddik* poke_og_sushi_ris østersø*",
+        "østershat* *østershat* østers_hat* østerssvamp* kanelsnegl* *kanelsnegl* vaniljesnegl* chokoladesnegl* wienersnegl* pizzasnegl* ostesnegl* kanel_snegle* sneglehus* sushiris* sushi_ris* sushi_ingefær* sushieddik* poke_og_sushi_ris østersø* golden_seafood*",
     ),
     "lupin": (
         "lupin* *lupin*",
@@ -365,6 +371,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         kødfri* *kødfri* kødtomat* kød_tomat* kødløs* kødnål* kødkryd* kød_kryd* kødben_hund kødrand* torskelev* torske_lever lakselever grøntsagsbouil* grønsagsbouil* grøntsags_bouil* grøntsag*_bouil* svampebouil* fiskebouil* fiske_bouil* hummerbouil* grøntsagsfond* grøntsags_fond svampefond* fiskefond* hummerfond* muslingefond fondant* fondue* leverandør* leveret leveres levering* pålægschok* pålægs_chok* vinger_af_blomkål blomkålswing* blomkåls_wing* vildris* vild_ris vildtlev* *vildt_laks andel andels* andelsg* anden andet andre andengrad* lampe* lamel* lammeuld* lambrus* lambada hareskov* harer hjortetak* duetorv kyllingekryd* kylling_kryd* grillkryd* kebabkryd* kebab_kryd* kebabdress* gyroskryd* gyros_kryd* kebabsauc* vegetarisk* vegetar* hjerter_salat artiskokhjer* palmehjer* salathjer* hjertesal* romainehjert* lakridshjerter pastagryd_ laksefars* torskefars* fiskefars*
         kødsnor* kødhammer kødtermom* chili_con_carne_*
         butter_chicken_sauc* chicken_tikka_sauc* tikka_chicken_sauc*
+        hvid_kanin*
         """,
     ),
     "honey": (
@@ -746,12 +753,12 @@ def _in_part(part: _Part, rule: str, own: bool) -> tuple[str, str]:
     no = looks
     most = food.most.spans(words)
     looks = no | at(food.most)
-    if word := first(food.has):
+    if (word := first(food.has)) or (word := _misspelt(food, words, no)):
         return HAS, word
     looks = set() if most else no | at(_ONLY_SOUNDS)
     if word := first(food.most if most else food.may):
         return MAY, word
-    return (HAS, word) if (word := _misspelt(food, words, no)) else (NOTHING, "")
+    return NOTHING, ""
 
 
 def _misspelt(food: _Food, words: list[str], no: set[int]) -> str:

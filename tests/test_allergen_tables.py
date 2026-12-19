@@ -57,6 +57,8 @@ def _named(path: pathlib.Path) -> tuple[list[str], list[str]]:
         ("allergens_heldout.tsv", 7, 0),
         # 438 names of the night of 19 December; 43 missed and 7 needless on its first run.
         ("allergens_fresh1.tsv", 1, 2),
+        # 139 more after those fixes; 14 missed and 3 needless on its first run.
+        ("allergens_fresh2.tsv", 2, 0),
     ],
 )
 def test_names_tables(table: str, most_missed: int, most_needless: int) -> None:
