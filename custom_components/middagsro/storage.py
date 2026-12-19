@@ -717,8 +717,8 @@ class RemaPlanStore:
         self.approved = {}
         for key, reasons in (data.get("approved") or {}).items():
             if isinstance(reasons, list):
-                kept = self.approved.setdefault(self._shop_key(str(key)), [])
-                kept += [str(why) for why in reasons if str(why) not in kept]
+                said = self.approved.setdefault(self._shop_key(str(key)), [])
+                said += [str(why) for why in reasons if str(why) not in said]
         await self.declarations.async_load()
         self.seen = [str(n) for n in data.get("seen") or [] if isinstance(n, str)][:50]
         # From before it was kept: a family with a plan, or settings of its own, has.
