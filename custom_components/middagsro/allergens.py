@@ -111,7 +111,7 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         pastasauc* pastasovs* pastakryd* pastaske* pastaost* pasta_sauc* pasta_sovs* pastaret_glutenfri pastavand* pastagryd*_uden pizzasauc* pizzasovs* pizza_sauc* pizzakryd* pizzatopp* pizza_topp* pizzaost* pizza_ost pizzafyld* pizzaskink* pizzasalat* pizzasten
         tortilla_chips tortillachips tortilla_chip tortillachip* majs_tortilla_chips tortilla_espan* spansk_tortilla spanish_tortilla tacochips taco_chips tacoskal* taco_skal* taco_shell* tacoshell* tortillakryd* *nachos burritokryd* burrito_kryd* fajitakryd* enchiladasauc* enchilada_sauc* burrito_mix
         sandwich_spread sandwichspread sandwichsk* sandwich_sk* sandwichpålæg sandwichagurk* sandwich_agurk* sandwichost sandwichcheddar toastost* toast_ost toastskiv* toast_skiv* toastskink* toast_skink* hotdog_ketchup hotdogketchup hotdog_pølse* hotdogpølse* hot_dog_pølse* hotdog_dressing hotdog_agurk* hotdogagurk* hotdogsennep pølsebrødsl* brødkryd* brødbakke bollekryd* kagekryd* brunkagekryd* kageglas* kagepynt* kagefyld* kagekrymmel* kageform* muffinform* tandpasta* bageform* wrapsauce
-        kransekage* marcipandej marengsbund* risboller ris_boller energibol* energi_bol* dadelkug* melbol*_risn køl køl_øl kølig *køl brøndkars* brøndkarse *kartoffelboller kærnemælkshorn næsehorn enhjørning* majsrasp raspber* raspede raspet rasp_af_ris* rasp_af_majs* ris_rasp majs_rasp smørrebrødsst* knækæbl* knækkål knækærter knæksalat knækspinat knækpølse* *ærteknæk brødkrumme_glutenfri peanutkiks_ris
+        kransekage* marcipandej marengsbund* risboller ris_boller energibol* energi_bol* dadelkug* melbol*_risn køl køl_øl kølig *køl brøndkars* brøndkarse *kartoffelboller kærnemælkshorn næsehorn enhjørning* majsrasp raspber* raspede rasp_af_ris* rasp_af_majs* ris_rasp majs_rasp smørrebrødsst* knækæbl* knækkål knækærter knæksalat knækspinat knækpølse* *ærteknæk brødkrumme_glutenfri peanutkiks_ris
         risflager majsflager rismælk baobab baobab* tamari* tamari glutenfrit crunchy_dream sodavandsis øllebrødskryd* ginger_ale ingefærøl ginger_beer rodøl blomkålsbund* blomkålspizza* blomkålsnud* majsboller flødeboller_glutenfri ostekugler makroner makron* frugtkage_pynt kassava* piskefløde kalendermalt byg_burger rispapir* ris_papir malted_vinegar_free majs_wrap mandelbund* mandelbrød_glutenfri nøddebund* jordnøddekugler marie marietomat* kokosboller kokosbolle chiafrø hampemel bananmel proteinmel_ærte ærteprotein kokoskager
         tuborg_squash* hotdog_sennep* hotdogsennep* wasabi_past* wasabi_pasta grødris* grød_ris*
         alpro_soya* alpro_soja* soya_drik* soja_drik* soja_yog* soya_yog* tomatsauc* chilisauc* kirsebærsauc* fiskesauc* fish_sauc* chili_sauc* sweet_chili* sød_chili*
@@ -493,6 +493,124 @@ _FAMILIES |= {
 for _rule, (_is, _has) in _FAMILIES.items():
     _was = _TABLE[_rule]
     _TABLE[_rule] = (f"{_was[0]} {_is}", f"{_was[1]} {_has}", *_was[2:])
+
+# r5mad: the 14 allergens by their German names (Lidl, Netto and the border shops sell them
+# so), and Danish names missed, each with its kin. (the food itself, what nearly always has
+# it, what only looks so: "Kokosmilch", "Buchweizen", "Zimtschnecke", "Muschelnudeln").
+_KIN: dict[str, tuple[str, str, str]] = {
+    "gluten": (
+        """
+        weizen* *weizen* dinkel* *dinkel* roggen* *roggen* gerste* *gerste hafer* *hafer mehl *mehl
+        mehl_* griess* *griess paniermehl* semmel* mannagryn* *mannagryn mannagrød* *mannagrød
+        """,
+        """
+        tabbouleh* tabouleh* tabboule* taboule* tabouli* *quiche *quicher brezel* *brezel brötchen*
+        *brötchen brot *brot *brote knödel* nudeln *nudeln eiernud* spätzle* *spätzle
+        maultasche* raspet
+        """,
+        """
+        buchweizen* re:(?:mandel|mais|reis|kokos|lupinen|kichererbsen|buchweizen|kartoffel|soja|tapioka|nuss|erdnuss|hasel|linsen|erbsen|bananen|johannisbrotkern|guarkern|fisch|knochen)_?mehl\\w*
+        reisnudel* glasnudel* maisnudel* *_raspet raspet_*
+        """,
+    ),
+    "milk": (
+        """
+        milch* *milch *milch* sahne* *sahne *sahne* käse* *käse *käse* *butter buttermilch* butterschmalz*
+        butterkäse* butterkeks* butterkuchen* butterzopf* joghurt* *joghurt*
+        quark* *quark schmand* *schmand rahm *rahm sauerrahm* schlagobers* molke* buttermilch*
+        """,
+        "*quiche *quicher käsekuchen* *käsekuchen milchschokolade* *milchschokolade*",
+        """
+        re:(?:kokos|mandel|hafer|soja|reis|cashew|hasel|nuss|erdnuss|pflanzen|vegan|dinkel|erbsen)_?(?:milch|sahne|joghurt|käse|butter|quark|drink)\\w*
+        milchsäure* *milchsäure* erdnussbutter* *erdnussbutter* nussbutter* *nussbutter* kakaobutter* *kakaobutter*
+        butternut* butterbohne* butterfly*
+        """,
+    ),
+    "egg": (
+        """
+        ei eier eier* *eier eigelb* eiweiss* eiklar* vollei* eiernud* *eiernud*
+        """,
+        """
+        *quiche *quicher spätzle* *spätzle schaumkuss* schaumküsse* *schaumkuss* tortilla_de_patata*
+        tortilla_espan* tortilla_española* spansk_tortilla* spanish_tortilla* eierlikör* *eierlikör
+        """,
+        "eierfrei* eifrei* *eierfrei* osterei_schoko* schokoei* schoko_ei* *schokoeier",
+    ),
+    "nuts": (
+        """
+        nuss nüsse *nüsse *nusskern* nusskern* haselnuss* *haselnuss* walnuss* *walnuss* paranuss* *paranuss*
+        pekannuss* *pekannuss* cashewnuss* cashewkern* *cashewkern* macadamianuss* pistazie* *pistazie*
+        nussecke* *nussecke* nussmisch* nussnougat* nusscreme* *nusscreme* nussmus* nussschnecke* mandeln
+        *mandeln mandelkern* gemahlene_mandeln
+        """,
+        "raffaello* *raffaello",
+        "muskatnuss* *muskatnuss* kokosnuss* *kokosnuss* erdnuss* *erdnuss* erdnüsse* *erdnüsse",
+    ),
+    "peanuts": (
+        "planters planters_*",
+        "",
+        "",
+    ),
+    "fish": (
+        """
+        fisch *fisch fisch* *fischfilet* hering* *hering *heringe thunfisch* *thunfisch* lachs* *lachs *lachse
+        *lachsfilet* forelle* *forelle *forellen makrele* *makrele *makrelen kabeljau* scholle* rotbarsch*
+        zander* sardelle* *sardelle* sardine* bückling* sprotten seelachs* alaska_seelachs* stockfisch*
+        """,
+        "",
+        """
+        tintenfisch* *tintenfisch* fiskekrydderi* fiske_krydderi* *_fiskekrydderi
+        fischgewürz* fisch_gewürz* lachsfarb* fischers*
+        """,
+    ),
+    "shellfish": (
+        """
+        garnele* *garnele* *garnelen krebsfleisch* *krebsfleisch* flusskrebs* *krebse languste* hummerfleisch*
+        krabbenfleisch* nordseekrabbe* muschel* *muschel* *muscheln auster* *austern* tintenfisch* *tintenfisch*
+        kalmar* oktopus* *oktopus* weinbergschnecke* *weinbergschnecke*
+        """,
+        "austernsauce* *austernsauce",
+        """
+        rejekrydderi* reje_krydderi* *_rejekrydderi krabbengewürz* muschelnudel* muschelpasta* muslingepasta*
+        muslinge_pasta* *muslingepasta* muslingeskal_pasta* muscheln_aus_schokolade* schokomuschel*
+        *schokomuschel* austernpilz* *austernpilz* auster_pilz*
+        """,
+    ),
+    "molluscs": (
+        """
+        muschel* *muschel* *muscheln auster* *austern* tintenfisch* *tintenfisch* kalmar* oktopus*
+        *oktopus* weinbergschnecke* *weinbergschnecke* sepia* pulpo* polpo*
+        """,
+        "austernsauce* *austernsauce",
+        """
+        muschelnudel* muschelpasta* muslingepasta* muslinge_pasta* *muslingepasta* muslingeskal_pasta*
+        schokomuschel* *schokomuschel* austernpilz* *austernpilz* auster_pilz*
+        """,
+    ),
+    "celery": (
+        "sellerie* *sellerie* stangensellerie* knollensellerie*",
+        "suppegrønt* *suppegrønt suppengrün* *suppengrün suppengemüse* *suppengemüse",
+        "",
+    ),
+    "mustard": (
+        "senf *senf senfk* senfsaat* senfmehl* senfsauce*",
+        "senfgurke*",
+        "",
+    ),
+    "soy": (
+        "",
+        "kecap* ketjap* kecap_manis* ketjap_manis*",
+        "",
+    ),
+    "lupin": (
+        "tremoço* tremoco* lupinenmehl* lupine* *lupinen*",
+        "",
+        "",
+    ),
+}
+for _rule, (_is, _has, _no) in _KIN.items():
+    _was = _TABLE[_rule]
+    _TABLE[_rule] = (f"{_was[0]} {_is}", f"{_was[1]} {_has}", _was[2], f"{_was[3]} {_no}")
 # What is made for the dish is no meat: "TONKATSU SAUCE", "BULGOGI MARINADE". Bavette is
 # a pasta too ("BAVETTE N.13").
 _SAUCED = (
@@ -592,6 +710,7 @@ _SHORT = re.compile(r"\bm(?:/|\.(?=\w))")
 _LESS = re.compile(r"\bu(?:/|\.(?=\w))\s*")
 _WITHOUT = re.compile(r"\b(?:uden|fri for|ingen|indeholder ikke|ikke)\s+(?:tilsat\s+|tilsatte\s+)?")
 _MORE = re.compile(r"\s*(,|og|eller|&)\s*([a-zæøå]+)")
+_FREE_OF = re.compile(r"\b([a-zæøå]+)-fri(?:e|t)?\b")
 _TRACES = re.compile(
     r"\b(?:kan (?:også )?(?:indeholde|forekomme)|spor af|may contain|traces of"
     r"|(?:produceret|fremstillet|pakket)\b[^.]{0,60}\b(?:håndterer|anvender|bruger|behandler|indeholder|forekommer))\b"
@@ -782,6 +901,8 @@ def _read(text: str, whole: bool, label: bool = False) -> tuple[tuple[_Part, ...
     traces = ""
     if found := _TRACES.search(low):
         low, traces = low[: found.start()], low[found.end() :]
+    # "Fiskesauce-fri marinade" is without it, as "nødde-fri" is.
+    low = _FREE_OF.sub(lambda m: m[0] if _CLAIM_WORDS.search(m[0]) else f"uden {m[1]}", low)
     without: set[str] = set()
     at: int | None = None
     while found := _WITHOUT.search(low):
@@ -945,6 +1066,31 @@ def judge(
                 if not best[0] and not _NO_DAIRY.search(clean(text)):
                     best = (level, shelf.lower())
     return best
+
+
+def finds(text: str, rule: str) -> list[str]:
+    """Every word of a text that says it has what a rule is about, read as :func:`judge`
+    reads a name ("vend med fløden og drys med parmesan": both). ``judge`` tells the first."""
+    found: list[str] = []
+    for part in _read(text, False)[0]:
+        if rule in part.free:
+            continue
+        for one in _OF.get(rule, (rule,)):
+            level, word = _in_part(part, one, False)
+            if level == HAS:
+                found.append(word)
+                break
+    if not found and (said := judge(text, rule))[0] == HAS:
+        found.append(said[1])  # what two words say together ("abrikoser, tørrede")
+    return list(dict.fromkeys(found))
+
+
+@lru_cache(maxsize=16384)
+def says_without(text: str, rule: str) -> bool:
+    """Does a name say it is made without what a rule is about ("nøddefri pesto", "vegansk
+    ost", "pesto uden nødder")? Not what only sounds like it: that is :func:`denies`."""
+    ones = {rule, *_OF.get(rule, ())}
+    return any(ones & part.free for part in _read(text, True)[0])
 
 
 @lru_cache(maxsize=32768)

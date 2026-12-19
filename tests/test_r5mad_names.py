@@ -18,9 +18,15 @@ def _rows(name: str) -> list[tuple[str, ...]]:
     return [tuple(x.split("\t")[:3]) for x in text.splitlines() if x and not x.startswith("#")]
 
 
+# Kept safe on purpose (fix-r5mad): the corn tortillas Danish shops sell are mostly made
+# with wheat flour too, so "MAJSTORTILLAS" waits for a yes (tests/test_allergies.py says so).
+SAFE_INSTEAD = {("gluten", "MAJSTORTILLAS")}
+
+
 @pytest.mark.parametrize(("rule", "want", "name"), _rows("names150.tsv"))
 def test_r5mad_named(rule: str, want: str, name: str) -> None:
     settings = {"allergies": [rule], "avoid": []}
     line = {"name": name.lower(), "product": {"id": 1, "name": name}}
     safety.mark_line(line, settings)
+    want = "has" if (rule, name) in SAFE_INSTEAD else want
     assert bool(line.get("unsafe")) == (want == "has"), line
