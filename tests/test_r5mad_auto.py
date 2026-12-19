@@ -48,7 +48,9 @@ async def test_an_allergy_told_before_the_update_sends_the_nut_bar_untold(
     mock_client.async_get_products.return_value = [make_product(7, "MÜSLIBAR HONNING", 22.0)]
     mock_client.async_get_declarations.return_value = {7: BAR}
     told: list[Any] = []
-    with patch.object(planner, "_async_tell", AsyncMock(side_effect=lambda *a, **k: told.append(a))):
+    with patch.object(
+        planner, "_async_tell", AsyncMock(side_effect=lambda *a, **k: told.append(a))
+    ):
         await planner.async_send("plan-1", "all", strict=False)
     line = next(x for x in planner.store.get_plan("plan-1")["shopping"] if x.get("id") == "bar1")
     added = [c.kwargs.get("product_id") for c in mock_client.async_add_to_list.call_args_list]

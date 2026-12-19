@@ -104,7 +104,13 @@ async def test_plan_on_the_weeks_recipes(
 
     client = await hass_ws_client(hass)
     await client.send_json(
-        {"id": 1, "type": "middagsro/day/approve", "plan_id": plan["id"], "date": new[0]["date"]}
+        {
+            "id": 1,
+            "type": "middagsro/day/approve",
+            "plan_id": plan["id"],
+            "date": new[0]["date"],
+            "dish": new[0]["dish"],
+        }
     )
     msg = await client.receive_json()
     assert msg["success"], msg
@@ -113,7 +119,7 @@ async def test_plan_on_the_weeks_recipes(
     saved = next(r for r in store.recipes if r["id"] == day["recipe_id"])
     assert saved["name"] == new[0]["dish"]
     with pytest.raises(ServiceValidationError):
-        await pe.async_approve_day(planner, plan["id"], new[0]["date"])
+        await pe.async_approve_day(planner, plan["id"], new[0]["date"], new[0]["dish"])
     sent = await planner.async_send(plan["id"], "all", strict=False)
     assert any(line.get("sent") for line in sent["shopping"])
 

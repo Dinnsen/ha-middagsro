@@ -1664,6 +1664,7 @@ async def ws_day_clear(
         ENTRY: str,
         vol.Required("plan_id"): str,
         vol.Required("date"): str,
+        vol.Optional("dish"): vol.Any(None, str),
     }
 )
 @websocket_api.async_response
@@ -1671,9 +1672,13 @@ async def ws_day_clear(
 async def ws_day_approve(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Say yes to a new dish (it goes in the collection, and the list can be sent)."""
+    """Say yes to a new dish (it goes in the collection, and the list can be sent): the
+    dish on the screen, never another one put on the day since (a page from before 3.2
+    doesn't say which: it is asked to be loaded again)."""
     planner = _entry(hass, msg).runtime_data.planner
-    plan = await async_approve_day(planner, msg["plan_id"], msg["date"])
+    if msg.get("dish") is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="page_old")
+    plan = await async_approve_day(planner, msg["plan_id"], msg["date"], msg["dish"])
     connection.send_result(msg["id"], plan)
 
 

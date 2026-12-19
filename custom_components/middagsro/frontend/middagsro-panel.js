@@ -2311,11 +2311,12 @@ class Rema1000Panel extends HTMLElement {
         if (!m || m.busy) return;
         this._modal = null;
         this._renderModal();
-        this._editPlan(() => this._ws("middagsro/day/approve", { plan_id: m.planId, date: m.date }), `${m.dish} er godkendt og gemt i opskriftsamlingen.`);
+        this._editPlan(() => this._ws("middagsro/day/approve", { plan_id: m.planId, date: m.date, dish: m.dish }), `${m.dish} er godkendt og gemt i opskriftsamlingen.`);
       },
       "batch-approve": () => {
-        const [planId, date] = String(arg).split("|");
-        this._editPlan(() => this._ws("middagsro/day/approve", { plan_id: planId, date }), "Retten er godkendt og gemt i opskriftsamlingen.");
+        // The dish on the button, as it was shown: a yes is for that dish only.
+        const [planId, date, ...shown] = String(arg).split("|"), dish = shown.join("|");
+        this._editPlan(() => this._ws("middagsro/day/approve", { plan_id: planId, date, dish }), `${dish} er godkendt og gemt i opskriftsamlingen.`);
       },
       "day-restore": () => {
         const [planId, date] = String(arg).split("|");
@@ -5151,7 +5152,7 @@ class Rema1000Panel extends HTMLElement {
       ${this._inventoryUsage(plan)}
       <div class="batch-dishes">${plan.days.map((day, i) => `<article class="batch-dish"><div class="batch-dish-name"><span class="batch-number" aria-hidden="true">${i + 1}</span><h2>${esc(day.dish)}</h2></div>${portions(day)}
         ${day.tip ? `<p class="muted">${esc(day.tip)}</p>` : ""}
-        <button class="btn small" data-action="open-day" data-arg="${esc(plan.id)}|${day.date}" aria-label="Se opskrift på ${esc(day.dish)}">Se opskrift</button>${day.new_dish ? ` <button class="btn small primary" data-action="batch-approve" data-arg="${esc(plan.id)}|${day.date}" ${this._busy ? "disabled" : ""}>Godkend AI-opskrift</button>` : ""}</article>`).join("")}</div>
+        <button class="btn small" data-action="open-day" data-arg="${esc(plan.id)}|${day.date}" aria-label="Se opskrift på ${esc(day.dish)}">Se opskrift</button>${day.new_dish ? ` <button class="btn small primary" data-action="batch-approve" data-arg="${esc(plan.id)}|${day.date}|${esc(day.dish)}" ${this._busy ? "disabled" : ""}>Godkend AI-opskrift</button>` : ""}</article>`).join("")}</div>
       <details><summary>Fordeling i fryseposer</summary><p class="muted small">Fordel den færdige ret i fx 400 g poser. Antallet afhænger af rettens færdige vægt og beregnes ikke automatisk.</p></details>
       <div class="batch-footer"><div><span class="muted small">Anslået indkøb i alt</span><strong>${kr(plan.total)}</strong></div><button class="btn primary" data-action="tab" data-arg="shopping">Se indkøbsliste →</button></div>
       <div class="row between wrap"><button class="link" data-action="view-latest">‹ Til ugens madplan</button><button class="btn small danger" data-action="delete-plan" data-arg="${esc(plan.id)}" ${this._busy ? "disabled" : ""}>Slet fryserplan</button></div>

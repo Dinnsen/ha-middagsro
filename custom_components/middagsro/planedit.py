@@ -469,10 +469,20 @@ def _empty(day: dict[str, Any]) -> None:
     day.pop("new_dish", None)
 
 
-async def async_approve_day(planner: MealPlanner, plan_id: str, day_date: str) -> dict[str, Any]:
+async def async_approve_day(
+    planner: MealPlanner, plan_id: str, day_date: str, dish: str | None = None
+) -> dict[str, Any]:
     """Say yes to a new dish on the plan: it goes in the collection, its items
-    linked to the products the plan found for them, and the list can be sent."""
+    linked to the products the plan found for them, and the list can be sent.
+
+    ``dish``: the dish on the family's screen, as for :func:`async_keep_day`: another phone
+    may have put another new dish on the day (refused, with what it is now), and a yes that
+    doesn't say which dish it was given to is a yes to none."""
     plan, day = _plan_and_day(planner, plan_id, day_date)
+    if dish is None:
+        _LOGGER.warning("A yes to %s without the dish it was for was not kept", day_date)
+        return plan
+    _same_dish(day, dish)
     if not day.get("new_dish"):
         raise _invalid("day_not_new")
     recipe = recipe_from_day(day)
@@ -496,6 +506,12 @@ async def async_approve_day(planner: MealPlanner, plan_id: str, day_date: str) -
     return plan
 
 
+def _same_dish(day: dict[str, Any], dish: str) -> None:
+    """A yes is for the dish the family saw: refused when the day has another one now."""
+    if " ".join(dish.split()) != " ".join(str(day.get("dish") or "").split()):
+        raise _invalid("dish_changed", shown=dish, dish=str(day.get("dish") or "ingen ret"))
+
+
 async def async_keep_day(
     planner: MealPlanner, plan_id: str, day_date: str, why: list[str], dish: str | None = None
 ) -> dict[str, Any]:
@@ -511,9 +527,8 @@ async def async_keep_day(
     elif dish is None:
         _LOGGER.warning("A yes to %s without the dish it was for was not kept", day_date)
         return plan
-    elif " ".join(dish.split()) != " ".join(str(day.get("dish") or "").split()):
-        raise _invalid("dish_changed", shown=dish, dish=str(day.get("dish") or "ingen ret"))
     else:
+        _same_dish(day, dish)
         day["unsafe_ok"] = {"dish": day.get("dish"), "why": why}
     await planner.store.async_save()
     planner._notify()

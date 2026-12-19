@@ -168,7 +168,7 @@ async def test_priced_batch_can_be_sent_without_affecting_weekly_plan(
         await planner.async_send(plan["id"], "all")
     for day in plan["days"]:
         assert day["ai_recipe"]
-        await async_approve_day(planner, plan["id"], day["date"])
+        await async_approve_day(planner, plan["id"], day["date"], day["dish"])
     line = plan["shopping"][0]
     assert line["product"] is not None
     assert line["amount"] == 2800
