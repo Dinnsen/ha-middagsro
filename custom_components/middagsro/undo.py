@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 # What a command can change besides the lines: the days, and what the family has said.
 _WEEK = ("days", "skipped", "skipped_days", "taken_off", "home_said")
-_IN_SHOP = ("sent", "etilbud", "cart", "stuck")
+_IN_SHOP = ("sent", "etilbud", "cart", "stuck", "etilbud_left")
 _GONE = object()
 
 
