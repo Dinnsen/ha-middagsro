@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from collections.abc import Iterable, Iterator
+from collections.abc import Coroutine, Iterable, Iterator
 from contextlib import AsyncExitStack, suppress
 from datetime import UTC, datetime, timedelta
 import json
@@ -406,6 +406,7 @@ class EtilbudList:
         self._otp: tuple[str, str] | None = None
         self._client: EtilbudClient | None = None
         self._lock = asyncio.Lock()
+        self._jobs = 0  # how many times the list or the login was used (async_refresh)
         self._entries: dict[str, CALLBACK_TYPE] = {}
         self._stop_poll: CALLBACK_TYPE | None = None
         self._debounce = Debouncer(
@@ -583,10 +584,16 @@ class EtilbudList:
             await self._store.async_save({})
 
     async def _async_drop_refs(self) -> None:
-        """Let go of the items that were sent: they stay on the list, and aren't followed."""
+        """Let go of the items that were sent: they stay on the list, and aren't followed.
+
+        A line that went to that list stays counted as sent, but as sent there
+        (``etilbud_left``): it is never taken off, or lowered on, the shop's own list."""
         planners = {}
+        self._jobs += 1  # a refresh that read the list before this doesn't apply it
         for planner, _plan, line in list(self._lines()):
             del line["etilbud"]
+            if line.get("sent") and not line.get("buy_at"):
+                line["etilbud_left"] = True
             planners[planner.entry_id] = planner
         self.data.pop("refs", None)
         for planner in planners.values():
@@ -649,16 +656,31 @@ class EtilbudList:
                 await self.async_refresh(force=True)
 
     async def async_refresh(self, force: bool = False) -> None:
-        """Read the list, and bring the plans and the list in step."""
+        """Read the list, and bring the plans and the list in step.
+
+        The list is read before the plans are locked (lock.py, rule 2), and what was read is
+        applied only if nothing used the list meanwhile; else it is read again (three times
+        at most, then the next time)."""
         if not self.ready:
             return
         if not force and self._read_at and time.monotonic() - self._read_at < FRESH_SECONDS:
             return
-        async with AsyncExitStack() as stack:
-            await self._async_lock_plans(stack)
+        for _ in range(3):
             async with self._lock:
-                if self.ready:
-                    await self._async_guard(self._async_sync())
+                if not self._seen()[1]:
+                    return  # logged out, or the list taken out, meanwhile
+                remote = await self._async_guard(self._async_read())
+                seen = self._seen()
+            async with AsyncExitStack() as stack:
+                await self._async_lock_plans(stack)
+                async with self._lock:
+                    if self._seen() == seen and self.ready:
+                        await self._async_guard(self._async_apply(remote))
+                        return
+
+    def _seen(self) -> tuple[Any, ...]:
+        """What tells whether the list was used, or another one chosen, since a read."""
+        return (self._jobs, self.ready and self.data["list_id"], self.data.get("email"))
 
     async def _async_lock_plans(self, stack: AsyncExitStack) -> None:
         """Following the list changes plans: not while a command changes them (lock.py).
@@ -670,10 +692,11 @@ class EtilbudList:
         for entry in sorted(entries, key=lambda entry: entry.entry_id):
             await stack.enter_async_context(entry.runtime_data.planner._send_lock)
 
-    async def _async_guard(self, job: Any) -> None:
+    async def _async_guard[T](self, job: Coroutine[Any, Any, T]) -> T:
         """Run a job; remember what went wrong, and a login that has run out."""
+        self._jobs += 1
         try:
-            await job
+            result = await job
         except EtilbudAuthError as err:
             self.error = str(err)
             self.data.pop("token", None)
@@ -687,6 +710,7 @@ class EtilbudList:
         if token and token != self.data.get("token"):
             self.data["token"] = token
             await self._store.async_save(self.data)
+        return result
 
     async def _async_read(self) -> dict[str, dict[str, Any]]:
         self.items = await self._api().async_items(self.data["list_id"])
@@ -695,7 +719,10 @@ class EtilbudList:
         return {item["client_id"]: item for item in self.items if item["client_id"]}
 
     async def _async_sync(self) -> None:
-        remote = await self._async_read()
+        await self._async_apply(await self._async_read())
+
+    async def _async_apply(self, remote: dict[str, dict[str, Any]]) -> None:
+        """Bring the plans and the list as it was read in step."""
         # Taken off before, and only the answer was lost.
         changed = self._let_go({c for c in self.data.get("removing") or {} if c not in remote})
         changed |= await self._async_settle(remote)

@@ -242,6 +242,9 @@
     "recipe_failed": {
       "message": "The recipe could not be written: {error}"
     },
+    "day_changed": {
+      "message": "The day was changed from another screen meanwhile. Try again."
+    },
     "undo_gone": {
       "message": "The plan has been changed since, so this can't be undone here."
     },
@@ -281,6 +284,9 @@
     "line_sent": {
       "message": "The item has been sent already: change it on the shopping list."
     },
+    "line_sent_move": {
+      "message": "The item has been sent already, and the shop didn't take it off the list now, so it was not moved. Try again in a moment."
+    },
     "line_not_found": {
       "message": "The item is not on the meal plan's shopping list."
     },
@@ -319,9 +325,6 @@
     },
     "rema_recipes_failed": {
       "message": "REMA 1000's recipes could not be read: {error}"
-    },
-    "nothing_to_restore": {
-      "message": "There is no sent basket to put back."
     },
     "watch_item_required": {
       "message": "Pick a product or write what to watch."

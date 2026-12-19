@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any
 import uuid
 
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from .amounts import (
     SPOON,
@@ -1266,6 +1267,7 @@ async def async_sync(
     fresh = set(new_days or ())
     know_lines(plan, settings, fresh)
     await planner.async_settle_sending(plan)
+    await _async_settle_taking(planner, plan)
     retry = []
     for line in plan["shopping"]:
         stuck = line.pop("stuck", None) or line.get("taking") is not None
@@ -1464,8 +1466,11 @@ async def _async_take_back(
         if line.get("sending"):
             changed |= _not_off(plan, line)  # not known yet whether it got there
             continue
-        if not line.get("sent") or line.get("buy_at"):
-            line.pop("etilbud", None)  # off that list too, by itself (etilbud.py)
+        if not line.get("sent") or line.get("buy_at") or line.get("etilbud_left"):
+            # Off that list too, by itself (etilbud.py); or on a list in eTilbudsavis that
+            # Middagsro doesn't follow any more: never on the shop's.
+            line.pop("etilbud", None)
+            _forget_unlisting(plan, line)
             continue
         if line.get("etilbud"):
             if count is not None:
@@ -1498,6 +1503,8 @@ async def _async_take_back(
     async def noted(_items: list[dict[str, Any]]) -> None:
         for line, count, _need, entry in rows:
             line["taking"] = entry.get("until")
+            if count is not None:
+                line["taking_to"] = count  # what the line holds once it is lowered
             if count is not None and "product_id" not in entry:
                 line["put_again"] = True  # a name: on again with the new amount, after this
         waiting = plan.setdefault("unlisting", [])
@@ -1515,6 +1522,7 @@ async def _async_take_back(
             changed |= _not_off(plan, line)  # not taken off: tried again after the next change
             continue
         line.pop("taking", None)
+        line.pop("taking_to", None)
         _forget_unlisting(plan, line)
         if state == "bought":
             line["bought"] = True
@@ -1539,6 +1547,67 @@ async def take_back(
 ) -> None:
     """Take sent lines that left the plan, or are left out, off the shop's list now."""
     await _async_take_back(planner, plan, lines, [])
+
+
+async def _async_settle_taking(planner: MealPlanner, plan: dict[str, Any]) -> None:
+    """Sent lines whose lowering, or taking off, got no answer (``taking``: how many of the
+    item should be left on the list then): the list tells whether it happened. If it did,
+    the line holds what was left (``taking_to``), or nothing; if not, it is as it was. The
+    note goes either way, so what the dinners need now is sent, or lowered, like anything
+    else (also when "Fortryd" or another change brought the need back meanwhile)."""
+    from .mealplan import list_entry  # noqa: PLC0415
+
+    noted = [
+        line
+        for line in plan["shopping"]
+        if line.get("taking") is not None
+        and line.get("sent")
+        and not any(line.get(key) for key in ("cart", "buy_at", "etilbud"))
+    ]
+    if not noted:
+        return
+    try:
+        shopping_list = await planner.client.async_get_primary_list()
+    except (RemaError, HomeAssistantError) as err:
+        _LOGGER.debug("Could not read the list to see what was taken off: %s", err)
+        return
+    for line in noted:
+        until = int(line.pop("taking"))
+        to = line.pop("taking_to", None)
+        entry = list_entry(line)
+        found = shopping_list.find(product_id=entry.get("product_id"), name=entry.get("name"))
+        if found is not None and found.bought:
+            line["bought"] = True
+        elif found is not None and found.amount > until:
+            continue  # not taken off: still on the list as it was sent
+        elif to is None:
+            line.pop("sent", None)  # all of it is off the list: sent again as a new transfer
+            line["resent"] = int(line.get("resent") or 0) + 1
+        elif "product_id" not in entry:
+            line.pop("sent", None)  # a name: on again with its new amount (put_again)
+        else:
+            _write_packages(line, int(to))
+            line["note"] = LESS
+
+
+def give_up_waiting(plan: dict[str, Any]) -> list[str]:
+    """The shop hasn't answered for a day: what waits for it is let go, and named for the
+    family (``list_gave_up``, shown in the panel). What was on its way there counts as
+    sent, so it is never bought twice; what was to be put on again is left unsent."""
+    names = [str(line["name"]) for line in plan.pop("unlisting", None) or []]
+    stamp = dt_util.now().isoformat()
+    for line in plan["shopping"]:
+        waited = False
+        for key in ("stuck", "put_again", "taking", "taking_to"):
+            waited |= line.pop(key, None) not in (None, False)
+        if note := line.pop("sending", None):
+            line["sent"] = line.get("sent") or note.get("at") or stamp
+            waited = True
+        if waited:
+            names.append(str(line["name"]))
+    names = list(dict.fromkeys(names))
+    plan["list_gave_up"] = {"at": stamp, "names": names}
+    return names
 
 
 def _off_plan(plan: dict[str, Any], line: dict[str, Any]) -> bool:

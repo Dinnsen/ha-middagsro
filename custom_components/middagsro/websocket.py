@@ -372,6 +372,9 @@ _READS = frozenset(
         "sites/search", "sites/recipe", "mealie/recipes", "watch", "store/ask", "notice_seen",
         # Takes both shops' locks itself, in one order.
         "store/switch",
+        # The AI: read without the lock (lock.py, rule 2). Scanning and importing change no
+        # plan; a day's recipe written again takes the lock itself, to keep it.
+        "recipes/scan", "recipes/import", "recipe",
     }
 )  # fmt: skip
 # Logins and accounts: an administrator's (the rest of the family plans and shops).
@@ -1087,23 +1090,6 @@ async def ws_freezer_portions(
         _entry(hass, msg).runtime_data.planner, msg["plan_id"], msg["date"], msg["portions"]
     )
     connection.send_result(msg["id"], plan)
-
-
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "middagsro/send/restore",
-        ENTRY: str,
-        vol.Optional("plan_id"): vol.Any(str, None),
-    }
-)
-@websocket_api.async_response
-@_wrap
-async def ws_send_restore(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Put the items sent last back on the family's list."""
-    plan = await _entry(hass, msg).runtime_data.planner.async_restore_sent(msg.get("plan_id"))
-    connection.send_result(msg["id"], {"plan_id": plan["id"]})
 
 
 @websocket_api.websocket_command(
@@ -3129,7 +3115,6 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_freezer_generate,
         ws_freezer_portions,
         ws_send,
-        ws_send_restore,
         ws_recipe,
         ws_plan_delete,
         ws_search,

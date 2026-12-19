@@ -281,7 +281,6 @@ def commands(world: fs.World) -> dict[str, tuple[str, dict[str, Any]]]:
         "empty": ("list/empty", {}),
         "empty bought": ("list/empty", {"bought_only": True}),
         "refill": ("list/refill", {"plan_id": pid}),
-        "restore sent": ("send/restore", {"plan_id": pid}),
         "swap": ("swap", {"plan_id": pid, "date": last["date"], "option": {
             "dish": other, "type": "normal", "recipe_id": rid}}),
         "clear day": ("day/clear", {"plan_id": pid, "date": last["date"]}),

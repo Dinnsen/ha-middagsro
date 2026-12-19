@@ -242,6 +242,9 @@
     "recipe_failed": {
       "message": "Opskriften kunne ikke skrives: {error}"
     },
+    "day_changed": {
+      "message": "Dagen blev ændret fra en anden skærm imens. Prøv igen."
+    },
     "undo_gone": {
       "message": "Planen er ændret siden, så det kan ikke fortrydes her."
     },
@@ -281,6 +284,9 @@
     "line_sent": {
       "message": "Varen er allerede sendt – ret den på indkøbslisten."
     },
+    "line_sent_move": {
+      "message": "Varen er allerede sendt, og butikken tog den ikke af listen nu, så den er ikke flyttet. Prøv igen om lidt."
+    },
     "line_not_found": {
       "message": "Varen findes ikke på madplanens indkøbsliste."
     },
@@ -319,9 +325,6 @@
     },
     "rema_recipes_failed": {
       "message": "REMA 1000's opskrifter kunne ikke hentes: {error}"
-    },
-    "nothing_to_restore": {
-      "message": "Der er ingen sendt kurv at genskabe."
     },
     "watch_item_required": {
       "message": "Vælg en vare eller skriv, hvad der skal overvåges."

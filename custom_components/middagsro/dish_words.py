@@ -124,10 +124,16 @@ def main_offers(headings: Iterable[str]) -> list[str]:
 _DIET = {"gluten": "glutenfri", "milk": "mælkefri", "lactose": "laktosefri", "egg": "uden æg"}
 
 
+def week_turn(day: date) -> int:
+    """Which week it is, counted on and on (Mondays since year 1): what turns from week to
+    week keeps turning over new year, when the ISO week starts again at 1 (week 53 -> 1)."""
+    return (day.toordinal() - 1) // 7
+
+
 def search_words(headings: Iterable[str], settings: dict[str, Any], day: date) -> list[str]:
     """What to look for this week: dishes of the main offers the family can have, another
     of each from week to week, vegetarian ones when they want those, and the season."""
-    week = day.isocalendar().week
+    week = week_turn(day)
     dishes = {name: names for name, _, names in _MAINS_RE}
     mains = [n for n in main_offers(headings) if not food_conflicts([n], settings, title=True)]
     first = [dishes[n][week % len(dishes[n])] for n in mains[:MAINS_LOOKED_FOR]]
