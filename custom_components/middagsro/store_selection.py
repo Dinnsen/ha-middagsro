@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import AsyncExitStack
 import copy
+import json
 import logging
 from typing import Any
 import uuid
@@ -107,13 +108,19 @@ def newer_than(hass: HomeAssistant, own: str) -> str:
     return now if now > last else last + "+"
 
 
-async def _async_remember(hass: HomeAssistant, family: dict[str, Any], at: str) -> None:
+async def _async_remember(
+    hass: HomeAssistant, family: dict[str, Any], at: str, taken: dict[str, str] | None = None
+) -> None:
     """The family as last saved, beside the shops, with its time: a shop that loads while
-    the others are down (or before them) still gets the newest family."""
+    the others are down (or before them) still gets the newest family. ``taken``: the
+    files an older Middagsro wrote that are taken in (async_join_family)."""
     chosen = selection(hass)
-    if (chosen.data.get("family"), chosen.data.get("family_at")) == (family, at):
+    new = {"family": copy.deepcopy(family), "family_at": at}
+    if taken is not None:
+        new["old_taken"] = dict(taken)
+    if all(chosen.data.get(key) == value for key, value in new.items()):
         return
-    chosen.data = {**chosen.data, "family": copy.deepcopy(family), "family_at": at}
+    chosen.data = {**chosen.data, **new}
     try:
         await chosen.store.async_save(chosen.data)
     except Exception:
@@ -190,17 +197,26 @@ async def async_join_family(hass: HomeAssistant, entry_id: str, store: Any) -> N
             at_disk, family_disk, old_disk = await _async_on_disk(hass, key)
             if family_disk:
                 seen[key] = (at_disk, family_disk, old_disk)
+    # A file an older Middagsro wrote counts once: taken in, it says nothing new until an
+    # older Middagsro writes another family in it (a shop that can't start keeps its file).
+    was = saved.get("old_taken")
+    taken: dict[str, str] = dict(was) if isinstance(was, dict) else {}
+    for key, (at_was, fam, was_old) in list(seen.items()):
+        if was_old and taken.get(key) == _print(fam):
+            seen[key] = (at_was, fam, False)
     timed = [(at, fam) for at, fam, old in seen.values() if at and not old]
     if isinstance(saved.get("family"), dict) and saved.get("family_at"):
         timed.append((str(saved["family_at"]), copy.deepcopy(saved["family"])))
     newest = max(timed, key=lambda pair: pair[0]) if timed else None
     chosen = saved.get("entry_id")
     chosen = chosen if chosen in seen else next((key for key in entries if key in seen), None)
-    old = [fam for _at, fam, was_old in seen.values() if was_old]
+    old_keys = [key for key, (_at, _fam, was_old) in seen.items() if was_old]
+    old = [seen[key][1] for key in old_keys]
     if old:
-        base = seen[chosen][1] if chosen else newest[1] if newest else old[0]
+        base = seen[chosen][1] if chosen in old_keys else newest[1] if newest else old[0]
         family = _safe_union(base, [*old, *([newest[1]] if newest else [])])
         at = newer_than(hass, "")
+        taken = {**taken, **{key: _print(seen[key][1]) for key in old_keys}}
     elif newest:
         at, family = newest
     elif chosen and len(seen) > 1:
@@ -214,7 +230,12 @@ async def async_join_family(hass: HomeAssistant, entry_id: str, store: Any) -> N
         ):
             await each.async_set_settings({**each.settings, **family}, share=False, family_at=at)
     if at:
-        await _async_remember(hass, family, at)
+        await _async_remember(hass, family, at, taken)
+
+
+def _print(family: dict[str, Any]) -> str:
+    """A family in one line, to know it again."""
+    return json.dumps(family, sort_keys=True, ensure_ascii=False, default=str)
 
 
 def selected_entry(hass: HomeAssistant, entries: list[RemaConfigEntry]) -> RemaConfigEntry:
