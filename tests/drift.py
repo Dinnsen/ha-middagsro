@@ -179,8 +179,14 @@ class Tap:
                 "items": w.rema.items, "next": w.rema.next, "rows": w.site.rows,
                 "data": self.shared.data, "shared": self.shared.items,
                 "inventory": inventory(w.hass).data,
+                # A webshop's receipts of what it took, on the disk (store_client.py).
+                "receipts": self.storage.get(self._receipts_key()),
             }
         )  # fmt: skip
+
+    def _receipts_key(self) -> str | None:
+        transfers = getattr(self.w.planner.client, "_transfers", None)
+        return transfers.key if transfers is not None else None
 
     async def back(self, kept: Any) -> None:
         k, s, w = copy.deepcopy(kept), self.w.store, self.w
@@ -210,7 +216,14 @@ class Tap:
         w.planner.status = {"state": "idle", "message": None, "started": None}
         client = w.planner.client
         if getattr(client, "cart", None) is not None:  # a webshop's receipts of what it took
-            client._receipts, client._pending = {}, {}
+            # As they were, on the disk too: a power cut after this starts from them, and an
+            # operation id used again is not found "done" from a run that was taken back.
+            key = self._receipts_key()
+            if k["receipts"] is None:
+                self.storage.pop(key, None)
+            else:
+                self.storage[key] = k["receipts"]
+            client._receipts, client._pending = None, {}
         self.start()
         await self.w.entry.runtime_data.shopping_list.async_refresh()
         self.start()
