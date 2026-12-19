@@ -1423,9 +1423,10 @@ async def _async_take_back(
                 line["put_again"] = "etilbud"  # with the new amount, also after a power cut
                 await planner.store.async_save()
             there = await shared.async_off(line)
+            if there != "stuck":
+                _forget_unlisting(plan, line)
             if there == "bought":
                 line["bought"] = True
-            if there == "bought":
                 line.pop("put_again", None)
                 changed |= _put_back(plan, line)
             elif there == "stuck":

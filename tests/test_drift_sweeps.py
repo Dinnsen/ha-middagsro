@@ -25,6 +25,7 @@ from tests.test_etilbud import site  # noqa: F401
 from . import drift as z
 
 FULL = os.environ.get("DRIFT_FULL") == "1"
+ONLY = set(filter(None, os.environ.get("DRIFT_ONLY", "").split(",")))  # with FULL: just these
 # Not judged: the family's own item put straight on the shop's list (a tap that is told it
 # failed is tapped again), emptying (what couldn't be taken off is told in the answer), and
 # deleting the plan (what was sent stays on the shop's list on purpose).
@@ -79,7 +80,8 @@ def _points(calls: list[str], writes_only: bool) -> list[int]:
 
 
 def _names(table: dict[str, Any], small: list[str]) -> list[str]:
-    return [n for n in (table if FULL else small) if n in table and n not in NOT_JUDGED]
+    every = [n for n in table if not ONLY or n in ONLY]
+    return [n for n in (every if FULL else small) if n in table and n not in NOT_JUDGED]
 
 
 @pytest.mark.parametrize("state", list(z.STATES) if FULL else list(FAULTS))
@@ -167,7 +169,7 @@ async def test_two_at_once(world: fs.World, hass_storage: Any, state: str) -> No
             await z.call(world, "plan/sync", plan_id=world.store.latest_plan["id"])
         await z.settle(world)
 
-    names = [n for n in table() if n not in NOT_JUDGED]
+    names = [n for n in table() if n not in NOT_JUDGED and (not ONLY or n in ONLY)]
     pairs = [(a, b) for a in names for b in names] if FULL else PAIRS.get(state, [])
     bad: list[str] = []
     with z.saves(tap):
