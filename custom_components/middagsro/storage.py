@@ -20,7 +20,7 @@ from .const import DOMAIN, SITE_IDS
 from .declarations import Declarations
 from .dishes import DAY_TEXTS, dish_key, fixed_kind, matches_any
 from .disk import TellingStore
-from .safety import mark_plan
+from .safety import REMA_SHOP, is_bare_key, mark_plan
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -587,8 +587,9 @@ def _set_aside(path: str) -> bool:
 class RemaPlanStore:
     """Persist settings, favourites and plan history for one account."""
 
-    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
-        """Initialize the store."""
+    def __init__(self, hass: HomeAssistant, entry_id: str, dealer: str = REMA_SHOP) -> None:
+        """Initialize the store. ``dealer``: the shop's id on Tjek (a yes is kept by it)."""
+        self.dealer = dealer
         self._store = TellingStore(hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans")
         self.settings: dict[str, Any] = copy.deepcopy(DEFAULT_SETTINGS)
         self.plans: list[dict[str, Any]] = []
@@ -703,8 +704,9 @@ class RemaPlanStore:
             for key, each in (data.get("holds") or {}).items()
             if isinstance(each, dict)
         }
+        # A yes kept by the product's number alone (before 3.2) was given in this shop.
         self.approved = {
-            str(key): [str(why) for why in reasons]
+            self._shop_key(str(key)): [str(why) for why in reasons]
             for key, reasons in (data.get("approved") or {}).items()
             if isinstance(reasons, list)
         }
@@ -716,6 +718,10 @@ class RemaPlanStore:
             read_back(plan)
             for day in plan["days"]:
                 day.pop("guests", None)  # 3.2's betas: ``people`` said twice (needs.py)
+            for line in plan.get("shopping") or []:
+                yes = line.get("unsafe_ok") if isinstance(line, dict) else None
+                if isinstance(yes, dict) and yes.get("for"):
+                    yes["for"] = self._shop_key(str(yes["for"]))
             self.mark(plan)
             ensure_line_ids(plan)
         # The favourite dishes and the dishes they don't like are recipes now.
@@ -824,10 +830,15 @@ class RemaPlanStore:
             self._noted = True
             await self._known.async_save({"since": dt_util.now().isoformat()})
 
+    def _shop_key(self, key: str) -> str:
+        """A yes kept by a product alone: one given in this store's shop."""
+        return f"{self.dealer}|{key}".lower() if is_bare_key(key) else key
+
     def mark(self, plan: dict[str, Any]) -> None:
         """Look a plan through for what the family can't have (safety.py)."""
         today = dt_util.now().date().isoformat()
-        mark_plan(plan, self.settings, self.approved, self.declarations.texts, today)
+        texts = self.declarations.texts
+        mark_plan(plan, self.settings, self.approved, texts, today, self.dealer)
 
     async def async_save(self) -> None:
         """Write to disk."""

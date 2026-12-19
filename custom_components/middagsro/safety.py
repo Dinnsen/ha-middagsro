@@ -40,6 +40,7 @@ from .allergens import (
     label_parts,
     tokens,
 )
+from .api import TJEK_DEALER_ID
 from .letters import fold
 from .lexicon import FORM_OF, HOME, PLAIN, THING_OF, _one_letter, parts
 from .words import _tokens
@@ -71,6 +72,7 @@ _LABELS = frozenset(FOOD_LABELS.values())
 _DOING = {"smør", "smøres", "smørt", "is", "and"}
 AVOID_RULES = ("meat", "pork", "beef", "animal_products", "spicy")
 MAX_APPROVED = 500
+REMA_SHOP = TJEK_DEALER_ID  # the shop every yes was given in before they were kept by shop
 
 
 @lru_cache(maxsize=32768)
@@ -593,12 +595,27 @@ def conflicts(
     return list(look(line, settings, declared).why)
 
 
-def product_key(line: Mapping[str, Any]) -> str:
-    """What is bought for a line: the product, another shop's item, or just the name."""
+def product_key(line: Mapping[str, Any], shop: str = REMA_SHOP) -> str:
+    """What is bought for a line, in which shop: "<shop>|<product>" (product numbers are
+    the shop's own: Bilka's 146674 is not REMA's), another shop's item ("<shop>:<heading>"),
+    or just the name ("name:..."). ``shop``: the shop's id on Tjek."""
     if line.get("buy_at"):
         return f"{line['buy_at']}:{str(line.get('chain_heading') or '').lower()}"
     product = line.get("product") or line.get("avis_item") or {}
-    return str(product.get("id") or product.get("name") or f"name:{line.get('name')}").lower()
+    if thing := product.get("id") or product.get("name"):
+        return f"{shop}|{thing}".lower()
+    return f"name:{line.get('name')}".lower()
+
+
+def is_bare_key(key: str) -> bool:
+    """A yes kept before it was kept by shop (3.2): a product's number or name alone."""
+    return "|" not in key and ":" not in key
+
+
+def shop_of(planner: Any) -> str:
+    """A planner's shop, as the yes is kept by: its id on Tjek ("?" when unknown: a yes
+    from a known shop is never one to it)."""
+    return str(getattr(getattr(planner, "store", None), "dealer", "") or "?")
 
 
 # What a yes is remembered for from plan to plan: it is about comfort or taste. A yes
@@ -611,26 +628,28 @@ def is_unsafe(line: Mapping[str, Any]) -> bool:
     return bool(line.get("unsafe"))
 
 
-def as_shown(line: Mapping[str, Any], shown: Mapping[str, Any] | None) -> bool:
+def as_shown(line: Mapping[str, Any], shown: Mapping[str, Any] | None, shop: str = REMA_SHOP) -> bool:
     """Is a line still what the family was looking at when they said yes to it? The same
-    product, and every reason it has now."""
+    product, and every reason it has now. The screen shows a plan of one shop, so it may
+    name the product without the shop."""
     if not is_unsafe(line):
         return True
-    seen = shown or {}
-    return seen.get("for") == product_key(line) and set(line["unsafe"]) <= {
-        *(seen.get("why") or [])
+    seen = str((shown or {}).get("for") or "")
+    key = product_key(line, shop)
+    return bool(seen) and seen in (key, key.partition("|")[2]) and set(line["unsafe"]) <= {
+        *((shown or {}).get("why") or [])
     }
 
 
-def approve(line: dict[str, Any], approved: dict[str, list[str]]) -> None:
-    """The family says yes to a line as it is: this product, for these reasons."""
+def approve(line: dict[str, Any], approved: dict[str, list[str]], shop: str = REMA_SHOP) -> None:
+    """The family says yes to a line as it is: this product in this shop, for these reasons."""
     why = line.pop("unsafe", None)
     if not why:
         return
-    line["unsafe_ok"] = {"for": product_key(line), "why": why}
+    key = product_key(line, shop)
+    line["unsafe_ok"] = {"for": key, "why": why}
     if keep := [reason for reason in why if reason in _REMEMBERED]:
         line["unsafe_ok"]["kept"] = keep
-        key = product_key(line)
         approved[key] = sorted({*(approved.pop(key, None) or []), *keep})
         while len(approved) > MAX_APPROVED:
             del approved[next(iter(approved))]
@@ -659,10 +678,11 @@ def mark_line(
     settings: Mapping[str, Any],
     approved: Mapping[str, list[str]] | None = None,
     declared: Mapping[str, str] | None = None,
+    shop: str = REMA_SHOP,
 ) -> None:
     """Write on a line what the family must say yes to (``unsafe``), what is in it though
     nothing stops it (``has``), what it may have in it (``may``), and the word it must
-    say on a list (``free``)."""
+    say on a list (``free``). ``shop``: where its product is bought (the yes is kept by it)."""
     _put(line, "free", free_words(line, settings))
     product = {} if line.get("buy_at") else line.get("product") or {}
     if str(product.get("id") or "") in (declared or {}) and has_rules(settings):
@@ -674,7 +694,7 @@ def mark_line(
     found = look(line, settings, declared, product_only=own)
     why = list(found.why)
     chosen = own and _is_chosen(line, settings)
-    key = product_key(line)
+    key = product_key(line, shop)
     yes = line.get("unsafe_ok") or {}
     fine = {*((approved or {}).get(key) or []), *(yes["why"] if yes.get("for") == key else [])}
     left = [] if gone or chosen else [reason for reason in why if reason not in fine]
@@ -701,6 +721,7 @@ def _mark_days(
     settings: Mapping[str, Any],
     declared: Mapping[str, str] | None,
     today: str,
+    shop: str = REMA_SHOP,
 ) -> None:
     """Write on the dinners to come what doesn't suit the family: by what is bought for
     them, and by their ingredients for what is in the house or isn't on the list."""
@@ -728,7 +749,7 @@ def _mark_days(
             yes = (line or {}).get("unsafe_ok") or {}
             fine = (
                 yes.get("why") or []
-                if line is not None and yes.get("for") == product_key(line)
+                if line is not None and yes.get("for") == product_key(line, shop)
                 else []
             )
             looked = look(thing, settings, declared)
@@ -772,12 +793,13 @@ def mark_plan(
     approved: Mapping[str, list[str]] | None = None,
     declared: Mapping[str, str] | None = None,
     today: str = "",
+    shop: str = REMA_SHOP,
 ) -> None:
     """Look at a whole plan: its lines (``mark_line``) and its dinners from ``today`` on."""
     for line in plan.get("shopping") or []:
         if isinstance(line, dict):
-            mark_line(line, settings, approved, declared)
-    _mark_days(plan, settings, declared, today)
+            mark_line(line, settings, approved, declared, shop)
+    _mark_days(plan, settings, declared, today, shop)
 
 
 class _Planner(Protocol):
@@ -824,7 +846,7 @@ async def async_clear(
     else:
         texts = known.texts if known is not None else {}
         for line in lines:
-            mark_line(line, settings, getattr(store, "approved", {}), texts)
+            mark_line(line, settings, getattr(store, "approved", {}), texts, shop_of(reader))
     if strict:
         stop_unsafe(lines)
     return [line for line in lines if not is_unsafe(line)]

@@ -43,7 +43,7 @@ from .mealplan import (
 )
 from .needs import async_sync, cooked_day, follow_dinners, in_pantry, know_lines, line_of, take_off
 from .recipes import async_save_recipe, favorite_recipe, find_recipe, recipe_from_day
-from .safety import approve, as_shown, take_back
+from .safety import approve, as_shown, shop_of, take_back
 from .words import pantry_words
 
 _LOGGER = logging.getLogger(__name__)
@@ -810,7 +810,8 @@ async def async_review_line(
         for said in ("covers", "beside"):
             line.pop(said, None)  # said anew: about the dinners it is for now
         line.pop("cleared", None)
-    if action == "keep" and not as_shown(line, shown):
+    shop = shop_of(planner)
+    if action == "keep" and not as_shown(line, shown, shop):
         raise _invalid("unsafe_changed", item=str(line["name"]), why=", ".join(line["unsafe"]))
     if action == "unkeep":
         take_back(line, planner.store.approved)
@@ -818,7 +819,7 @@ async def async_review_line(
     elif action == "keep":
         line["reviewed"] = True
         line.pop("skipped", None)
-        approve(line, planner.store.approved)
+        approve(line, planner.store.approved, shop)
         if product.get("id") and not line.get("must_have") and not line.get("added"):
             line["product_id"] = product["id"]  # chosen: not matched again at 02:00
             await planner.store.async_remember_choice(

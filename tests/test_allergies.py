@@ -223,7 +223,7 @@ async def test_a_yes_is_for_that_product(init_integration: MockConfigEntry) -> N
     safety.mark_plan({"shopping": [other]}, settings, store.approved)
     assert not safety.is_unsafe(other)
     await store.async_save()
-    assert store.approved == {"5": ["laktoseintolerans"]}
+    assert store.approved == {"11dec|5": ["laktoseintolerans"]}  # r4mad S4: by shop and product
 
 
 def test_a_name_says_free_from() -> None:
