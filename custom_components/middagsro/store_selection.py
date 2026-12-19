@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from contextlib import AsyncExitStack
 import copy
-import json
 import logging
 from typing import Any
 import uuid
@@ -108,23 +107,42 @@ def newer_than(hass: HomeAssistant, own: str) -> str:
     return now if now > last else last + "+"
 
 
-async def _async_remember(
-    hass: HomeAssistant, family: dict[str, Any], at: str, taken: dict[str, str] | None = None
-) -> None:
+async def _async_remember(hass: HomeAssistant, family: dict[str, Any], at: str) -> None:
     """The family as last saved, beside the shops, with its time: a shop that loads while
-    the others are down (or before them) still gets the newest family. ``taken``: the
-    files an older Middagsro wrote that are taken in (async_join_family)."""
+    the others are down (or before them) still gets the newest family."""
     chosen = selection(hass)
-    new = {"family": copy.deepcopy(family), "family_at": at}
-    if taken is not None:
-        new["old_taken"] = dict(taken)
-    if all(chosen.data.get(key) == value for key, value in new.items()):
+    if (chosen.data.get("family"), chosen.data.get("family_at")) == (family, at):
         return
-    chosen.data = {**chosen.data, **new}
+    chosen.data = {**chosen.data, "family": copy.deepcopy(family), "family_at": at}
     try:
         await chosen.store.async_save(chosen.data)
     except Exception:
         _LOGGER.exception("The family could not be saved beside the shops")
+
+
+async def _async_take_in(
+    hass: HomeAssistant, entry_id: str, family: dict[str, Any], at: str
+) -> None:
+    """Write the family into the file of a shop that isn't set up, as this version's file
+    (not an older Middagsro's any more). Its own start reads it."""
+    from .storage import STORE_MINOR, STORE_VERSION, PlanFile  # noqa: PLC0415
+
+    file = PlanFile(
+        hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans", minor_version=STORE_MINOR
+    )
+    try:
+        data = await file.async_load()
+        if not isinstance(data, dict) or not isinstance(data.get("settings"), dict):
+            return
+        data = {
+            **data,
+            "settings": {**data["settings"], **copy.deepcopy(family)},
+            "family_at": at,
+            "family_old": False,
+        }
+        await file.async_save(data)
+    except Exception:
+        _LOGGER.exception("The family could not be written for a shop that is not set up")
 
 
 def _safe_union(base: dict[str, Any], more: list[dict[str, Any]]) -> dict[str, Any]:
@@ -197,13 +215,6 @@ async def async_join_family(hass: HomeAssistant, entry_id: str, store: Any) -> N
             at_disk, family_disk, old_disk = await _async_on_disk(hass, key)
             if family_disk:
                 seen[key] = (at_disk, family_disk, old_disk)
-    # A file an older Middagsro wrote counts once: taken in, it says nothing new until an
-    # older Middagsro writes another family in it (a shop that can't start keeps its file).
-    was = saved.get("old_taken")
-    taken: dict[str, str] = dict(was) if isinstance(was, dict) else {}
-    for key, (at_was, fam, was_old) in list(seen.items()):
-        if was_old and taken.get(key) == _print(fam):
-            seen[key] = (at_was, fam, False)
     timed = [(at, fam) for at, fam, old in seen.values() if at and not old]
     if isinstance(saved.get("family"), dict) and saved.get("family_at"):
         timed.append((str(saved["family_at"]), copy.deepcopy(saved["family"])))
@@ -216,7 +227,7 @@ async def async_join_family(hass: HomeAssistant, entry_id: str, store: Any) -> N
         base = seen[chosen][1] if chosen in old_keys else newest[1] if newest else old[0]
         family = _safe_union(base, [*old, *([newest[1]] if newest else [])])
         at = newer_than(hass, "")
-        taken = {**taken, **{key: _print(seen[key][1]) for key in old_keys}}
+
     elif newest:
         at, family = newest
     elif chosen and len(seen) > 1:
@@ -229,13 +240,14 @@ async def async_join_family(hass: HomeAssistant, entry_id: str, store: Any) -> N
             at and getattr(each, "family_at", "") != at
         ):
             await each.async_set_settings({**each.settings, **family}, share=False, family_at=at)
+    for key in old_keys:
+        if key not in shops:
+            # A shop that can't start now (login, network, turned off): its file is taken in
+            # once, so it is written as this version's, with the family as it is now. An
+            # older Middagsro that writes it again makes it count again.
+            await _async_take_in(hass, key, family, at)
     if at:
-        await _async_remember(hass, family, at, taken)
-
-
-def _print(family: dict[str, Any]) -> str:
-    """A family in one line, to know it again."""
-    return json.dumps(family, sort_keys=True, ensure_ascii=False, default=str)
+        await _async_remember(hass, family, at)
 
 
 def selected_entry(hass: HomeAssistant, entries: list[RemaConfigEntry]) -> RemaConfigEntry:
