@@ -3447,7 +3447,7 @@ class Rema1000Panel extends HTMLElement {
           <ul class="lines">${dinners}</ul>
         </div>`
       : `<div class="card"><h1>Næring pr. aftensmad</h1>
-          <p class="muted">Næringen regnes ud, når opskrifterne skrives. Madplaner lavet før version 0.9 har den ikke – lav en ny madplan, eller tryk "Lav opskriften igen" på en ret.</p></div>`;
+          <p class="muted">${this._state?.settings?.nutrition_enabled ? "Næringen regnes ud, når opskrifterne skrives. Denne madplans opskrifter har den ikke endnu – tryk \"Lav opskriften igen\" på en ret." : 'Næring er slået fra. Slå den til under <button class="link" data-action="settings-open" data-arg="nutrition">Indstillinger › Næring</button>.'}</p></div>`;
     const advice = d.advice
       .map(
         (a) => `<li class="hrow"><div class="what"><b>${esc(a.label)}</b><span class="muted small">${esc(a.note)}</span>
@@ -3475,7 +3475,7 @@ class Rema1000Panel extends HTMLElement {
               <div class="kpi"><span class="big">${share(l.organic)}</span><span class="muted">Økologisk</span></div>
               <div class="kpi"><span class="big">${share(l.asc_msc)}</span><span class="muted">ASC/MSC (fisk)</span></div>
             </div>`
-          : `<p class="muted">Mærkerne gemmes på varerne fra version 0.9. Tryk "Opdatér tilbudsvarer" i Indkøb eller lav en ny madplan.</p>
+          : `<p class="muted">${this._hasPrices() ? "Mærkerne kendes, når varerne er fundet i butikken." : `${esc(this._shopName())} viser ikke mærkerne på sine varer.`}</p>
             <div class="kpis"><div class="kpi"><span class="big">${share(l.organic)}</span><span class="muted">Økologisk</span></div></div>`}
       </div>
       <div class="row wrap"><button class="btn" data-action="health-refresh">Regn igen</button></div>`;
@@ -8334,11 +8334,11 @@ const V3_METHODS = {
     const tiles = shown.map((e, i) => {
       const d = new Date(`${e.date}T12:00:00`), now = e.date === today, past = e.date < today;
       const day = e.day;
-      const dish = e.skipped ? "Springes over" : day?.dish || "Ingen ret";
+      const dish = e.skipped || !day?.dish || day?.type === "tom" ? "Tilføj middag" : day.dish;
       const type = day ? TYPE_LABELS[day.type] ?? "" : "";
       return `<button class="dtile${now ? " now" : ""}${past ? " past" : ""}${e.skipped ? " skipped" : ""}" data-action="${e.skipped ? "day-menu-skipped" : "day-menu"}" data-arg="${esc(e.plan.id)}|${esc(e.date)}" style="animation-delay:${i * 0.05}s">
         <span class="dt-day">${now ? "I aften" : V3.DAYS_LONG[d.getDay()]}</span><span class="dt-date">${d.getDate()}. ${V3.MONTHS[d.getMonth()]}</span>
-        ${V3.dishArt(e.skipped ? "" : dish)}<b>${esc(dish)}</b>
+        ${V3.dishArt(e.skipped || !day?.dish || day?.type === "tom" ? "" : dish)}<b>${esc(dish)}</b>
         <span class="dt-meta">${day?.total_minutes ? `${V3.ic("clock", 13)} ${day.total_minutes} min` : ""}${type ? `<span class="tag">${esc(type)}</span>` : ""}</span></button>`;
     }).join("");
     const dinners = (w?.entries || []).filter((e) => e.day && e.day.dish && !["rester", "egen", "tom"].includes(e.day.type)).length;
@@ -8375,7 +8375,7 @@ const V3_METHODS = {
         <button class="qgo" data-action="v3-qadd" aria-label="Tilføj">${V3.ic("plus", 22)}</button></div>
       <div class="qhits" id="v3-qhits" data-qhits>${this._v3QuickHits()}</div>
       ${!s.q && often.length ? `<div class="qchips"><span class="sub" style="margin:0 6px 0 0">Ofte købt</span>${often.map((i) => `<button data-action="v3-qfill" data-arg="${esc(V3.clean(i.name).split(/[ ,]/)[0])}">${esc(V3.clean(i.name).split(",")[0])}</button>`).join("")}</div>` : ""}
-      <div class="onlist"><span class="kicker">På ${esc(list?.name || this._listName())} · ${onList.length}</span><div class="ol-chips">${onList.slice(0, 40).map((i) => `<span class="olc">${i.amount > 1 ? `<b>${i.amount}×</b> ` : ""}${esc(i.name)}</span>`).join("") || '<span class="sub">Listen er tom.</span>'}</div></div>
+      <div class="onlist"><span class="kicker">På ${esc(list?.name || this._listName())} · ${onList.length}</span><div class="ol-chips">${onList.slice(0, 40).map((i) => `<span class="olc">${i.amount > 1 ? `<b>${i.amount}×</b> ` : ""}${esc(i.name)}</span>`).join("") || `<span class="sub">${this._plan && this._sentState(this._plan).basket ? `Tom. ${slVarer(this._sentState(this._plan).basket)} venter i Indkøb.` : "Listen er tom."}</span>`}</div></div>
     </div>`;
   },
 
@@ -10802,7 +10802,7 @@ const SL_METHODS = {
     const none = !(this._state.settings.chains || []).length ? 'Vælg de andre butikker, I kommer i, under <button class="link" data-action="settings-open" data-arg="chains">Indstillinger</button>.'
       : got >= 1 ? "" : "Her står der, når en vare i Lister er billigere i en af jeres andre butikker.";
     const card = compare?.loading && !found.length ? '<div class="sl-card"><p class="sl-sm"><span class="spinner small"></span> Sammenligner med de andre butikkers tilbud …</p></div>'
-      : `<div class="sl-card"><h2>${found.length ? `Spar ${kr(saving)}` : "Ingen varer er billigere andre steder"}</h2><p class="sl-sm">${found.length ? `${slVarer(found.length)} koster mindre i en anden af jeres butikker. Så lander det samlede køb på ${kr(total - saving)}` : none}${got >= 1 ? ` I sparer allerede ${kr(got)} på det, der ligger i andre butikker end ${esc(this._slShop(main))}.` : ""}</p>
+      : `<div class="sl-card"><h2>${found.length ? `Spar ${kr(saving)}` : (this._state.settings.chains || []).some((id) => id !== main) && compare && !compare.loading ? "Ingen varer er billigere andre steder" : "Spar"}</h2><p class="sl-sm">${found.length ? `${slVarer(found.length)} koster mindre i en anden af jeres butikker. Så lander det samlede køb på ${kr(total - saving)}` : none}${got >= 1 ? ` I sparer allerede ${kr(got)} på det, der ligger i andre butikker end ${esc(this._slShop(main))}.` : ""}</p>
         ${found.map((x) => `<div class="sl-sv">${this._slLogo(x.dealer_id)}<span><b>${esc(x.heading)}</b><span class="sl-sm">${esc([x.quantity, x.price != null ? kr(x.price) : ""].filter(Boolean).join(" · "))} i stedet for ${esc(x.i.name)} til ${kr(x.i.price)}</span> <span class="sl-tag">−${kr(x.saving)}</span></span><button class="sl-btn s" data-action="sl-switch" data-arg="${esc(x.i.key)}|${esc(x.dealer_id)}" ${busy}>Flyt</button></div>`).join("")}
         ${found.length > 1 ? `<button class="sl-btn p w" data-action="sl-switchall" ${busy}>Flyt alle ${found.length}, og spar ${kr(saving)}</button>` : ""}</div>`;
     return `${sum}${card}<div class="v3">${this._v3Compare({ id: null, list: compare?.sig || "", count: open.length })}</div>`;
@@ -12627,7 +12627,18 @@ const V3_STYLE = `
 
   /* Contrast: the theme's blue is darkened where white text sits on it, or it is text itself. */
   :host(:not([dark])) { --rema-fill: color-mix(in srgb, var(--rema-accent) 72%, #000); --rema-ink: color-mix(in srgb, var(--rema-accent) 70%, #000); }
-  .btn.primary, .chip.active, .sl-btn.p { background: var(--rema-fill); border-color: var(--rema-fill); }
+  .btn.primary, .chip.active, .sl-btn.p, .v3 .btn.primary, .v3 .chip.active, .v3 .tag.now, .v3 .cart-n, .to-rema-line .plus { background: var(--rema-fill); border-color: var(--rema-fill); }
+  .v3 .btn.primary { box-shadow: 0 8px 20px -10px var(--rema-fill); }
+  :host(:not([dark])) .note { color: color-mix(in srgb, var(--rema-warn) 45%, #000); }
+  :host(:not([dark])) .v3 .tag.t-rester { color: color-mix(in srgb, var(--g-mejeri) 62%, #000); }
+  :host(:not([dark])) .v3 .tag.t-frost { color: color-mix(in srgb, var(--g-drikke) 62%, #000); }
+  :host(:not([dark])) .v3 .tag.offer { color: color-mix(in srgb, var(--bad) 70%, #000); }
+  .v3 .dtile.skipped { opacity: 1; }
+  .v3 .dtile.skipped b { color: var(--secondary-text-color); }
+  .help-q { position: relative; }
+  .help-q::after { content: ""; position: absolute; inset: -10px; }
+  .v3 .hb-quick .hb-link { min-height: 44px; }
+  @media (pointer: coarse) { .btn, .btn.small, .chip { min-height: 44px; } }
   .v3 .pr-add, .help-q, a { color: var(--rema-ink); }
   @media (prefers-reduced-motion: reduce) { .day-hero .dlg-art, .v3 .prow, .v3 .pr-art { animation: none !important; transition: none !important; } }
 
