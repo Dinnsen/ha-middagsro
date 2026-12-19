@@ -28,9 +28,14 @@ const ALLERGY_LABELS = {
   sulphites: "Sulfitter",
 };
 // What is known of the food, said the same way everywhere (allergens.py judges it).
-const foodReads = (safety) => safety?.texts
-  ? "Middagsro læser varernes navne og de ingredienslister, butikken viser. Den kan ikke se alt, så læs altid på pakken."
-  : "Middagsro læser kun varernes navne og kan ikke se, hvad der er i dem. Læs altid på pakken.";
+// With a line: what was read for that product (``read``: REMA's own ingredient list).
+const foodReads = (safety, line) => line
+  ? line.read
+    ? "Tjekket mod REMA's ingrediensliste. Læs alligevel på pakken."
+    : "Middagsro kender kun varens navn og kan ikke se, hvad der er i den. Læs altid på pakken."
+  : safety?.texts
+    ? "Middagsro læser varernes navne og, for REMA's varer, deres ingrediensliste. Den kan ikke se alt, så læs altid på pakken."
+    : "Middagsro læser kun varernes navne og kan ikke se, hvad der er i dem. Læs altid på pakken.";
 // What the family can't have is saved as it is written, the rest with "Gem ændringer".
 const FOOD_KEYS = ["allergies", "allergies_other", "avoid", "avoid_other", "peanuts_ok"];
 const FREQ_LABELS = {
@@ -3237,7 +3242,8 @@ class Rema1000Panel extends HTMLElement {
             <button class="btn small primary" data-action="line-save-left" ${busy ? "disabled" : ""}>Gem</button>
           </div></div>` : ""}
         ${line.skipped ? `<div class="banner info">${line.have ? "I har varen hjemme, så den er ikke på listen denne gang." : "Varen er udeladt som forkert vare."} <button class="btn small" data-action="review-unskip" data-arg="${esc(line.id)}" ${busy ? "disabled" : ""}>Tag den med igen</button></div>` : ""}
-        ${this._unsafe(line).length ? `<div class="banner error"><div><b>Passer ikke til: ${esc(this._unsafe(line).join(", "))}.</b> Den sendes ikke, før I siger ja. ${foodReads(this._state?.safety)}</div></div>` : this._foodNote(line) ? `<p>${this._foodNote(line)}${line.unsafe_ok && !line.sent ? ` <button class="link" data-action="review-unkeep" data-arg="${esc(`${this._plan?.id}|${line.id}`)}" ${busy ? "disabled" : ""}>Fortryd</button>` : ""}</p>` : ""}
+        ${this._unsafe(line).length ? `<div class="banner error"><div><b>Passer ikke til: ${esc(this._unsafe(line).join(", "))}.</b> Den sendes ikke, før I siger ja. ${foodReads(this._state?.safety, line)}</div></div>` : this._foodNote(line) ? `<p>${this._foodNote(line)}${line.unsafe_ok && !line.sent ? ` <button class="link" data-action="review-unkeep" data-arg="${esc(`${this._plan?.id}|${line.id}`)}" ${busy ? "disabled" : ""}>Fortryd</button>` : ""}</p>` : ""}
+        ${line.product?.id && !line.buy_at && this._isRema() ? this._contentsHtml(line.product) : ""}
         ${this._needsReview(line) ? `<div class="banner warn"><div>${this._unsafe(line).length ? "Skift til en anden vare nedenfor, eller:" : `Middagsro er ikke sikker på, at det er den rigtige vare${line.note ? ` (${esc(line.note)})` : ""}.`}
           <div class="row wrap">${p || this._unsafe(line).length ? `<button class="btn small ${this._unsafe(line).length ? "" : "primary"}" data-action="review-keep" data-arg="${esc(line.id)}" ${busy ? "disabled" : ""}>${this._unsafe(line).length ? "Køb den alligevel" : "✓ Behold varen"}</button>` : ""}
           <button class="btn small" data-action="review-skip" data-arg="${esc(line.id)}" ${busy ? "disabled" : ""} title="Varen udelades og vælges ikke til ingrediensen igen">Forkert vare</button></div></div></div>` : ""}
@@ -10618,12 +10624,48 @@ const SL_METHODS = {
     const swap = i.kind === "line" && !i.at && this._hasPrices() ? `<button class="sl-btn w" data-action="sl-swap" data-arg="${esc(i.key)}" ${busy}>Skift til en anden vare</button>` : "";
     const food = i.line || i.came, stops = i.line ? this._unsafe(i.line) : [];
     const note = stops.length
-      ? `<div class="banner error"><div><b>Passer ikke til: ${esc(stops.join(", "))}.</b> Den sendes ikke, før I siger ja. ${foodReads(this._state?.safety)}<div class="row wrap"><button class="btn small" data-action="sl-keep" data-arg="${esc(i.key)}" ${busy}>Køb den alligevel</button></div></div></div>`
+      ? `<div class="banner error"><div><b>Passer ikke til: ${esc(stops.join(", "))}.</b> Den sendes ikke, før I siger ja. ${foodReads(this._state?.safety, i.line)}<div class="row wrap"><button class="btn small" data-action="sl-keep" data-arg="${esc(i.key)}" ${busy}>Køb den alligevel</button></div></div></div>`
       : this._foodNote(food) ? `<p>${this._foodNote(food)}${i.line?.unsafe_ok && !i.at ? ` <button class="link" data-action="review-unkeep" data-arg="${esc(`${i.plan}|${i.line.id}`)}" ${busy}>Fortryd</button>` : ""}</p>` : "";
     return this._slSheet(i.name, `<div class="sl-big"><span class="sl-im">${V3.pic(i.img, i.g)}</span><div>${i.sub ? `<p>${esc(i.sub)}</p>` : ""}<p class="sl-sum sl-num">${each ? `${i.about ? "ca. " : ""}${kr(each * qty)}` : "Pris kendes ikke"}</p><p class="sl-sm">${esc(about)}${i.at === "shop" ? ". Ret også antallet dér" : ""}</p></div></div>${note}
       ${fixed ? "" : `<div class="sl-step"><button data-action="sl-qty" data-arg="-1" aria-label="Færre" ${qty <= 1 ? "disabled" : ""}>−</button><b class="sl-num">${qty}</b><button data-action="sl-qty" data-arg="1" aria-label="Flere" ${qty >= 99 ? "disabled" : ""}>+</button></div>`}${swap}
       ${fixed ? "" : `<p class="sl-lbl">Køb varen i</p><div class="sl-chips wrap">${this._slOrder([]).filter(Boolean).map((id) => `<button class="sl-chip" data-action="sl-switch" data-arg="${esc(i.key)}|${esc(id)}" aria-pressed="${id === i.shop}" ${busy}>${this._slLogo(id)}${esc(this._slShop(id))}${hit?.dealer_id === id ? ` <i>−${kr(hit.saving)}</i>` : ""}</button>`).join("")}</div>
-      <button class="sl-btn d w" data-action="sl-del" data-arg="${esc(i.key)}" ${busy}>Slet varen</button>`}`);
+      <button class="sl-btn d w" data-action="sl-del" data-arg="${esc(i.key)}" ${busy}>Slet varen</button>`}
+      ${this._slOwnProduct(i) ? this._contentsHtml(this._slOwnProduct(i)) : ""}`);
+  },
+
+  // The REMA product an item on Lister is, when it is bought at REMA (only REMA shows ingredients).
+  _slOwnProduct(i) {
+    if (i.shop !== REMA_ID || !this._isRema()) return null;
+    if (i.kind === "line") return i.line?.product?.id ? i.line.product : null;
+    if (i.kind === "app") return i.item?.product_id ? { id: i.item.product_id, name: i.item.name } : null;
+    return null;
+  },
+
+  // What REMA writes is in a product, asked for once when a sheet shows it.
+  _contents(product) {
+    const all = (this._contentsOf ||= {}), key = String(product.id);
+    if (!(key in all)) {
+      all[key] = { loading: true };
+      this._ws("middagsro/product/contents", { product_id: Number(product.id), name: String(product.name || "").slice(0, 300) })
+        .then((c) => { all[key] = c && Array.isArray(c.parts) ? c : { parts: [] }; })
+        .catch(() => { all[key] = { failed: true }; })
+        .finally(() => { if (this._modal) this._renderModal(); });
+    }
+    return all[key];
+  },
+
+  // "Ingredienser": the allergens in bold as REMA writes them, the family's own in red.
+  _contentsHtml(product) {
+    const c = this._contents(product), head = `<p class="sl-lbl">Ingredienser</p>`;
+    if (c.loading) return `${head}<p class="sl-sm">Henter REMA's ingrediensliste …</p>`;
+    if (c.failed) return `${head}<p class="sl-sm">REMA's ingrediensliste kunne ikke hentes. Læs på pakken.</p>`;
+    if (!c.parts.length) return `${head}<p class="sl-sm">REMA viser ingen ingrediensliste for varen. Læs på pakken.</p>`;
+    const text = c.parts.map((part) => {
+      const t = esc(part.text).replace(/\n/g, "<br>"), b = part.bold ? `<b>${t}</b>` : t;
+      return part.mine ? `<mark class="ingr-mine">${b}</mark>` : b;
+    }).join("");
+    const said = [c.has?.length ? `har ${slAnd(c.has)} i` : "", c.may?.length ? `kan have spor af ${slAnd(c.may)}` : "", c.no?.length ? `nævner ikke ${slAnd(c.no)}` : ""].filter(Boolean).join(", ");
+    return `${head}<p class="ingr">${text}</p><p class="sl-sm">${said ? `${esc(said.charAt(0).toUpperCase() + said.slice(1))} ifølge REMA's ingrediensliste. ` : "Fra REMA's ingrediensliste. "}Læs altid på pakken.</p>`;
   },
 
 
@@ -11987,7 +12029,8 @@ const V3_STYLE = `
   .sl-rr b, .sl-of b, .sl-sv b { font-weight: 650; font-size: 15px; line-height: 1.25; } .sl-sv b, .sl-price b { display: block; } .sl-price { text-align: right; }
   .sl .sl-plus { width: 40px; height: 40px; border-radius: 12px; background: var(--rema-tint); color: var(--rema-accent); display: grid; place-items: center; } .sl .sl-plus.y { background: var(--okbg); color: var(--ok); }
   .food-note { display: block; font-size: 13px; line-height: 1.35; margin: 2px 0 0; color: var(--secondary-text-color); white-space: normal; }
-  .food-note.bad, .told.warn { color: var(--rema-sale); font-weight: 600; } p.food-note { margin: 10px 0; }
+  .food-note.bad, .told.warn { color: var(--rema-sale); font-weight: 600; }
+  p.ingr { font-size: 13.5px; line-height: 1.45; margin: 4px 0 6px; overflow-wrap: anywhere; } mark.ingr-mine { background: none; color: var(--rema-sale); font-weight: 700; } p.food-note { margin: 10px 0; }
   .told { margin: 4px 0 0; } .food-checked { margin: 8px 0 0; } .food-day .row { margin-top: 8px; }
   .tag.t-bad { background: color-mix(in srgb, var(--rema-sale) 16%, transparent); color: var(--rema-sale); }
   .sl-tag { display: inline-block; font-size: 12.5px; font-weight: 650; padding: 1px 8px; border-radius: 99px; background: var(--okbg); color: var(--ok); white-space: nowrap; text-decoration: none; }
