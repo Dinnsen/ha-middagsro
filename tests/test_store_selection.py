@@ -246,6 +246,14 @@ async def test_copy_keeps_have_but_rechecks_rejected_product(hass, init_integrat
 async def test_search_says_which_shop(hass, init_integration, second_entry, hass_ws_client):
     """Search tells the shop, and the wanted one when the chosen shop is not working."""
     client = await hass_ws_client(hass)
+
+    async def ws(client, number, **message):  # skips events sent meanwhile
+        await client.send_json({"id": number, **message})
+        while (answer := await client.receive_json()).get("type") != "result":
+            pass
+        assert answer["success"], answer
+        return answer
+
     selection(hass).data["entry_id"] = init_integration.entry_id
     found = (await ws(client, 1, type="middagsro/search", query="broccoli"))["result"]
     assert found[0]["store"] == "REMA 1000" and "wanted" not in found[0]
