@@ -605,17 +605,21 @@ def lookup(text: str) -> Entry | None:
         # "hønsebouillonterninger": the cubes of a stock the catalogue knows.
         stem = re.sub(r"terning(?:er)?$", "", word)
         if len(word) >= 2 and (found := _ALIASES.get(word) or _ALIASES.get(stem)):
-            # "Parmesan ost" is parmesan: a kind before its own general word says which.
-            if found.key in _GENERAL:
-                for before in words[:at]:
-                    if (one := _ALIASES.get(before)) is not None and one.kinds & found.kinds:
-                        return one
-            return found
+            return _which(found, words[:at])
     found = next(
         (entry for word in reversed(words) if (entry := _compound_of(word)) is not None), None
     )
     # Written in another way, or not quite right ("gulerøder", "black beans").
     return found or made_of(frozenset(parts(name)))
+
+
+def _which(found: Entry, before: list[str]) -> Entry:
+    """ "Parmesan ost" is parmesan: a kind before its own general word says which."""
+    if found.key in _GENERAL:
+        for word in before:
+            if (one := _ALIASES.get(word)) is not None and one.kinds & found.kinds:
+                return one
+    return found
 
 
 def made_of(said: frozenset[str]) -> Entry | None:
