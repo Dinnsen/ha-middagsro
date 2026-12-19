@@ -130,9 +130,13 @@ def _safe_union(base: dict[str, Any], more: list[dict[str, Any]]) -> dict[str, A
                 have = list(out.get(key) or [])
                 out[key] = have + [x for x in family.get(key) or [] if x not in have]
         for key in ("allergies_other", "avoid_other"):
-            texts = [str(out.get(key) or "").strip(), str(family.get(key) or "").strip()]
-            if any(texts):
-                out[key] = "; ".join(dict.fromkeys(text for text in texts if text))
+            parts = [
+                part.strip()
+                for text in (out.get(key), family.get(key))
+                for part in str(text or "").split(";")
+            ]
+            if any(parts):
+                out[key] = "; ".join(dict.fromkeys(part for part in parts if part))
         if "peanuts_ok" in family or "peanuts_ok" in out:
             out["peanuts_ok"] = bool(out.get("peanuts_ok", True)) and bool(
                 family.get("peanuts_ok", True)
@@ -142,19 +146,23 @@ def _safe_union(base: dict[str, Any], more: list[dict[str, Any]]) -> dict[str, A
 
 async def _async_on_disk(hass: HomeAssistant, entry_id: str) -> tuple[str, dict[str, Any], bool]:
     """A shop not set up (yet): its family, time and whether an older Middagsro wrote it,
-    read from its file. Nothing if it can't be read."""
+    read from its file without writing it (its own start does that). Nothing if it can't
+    be read."""
     from .storage import STORE_MINOR, STORE_VERSION, PlanFile  # noqa: PLC0415
 
+    class _Reader(PlanFile):
+        async def async_save(self, data: dict[str, Any]) -> None:
+            """Only read: the shop's own start writes its file."""
+
+    file = _Reader(hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans", minor_version=STORE_MINOR)
     try:
-        file = PlanFile(
-            hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans", minor_version=STORE_MINOR
-        )
         data = await file.async_load()
     except Exception:
         return "", {}, False
     if not isinstance(data, dict) or not isinstance(data.get("settings"), dict):
         return "", {}, False
-    return str(data.get("family_at") or ""), family_of(data["settings"]), file.older
+    older = file.older or bool(data.get("family_old"))
+    return str(data.get("family_at") or ""), family_of(data["settings"]), older
 
 
 async def async_join_family(hass: HomeAssistant, entry_id: str, store: Any) -> None:

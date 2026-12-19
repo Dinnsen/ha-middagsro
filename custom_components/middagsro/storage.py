@@ -605,6 +605,8 @@ class PlanFile(TellingStore):
         if old_major_version != STORE_VERSION:
             raise NotImplementedError
         self.older = old_minor_version < STORE_MINOR
+        if self.older:  # Home Assistant writes it back as minor 2 at once: kept on disk
+            return {**old_data, "family_old": True}
         return old_data
 
 
@@ -723,7 +725,7 @@ class RemaPlanStore:
         self.freezer_note = str(data.get("freezer_note") or "")[:2000]
         self.settings_changed = str(data.get("settings_changed") or "")
         self.family_at = str(data.get("family_at") or "")
-        self.family_old = self._store.older
+        self.family_old = self._store.older or bool(data.get("family_old"))
         self.choices = {
             str(key): value
             for key, value in (data.get("choices") or {}).items()
@@ -918,6 +920,8 @@ class RemaPlanStore:
                 "freezer_note": self.freezer_note,
                 "settings_changed": self.settings_changed,
                 "family_at": self.family_at,
+                # Until a join has taken it in, a family an older Middagsro wrote stays so.
+                "family_old": self.family_old,
                 "choices": self.choices,
                 "recipes": self.recipes,
                 "watch": self.watch,
