@@ -536,7 +536,7 @@ class _Maker:
         taken |= {
             w.day
             for w in self.frame.wants
-            if w.kind in ("dish", "quick", "new") and w.day is not None
+            if w.kind in ("dish", "quick", "new", "extra") and w.day is not None
         }
         if self._loose_rest(self.frame.dates[0]):
             taken.add(self.frame.dates[0])
