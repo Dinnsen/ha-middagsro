@@ -2,6 +2,17 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.1.5] - 2026-12-19
+
+### Fixed
+- **REMA 1000 kunne ikke logge ind** ("Login response had no redirect_uri"). REMA har ændret svaret fra deres login. Middagsro finder nu videre, også når svaret ser anderledes ud, og prøver ellers at logge ind igen, som en browser gør. Det samme gælder login til kvitteringer.
+
+### Added
+- Søgningen fortæller, hvilken butik varen er fra, og hvilken butik I har valgt, hvis den ikke virker lige nu. Hverdagsro bruger det til at vise butikken ved varerne.
+
+### Notes
+- Virker loginet stadig ikke, skriver Middagsro i loggen, hvordan REMAs svar så ud. Kun navnene på felterne kommer med, aldrig e-mail, adgangskode eller koder. Beder REMA om en kode på e-mail eller SMS, siger fejlen det.
+
 ## [3.1.4] - 2026-12-17
 
 ### Added
