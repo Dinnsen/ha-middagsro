@@ -1012,7 +1012,9 @@ def _unsaid(line: dict[str, Any], parts: list[_Part], need: dict[str, float]) ->
     ("3 mål"), or meat without one? A little parsley without an amount is one bunch."""
     if any(p.amount is None and p.index != NAMED for p in parts):
         return True
-    meat = _spec(parts[0].name).kinds & {MEAT, POULTRY, FISH} if parts else None
+    spec = _spec(parts[0].name) if parts else None
+    # Meat the catalogue knows; a name it doesn't know ("croutoner") is of no kind yet.
+    meat = spec is not None and spec.entry is not None and spec.kinds & {MEAT, POULTRY, FISH}
     return bool(line.get("recipe") and meat and not need)
 
 

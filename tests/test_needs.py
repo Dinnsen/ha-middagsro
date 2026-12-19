@@ -794,3 +794,17 @@ def test_eleven_gyoza() -> None:
     line = row("Frosne gyoza", "191 GR. / INSPIRING FOOD", amount=11, unit="stk", recipe=True)
     line["search"] = "GYOZA M/KYLLING"
     assert needs._count(line)[0] == 2
+
+
+def test_what_needs_no_number() -> None:
+    """Croutoner without an amount are one bag (only meat the catalogue knows must say how
+    much); "3 cm ingefær" is 15 g; "1 tærtedej" one roll: no question about the number."""
+    for name, amount, underline in (
+        ("croutoner", "", "75 GR. / REMA 1000"),
+        ("ingefær", "3 cm", "200 GR. / LAND/KL.: SE VAREN"),
+        ("tærtedej", "1", "275 GR. / HUMLUM"),
+    ):
+        plan = plan_of([dinner("18", "Ret", item(name, amount))], row(name, underline, recipe=True))
+        look(plan)
+        line = plan["shopping"][0]
+        assert (line["packages"], line.get("confidence")) == (1, None), (name, line.get("note"))

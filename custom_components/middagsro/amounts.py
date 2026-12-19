@@ -112,11 +112,13 @@ _PIECE_WORDS = {
 _PIECE_KEYS = {
     "svinekoteletter": 100, "nakkekoteletter": 130, "torsk": 100, "fiskefilet": 100, "laks": 100,
     "entrecote": 200, "oksemørbrad": 1200, "svinemørbrad": 500, "and": 300, "baguette": 250,
-    "naanbrød": 130, "tacoskaller": 11, "lasagneplader": 18, "mozzarella": 125, "kyllingevinger": 80,
+    "tærtedej": 275, "pizzadej": 400, "naanbrød": 130, "tacoskaller": 11, "lasagneplader": 18, "mozzarella": 125, "kyllingevinger": 80,
     "rugbrød": 50, "rejer": 10, "pommes frites": 8, "chorizo": 100, "bacon": 20, "parmesan": 200,
     "majs": 250, "oliven": 4, "soltørrede tomater": 8, "artiskok": 30, "dadler": 8, "spinat": 200,
     "persille": 40, "grønne bønner": 6, "ananas": 1200, "filodej": 25, "butterdej": 85, "pitabrød": 47, "tortilla": 46,
 }  # fmt: skip
+# What a centimetre of a root weighs.
+_PER_CM = {"ingefær": 5, "gurkemeje": 3}
 # What a slice weighs; any other thing is cut in eight to a package.
 _SLICE = {
     "serranoskinke": 15, "parmaskinke": 15, "skinke": 15, "bacon": 20, "brød": 40, "rugbrød": 50,
@@ -267,6 +269,8 @@ def _counted(
         return {size[0]: number * size[1]} if size else {USUAL if usual else "pack": number}
     if unit in _PIECES:
         return {"stk": number}
+    if unit == "cm" and (grams := _PER_CM.get(spec.key)):
+        return {"g": number * grams}  # "3 cm ingefær"
     return _by_the_part(spec, name, number, unit) if unit in COUNT_WORDS else None
 
 
