@@ -1366,7 +1366,12 @@ class World:
                         )
                     if line.get("sent") and ref["id"] not in rows:
                         pass
-                elif line.get("sent") and not line.get("buy_at") and not line.get("done"):
+                elif (
+                    line.get("sent")
+                    and not line.get("buy_at")
+                    and not line.get("done")
+                    and not line.get("etilbud_left")  # the family's own now (etilbud.leave)
+                ):
                     put = mp.list_entry(line)
                     sent[str(put.get("product_id") or put["name"].strip().lower())] += put["amount"]
         there = self.rema.amounts()

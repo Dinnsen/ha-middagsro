@@ -474,6 +474,34 @@ def mend_recipe(recipe: Any) -> dict[str, Any] | None:
     return recipe
 
 
+def _left_mark(line: dict[str, Any]) -> bool:
+    """A line whose item in eTilbudsavis is the family's own now (etilbud.leave)."""
+    return bool(line.get("etilbud_left")) and not line.get("etilbud")
+
+
+def written(plan: dict[str, Any]) -> dict[str, Any]:
+    """A plan as it is written to disk. A line whose item is the family's own now carries
+    an empty eTilbudsavis mark there: 3.1.x doesn't know ``etilbud_left``, and so never
+    takes the line off the shop's list after a downgrade (it reads it as followed in
+    eTilbudsavis). ``read_back`` takes the mark off again."""
+    lines = plan.get("shopping") or []
+    if not any(_left_mark(line) for line in lines):
+        return plan
+    return {
+        **plan,
+        "shopping": [
+            {**line, "etilbud": {"id": ""}} if _left_mark(line) else line for line in lines
+        ],
+    }
+
+
+def read_back(plan: dict[str, Any]) -> None:
+    """A plan as it was before ``written``."""
+    for line in plan.get("shopping") or []:
+        if line.get("etilbud_left") and line.get("etilbud") == {"id": ""}:
+            del line["etilbud"]
+
+
 def ensure_line_ids(plan: dict[str, Any]) -> None:
     """Give every shopping line an id, so the panel can change one."""
     for line in plan.get("shopping") or []:
@@ -685,6 +713,7 @@ class RemaPlanStore:
         # From before it was kept: a family with a plan, or settings of its own, has.
         self.set_up = bool(data.get("set_up", self.plans or self.settings_changed or raw))
         for plan in [*self.plans, *self.freezer_plans]:
+            read_back(plan)
             self.mark(plan)
             ensure_line_ids(plan)
         # The favourite dishes and the dishes they don't like are recipes now.
@@ -807,8 +836,8 @@ class RemaPlanStore:
             {
                 "settings": self.settings,
                 "favorites": self.favorites,
-                "plans": self.plans,
-                "freezer_plans": self.freezer_plans,
+                "plans": [written(plan) for plan in self.plans],
+                "freezer_plans": [written(plan) for plan in self.freezer_plans],
                 "note": self.note,
                 "freezer_note": self.freezer_note,
                 "settings_changed": self.settings_changed,
