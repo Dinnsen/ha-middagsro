@@ -378,7 +378,7 @@ Indstillingerne gælder hver gang, en madplan laves, og gemmes pr. REMA 1000-kon
 | **Æg** | Skrabeæg, mindst frilandsæg eller kun økologiske æg. | Skrabeæg |
 | **Mælk / frugt og grønt skal være økologisk** | Krav, der gælder uanset pris. | Fra |
 | **Undgå** | Kød, svinekød, oksekød, fisk, skaldyr, animalske produkter (vegansk), stærk mad – og fritekst. | – |
-| **Allergier** | De 14 allergener fra EU's liste (gluten, laktose, mælkeprotein, æg, nødder, jordnødder, soja, sesam, selleri, sennep, fisk, krebsdyr, bløddyr, lupin, sulfitter) – og fritekst. | – |
+| **Allergier** | De 14 allergener fra EU's liste (gluten, laktose, mælkeprotein, æg, nødder, jordnødder, soja, sesam, selleri, sennep, fisk, krebsdyr, bløddyr, lupin, sulfitter) – og fritekst. En vare, der plejer at have det i, købes ikke uden jeres ja; en, der måske har det, får "Læs på pakken". Middagsro læser varens navn og, for REMA's varer, REMA's ingrediensliste. Læs altid på pakken. | – |
 | **Familien** | Voksne og børn med alder og køn, så mængderne passer. | 2 voksne, 2 børn |
 | **Vegetarretter** | Mindst og højst antal pr. plan. | 0–1 |
 | **Restedage** | Dage, hvor der spises rester fra dagen før. En fast dag med rester (fx torsdag) tæller med. | 2 |

@@ -2,6 +2,15 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.2.0] - unreleased
+
+### Allergier
+- **REMA's egen ingrediensliste bliver læst** for varer fra REMA, når nogen i familien ikke tåler noget. Varen viser listen under **Ingredienser** med allergenerne fremhævet som hos REMA og jeres egne i rødt. Andre butikker bliver læst på varens navn.
+- **Mange flere varer bliver kendt på navnet**: bouillon (selleri), pesto (mælk og nødder), remoulade (æg og sennep), pizza, nuggets, frisk pasta med æg, ost efter fedtprocent ("45+"), stavefejl som "spagetti" og "parmasan" og ord skrevet i to dele ("karry sauce").
+- Det, I selv har valgt, får en note ("Har nødder i") og sendes som før. Det, Middagsro har valgt, sendes ikke uden jeres ja, og et ja gælder den vare, I så.
+- Andre allergier forstås i hele sætninger ("allergisk over for kylling"), og under feltet står, hvad Middagsro leder efter.
+- Retter på planen, der ikke passer, får "Skift ret" og "Vi laver den alligevel", også når allergien kommer til bagefter.
+
 ## [3.1.4] - 2026-12-17
 
 ### Added

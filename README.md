@@ -381,7 +381,7 @@ The settings apply every time a meal plan is made and are stored per REMA 1000 a
 | **Eggs** (*Æg*) | Cage eggs, at least free-range or organic only. | Cage eggs |
 | **Milk / fruit and vegetables must be organic** | Requirements that apply whatever the price. | Off |
 | **Avoid** (*Undgå*) | Meat, pork, beef, fish, shellfish, animal products (vegan), spicy food – and free text. | – |
-| **Allergies** (*Allergier*) | The 14 allergens on the EU list (gluten, lactose, milk protein, egg, nuts, peanuts, soy, sesame, celery, mustard, fish, crustaceans, molluscs, lupin, sulphites) – and free text. | – |
+| **Allergies** (*Allergier*) | The 14 allergens on the EU list (gluten, lactose, milk protein, egg, nuts, peanuts, soy, sesame, celery, mustard, fish, crustaceans, molluscs, lupin, sulphites) – and free text. An item that (nearly) always has it is not bought without your yes; one that may have it says "Læs på pakken". Middagsro reads the product's name and, for REMA products, REMA's own ingredient list. Always read the package. | – |
 | **Family** (*Familien*) | Adults and children with age and sex, so the amounts fit. | 2 adults, 2 children |
 | **Vegetarian dishes** (*Vegetarretter*) | Minimum and maximum per plan. | 0–1 |
 | **Leftover days** (*Restedage*) | Days with leftovers from the day before. A fixed leftovers day (e.g. Thursday) counts as one of them. | 2 |
