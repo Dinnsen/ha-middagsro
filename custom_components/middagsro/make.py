@@ -38,7 +38,6 @@ from .dishes import (
     DAY_TEXTS,
     TEXT_TYPE,
     check_plan,
-    count_of,
     disliked_as,
     fits_wish,
     fixed_kind,
