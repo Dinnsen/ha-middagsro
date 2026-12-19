@@ -1561,6 +1561,8 @@ class MealPlanner(ProductMatcher):
         """Write one day's recipe again. The AI writes it without the plan's lock (lock.py,
         rule 2); it is kept only if the day is as it was when the AI was asked."""
         day = self._day(plan_id, day_date)
+        if not day.get("dish") or day.get("type") in ("tom", TEXT_TYPE):
+            raise _invalid("day_no_dish")  # cleared, or a text, meanwhile: nothing to ask for
         before = copy.deepcopy(day)
         written = copy.deepcopy(day)
         await self._async_recipe(written, self.store.get_plan(plan_id) or {})

@@ -260,6 +260,9 @@
     "day_not_new": {
       "message": "That dish is not a new dish waiting for approval."
     },
+    "day_no_dish": {
+      "message": "The day has no dish to write a recipe for."
+    },
     "day_not_found": {
       "message": "That day is not in the meal plan."
     },

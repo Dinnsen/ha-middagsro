@@ -208,7 +208,9 @@ async def test_two_at_once(world: fs.World, hass_storage: Any, state: str) -> No
                 )
                 assert both, f"{a} and {b} hang at {calls[n]}"
                 for link in (first, second):
-                    assert link.answer["success"] or link.answer["error"]["code"] != "CRASH", link
+                    assert link.answer["success"] or link.answer["error"]["code"] != "CRASH", (
+                        f"{a} | {b} | {calls[n]}#{n}: {link.answer['error']}"
+                    )
                 await ready()
                 got, wrong = _flat(z.facts(world)), await _wrong(world)
                 where = f"{state} | {a} | {b} | {calls[n]}#{n}"
