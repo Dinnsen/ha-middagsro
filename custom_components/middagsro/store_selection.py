@@ -60,6 +60,51 @@ def selection(hass: HomeAssistant) -> StoreSelection:
     return result
 
 
+def family_of(settings: dict[str, Any]) -> dict[str, Any]:
+    """What the settings say about the family, not the shop: who eats, what they can't
+    have or avoid, their wishes and rules."""
+    return {key: copy.deepcopy(settings[key]) for key in _FAMILY if key in settings}
+
+
+def _stores(hass: HomeAssistant, but: str) -> list[tuple[str, Any]]:
+    """The other shops' stores that are set up: (entry id, store)."""
+    return [
+        (entry.entry_id, store)
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN)
+        if entry.entry_id != but
+        and (store := getattr(getattr(entry, "runtime_data", None), "store", None)) is not None
+    ]
+
+
+async def async_share_family(hass: HomeAssistant, entry_id: str, settings: dict[str, Any]) -> None:
+    """The family is one, whichever shop it plans and sends for: what one shop's settings
+    now say about it is every shop's (each through its own settings, so what was chosen
+    before a new allergy waits for a yes there too). A shop left behind never plans or
+    sends by old allergies."""
+    family = family_of(settings)
+    for _other, store in _stores(hass, entry_id):
+        if {key: store.settings.get(key) for key in family} != family:
+            await store.async_set_settings({**store.settings, **family}, share=False)
+
+
+async def async_join_family(hass: HomeAssistant, entry_id: str, store: Any) -> None:
+    """A shop set up (at a start): the family's settings are the chosen shop's, the one
+    the panel shows (with none chosen: the first installed). Set up later than it, this
+    one takes them; set up as it, it gives them to those set up before."""
+    others = dict(_stores(hass, entry_id))
+    if not others:
+        return
+    entries = [entry.entry_id for entry in hass.config_entries.async_entries(DOMAIN)]
+    chosen = selection(hass).data.get("entry_id")
+    chosen = chosen if chosen in entries else next(iter(entries), None)
+    if chosen == entry_id:
+        await async_share_family(hass, entry_id, store.settings)
+    elif chosen in others:
+        family = family_of(others[chosen].settings)
+        if {key: store.settings.get(key) for key in family} != family:
+            await store.async_set_settings({**store.settings, **family}, share=False)
+
+
 def selected_entry(hass: HomeAssistant, entries: list[RemaConfigEntry]) -> RemaConfigEntry:
     """Fall back safely when the selected account was removed or is not loaded."""
     active = selection(hass).data.get("entry_id")

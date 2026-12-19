@@ -598,6 +598,7 @@ class RemaPlanStore:
     def __init__(self, hass: HomeAssistant, entry_id: str, dealer: str = REMA_SHOP) -> None:
         """Initialize the store. ``dealer``: the shop's id on Tjek (a yes is kept by it)."""
         self.dealer = dealer
+        self.entry_id = entry_id
         self._store = TellingStore(hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.mealplans")
         self._settings: dict[str, Any] = copy.deepcopy(DEFAULT_SETTINGS)
         self.plans: list[dict[str, Any]] = []
@@ -753,6 +754,10 @@ class RemaPlanStore:
         # The favourite dishes and the dishes they don't like are recipes now.
         self._adopt_favorites(data.get("favorites") or [])
         self._adopt_dislikes()
+        # One family for every shop: set up beside others, the chosen shop's family counts.
+        from .store_selection import async_join_family  # noqa: PLC0415
+
+        await async_join_family(self._store.hass, self.entry_id, self)
 
     async def _async_put_aside(self, broken: list[Any]) -> None:
         """Records that can't be used leave the store one by one; a copy is kept beside it."""
@@ -980,11 +985,14 @@ class RemaPlanStore:
 
     # ------------------------------------------------------------- settings
 
-    async def async_set_settings(self, raw: dict[str, Any]) -> dict[str, Any]:
+    async def async_set_settings(
+        self, raw: dict[str, Any], *, share: bool = True
+    ) -> dict[str, Any]:
         """Replace the settings.
 
         The day a monthly food budget is first set is remembered: the budget
-        counts from then, so a month begun halfway isn't all left over.
+        counts from then, so a month begun halfway isn't all left over. What is said about
+        the family goes to every shop set up (``share``: store_selection.async_share_family).
         """
         before = self.settings.get("monthly_budget")
         since = self.settings.get("budget_since")
@@ -1014,6 +1022,10 @@ class RemaPlanStore:
             book_since if self.settings["book_receipts"] else None
         )
         await self.async_save()
+        if share:
+            from .store_selection import async_share_family  # noqa: PLC0415
+
+            await async_share_family(self._store.hass, self.entry_id, self.settings)
         return self.settings
 
     async def async_seen(self, notice: str) -> None:

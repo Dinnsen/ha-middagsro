@@ -584,8 +584,8 @@ def recipe_conflicts(
             read(name)
             if product.get("name"):
                 read(", ".join(str(product[k]) for k in ("name", "underline") if product.get(k)))
-        for note in str(item.get("note") or "").split(";"):
-            read(note.strip())
+        for text in side_texts(item):
+            read(text)
     for what, why in dish_conflicts(recipe, settings):
         found[(what, why if why in _LABELS else f"ikke {why}")] = None
     return list(found)
@@ -832,6 +832,8 @@ def mark_line(
         line.pop("read", None)
     own = bool(line.get("added") or line.get("must_have"))
     gone = any(line.get(key) for key in ("sent", "bought", "done"))
+    if line.get("added") and not gone:
+        _know(line, settings)
     found = look(line, settings, declared, product_only=own)
     why = list(found.why)
     chosen = own and _is_chosen(line, settings)
@@ -930,11 +932,27 @@ def stamp_old(settings: dict[str, Any], plans: Iterable[dict[str, Any]]) -> None
     stamp_lines(plans, now, now)
 
 
+def _know(line: dict[str, Any], settings: Mapping[str, Any]) -> None:
+    """A product the family put on a list themselves carries the allergies they knew when
+    they chose it (``knew``), so every copy of it does: a line brought back from before an
+    allergy (Fortryd, a day taken back, a plan copied, a dish swapped or moved back) waits
+    for their yes, whichever way it came. An allergy taken off is forgotten."""
+    now = allergy_keys(settings)
+    if isinstance(line.get("knew"), list):
+        line["knew"] = [key for key in line["knew"] if key in now]
+    else:
+        later = set(line.get("new_rules") or [])
+        line["knew"] = [key for key in now if key not in later]
+
+
 def new_rules_of(line: Mapping[str, Any], settings: Mapping[str, Any]) -> list[str]:
     """The allergies told after the family chose a line's product themselves."""
     item = _must_have_of(line, settings) or {}
     said = [*(line.get("new_rules") or []), *(item.get("new_rules") or [])]
     now = allergy_keys(settings)
+    knew = line.get("knew")
+    if line.get("added") and isinstance(knew, list):
+        said += [key for key in now if key not in knew]
     return [key for key in dict.fromkeys(said) if key in now]
 
 
@@ -948,6 +966,8 @@ def heard(line: dict[str, Any], settings: dict[str, Any]) -> list[str]:
     for where in (line, _must_have_of(line, settings)):
         if where is not None:
             _put(where, "new_rules", [k for k in where.get("new_rules") or [] if k not in said])
+    if isinstance(line.get("knew"), list):
+        line["knew"] = list(dict.fromkeys([*line["knew"], *said]))
     return said
 
 
@@ -962,6 +982,8 @@ def unheard(line: dict[str, Any], settings: dict[str, Any], said: Iterable[str])
         where = _must_have_of(line, settings)
         where = line if where is None else where
         where["new_rules"] = list(dict.fromkeys([*(where.get("new_rules") or []), *said]))
+        if isinstance(line.get("knew"), list):
+            line["knew"] = [key for key in line["knew"] if key not in said]
 
 
 def _must_have_of(line: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, Any] | None:

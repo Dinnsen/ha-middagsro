@@ -1,4 +1,4 @@
-"""r6mad: routes where a dinner that breaks an allergy reaches the family's plan with no
+"""r6mad (fixed by fix-r6mad): routes where a dinner that breaks an allergy reaches the family's plan with no
 mark on it (harm 1). Each proof has a guard that passes and shows the same food is told on
 the ordinary route."""
 

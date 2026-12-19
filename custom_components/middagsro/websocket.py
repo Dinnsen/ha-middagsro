@@ -2120,8 +2120,10 @@ def _recipe_food(recipe: dict[str, Any], store: RemaPlanStore) -> dict[str, list
     maybe: dict[str, list[str]] = {}
     for item in recipe.get("ingredients") or []:
         if isinstance(item, dict) and item.get("name"):
-            for what in safety.look(item, settings, declared).may:
-                maybe.setdefault(what, []).append(str(item["name"]))
+            texts = [{"name": text} for text in safety.side_texts(item)]
+            for one in (item, *texts):
+                for what in safety.look(one, settings, declared).may:
+                    maybe.setdefault(what, []).append(str(item["name"]))
     may = [f"{what} ({', '.join(dict.fromkeys(names))})" for what, names in maybe.items()][:8]
     return {
         "conflicts": [f"{what} ({why})" for what, why in bad][:8],

@@ -506,11 +506,12 @@ _KIN: dict[str, tuple[str, str, str]] = {
         """
         tabbouleh* tabouleh* tabboule* taboule* tabouli* *quiche *quicher brezel* *brezel brötchen*
         *brötchen brot *brot *brote knödel* nudeln *nudeln eiernud* spätzle* *spätzle
-        maultasche* raspet
+        maultasche* raspet *tortellon* *tortellin* *cappelletti *agnolotti *girasoli *mezzelune
         """,
         """
         buchweizen* re:(?:mandel|mais|reis|kokos|lupinen|kichererbsen|buchweizen|kartoffel|soja|tapioka|nuss|erdnuss|hasel|linsen|erbsen|bananen|johannisbrotkern|guarkern|fisch|knochen)_?mehl\\w*
         reisnudel* glasnudel* maisnudel* *_raspet raspet_*
+        re:(?:majs|ris|kikærte|linse|ærte|bønne|edamame|sojabønne|boghvede|quinoa)past[a-zæøå]*_(?:penne|fusilli|spaghetti|spagetti|farfalle|tagliatelle|rigatoni|linguine|makaroni|macaroni|tortiglioni|conchiglie|skruer|elbows)
         """,
     ),
     "milk": (
@@ -531,6 +532,7 @@ _KIN: dict[str, tuple[str, str, str]] = {
         ei eier eier* *eier eigelb* eiweiss* eiklar* vollei* eiernud* *eiernud*
         """,
         """
+        kokostop* *kokostop* *makron* *makroner *marengs* *kyskager *flødebol*
         *quiche *quicher spätzle* *spätzle schaumkuss* schaumküsse* *schaumkuss* tortilla_de_patata*
         tortilla_espan* tortilla_española* spansk_tortilla* spanish_tortilla* eierlikör* *eierlikör
         """,
@@ -556,6 +558,7 @@ _KIN: dict[str, tuple[str, str, str]] = {
         fisch *fisch fisch* *fischfilet* hering* *hering *heringe thunfisch* *thunfisch* lachs* *lachs *lachse
         *lachsfilet* forelle* *forelle *forellen makrele* *makrele *makrelen kabeljau* scholle* rotbarsch*
         zander* sardelle* *sardelle* sardine* bückling* sprotten seelachs* alaska_seelachs* stockfisch*
+        skrei *skrei skreifil* *skreifilet* skreiloin* brosme* *brosme hvilling* *hvilling lubbefil* rødfisk*
         """,
         "",
         """
@@ -718,6 +721,32 @@ _TRACES = re.compile(
 )
 # "Kød- og grillkrydderi" is no meat.
 _SEASONS = re.compile(r"\b[a-zæøå]+-\s+(?:og|eller)\s+(?=[a-zæøå]*(?:krydderi|dressing|glasur)\b)")
+
+
+_FREE_WORD = re.compile(r"\b([a-zæøå]{3,})fri(?:e|t)?\b")
+
+
+def _free_word(found: re.Match[str]) -> str:
+    """A word that says it is free of a food, written as one ("rejefri", "skaldyrsfri"):
+    without that food, as "reje-fri" is. A claim ("glutenfri") stays one, and a word that
+    only ends so ("pomfrit") isn't one."""
+    word, stem = found[0], found[1]
+    if _CLAIM_WORDS.fullmatch(word):
+        return word
+    for name in (stem, stem[:-1] if stem.endswith("s") else ""):
+        if name and (name in NAME_OF or _is_food(name)):
+            return f"uden {name}"
+    return word
+
+
+@lru_cache(maxsize=4096)
+def _is_food(word: str) -> bool:
+    """Is a word what a rule's food is, or has it (its own lists, not what is made of it)?"""
+    return any(
+        listed.single is not None and listed.single.fullmatch(word)
+        for rule in _TABLE
+        for listed in (_food(rule).is_, _food(rule).has)
+    )
 
 
 def clean(text: str) -> str:
@@ -903,6 +932,7 @@ def _read(text: str, whole: bool, label: bool = False) -> tuple[tuple[_Part, ...
         low, traces = low[: found.start()], low[found.end() :]
     # "Fiskesauce-fri marinade" is without it, as "nødde-fri" is.
     low = _FREE_OF.sub(lambda m: m[0] if _CLAIM_WORDS.search(m[0]) else f"uden {m[1]}", low)
+    low = _FREE_WORD.sub(_free_word, low)  # "rejefri" as "reje-fri"
     without: set[str] = set()
     at: int | None = None
     while found := _WITHOUT.search(low):

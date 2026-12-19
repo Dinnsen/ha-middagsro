@@ -23,12 +23,20 @@ def _rows(name: str, sep: str, width: int) -> list[tuple[str, ...]]:
     return [tuple([*x.split(sep), *[""] * width][:width]) for x in rows]
 
 
+# Kept safe on purpose (fix-r6mad): "sennepskål" is mustard greens, the leaves of the
+# mustard plant (Brassica juncea). Allergy UK's mustard factsheet names mustard leaves among
+# the parts that can cause reactions ("safest to avoid mustard in all its forms"), so for a
+# mustard allergy it waits for a yes, though the label said "free".
+SAFE_INSTEAD = {("mustard", "SENNEPSKÅL BABYLEAF")}
+
+
 @pytest.mark.parametrize(("rule", "want", "name"), _rows("names100.tsv", "\t", 3))
 def test_r6mad_named(rule: str, want: str, name: str) -> None:
     settings = {"allergies": [rule], "avoid": []}
     line = {"name": name.lower(), "product": {"id": 1, "name": name}}
     safety.mark_line(line, settings)
-    assert bool(line.get("unsafe")) == (want == "has"), line
+    want_held = want == "has" or (rule, name) in SAFE_INSTEAD
+    assert bool(line.get("unsafe")) == want_held, line
 
 
 @pytest.mark.parametrize(

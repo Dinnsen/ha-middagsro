@@ -48,6 +48,10 @@ async def undoable(planner: MealPlanner, plan_id: str) -> AsyncIterator[None]:
     """Remember what the command inside changes, so it can be taken back."""
     store = planner.store
     plan = store.get_plan(plan_id)
+    if plan:
+        # Marked first: the family's own products carry the allergies they knew then
+        # (safety._know), so one brought back after a new allergy waits for their yes.
+        store.mark(plan)
     before = _picture(plan) if plan else None
     books: dict[str, dict[str, Any]] = {"choices": store.choices, "approved": store.approved}
     then = {name: copy.deepcopy(book) for name, book in books.items()}
