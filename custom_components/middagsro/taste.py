@@ -50,7 +50,7 @@ _NO_REHEAT = re.compile(
     r"salat(?! )|salat$|wok|taco|wrap|burger(?!ryg)|pita|sandwich|toast|tortilla|fladbrød|nudler|nudel|risotto|carbonara|omelet|æggekage|pizza"
     r"|paneret|schnitzel|stegt flæsk|bøf\b|entrecote|steak|spyd|hel and|andesteg|andebryst|flæskesteg|hel kylling|kyllingelår|hasselback|pandekage"
     r"|kyllingebryst|helstegt|bagte? kartof|medister|marineret|grillet|grillede|stegt fisk|fiskefilet|rejer"
-    r"|salat\b(?! til)|pølser\b|karbonade"
+    r"|salat\b(?! til)|pølser\b|karbonade|hakkebøf"
 )
 # Dinners that take the afternoon, whatever the page says the cook's own work is.
 _SLOW = re.compile(

@@ -206,7 +206,7 @@ WISHES: dict[str, list[tuple[str, int | None, int | None, Any, tuple[str, ...]]]
     "ingen pasta fredag": [("not", 4, None, lambda d, label: label is not None and label.starch in ("pasta", "gnocchi"), ("pasta",))],
     "gerne lam": [("dish", None, None, _main("lam"), ("lam",))],
     "noget med laks onsdag": [("dish", 2, None, _uses(r"laks"), ("laks",))],
-    "bøf fredag": [("dish", 4, None, _name_has("bøf"), ("bøf",))],
+    "bøf fredag": [("dish", 4, None, _name_has("bøf", "entrecote", "steak", "ribeye"), ("bøf",))],
     "brug gulerødderne": [("use", None, None, _uses(r"guler[oø]d"), ("gulerød",))],
     "6 gæster lørdag": [("guests", 5, None, None, ("gæster",))],
     "lasagne onsdag": [("dish", 2, None, _name_has("lasagne"), ("lasagne",))],
@@ -310,8 +310,14 @@ def judge_plan(row: dict[str, Any], hit: Any) -> None:
 
 
 def _asked_for_time(row: dict[str, Any], day: dict[str, Any]) -> bool:
+    """They have time that day, or named the dish for it ("lasagne onsdag")."""
     note = str(row.get("note") or "").lower()
-    return "god tid" in note and WEEKDAYS[_weekday(day)] in note
+    named = any(
+        w in day["dish"].lower()
+        for w in re.findall(r"[a-zæøå]{4,}", note)
+        if w not in ("noget", "gerne")
+    )
+    return WEEKDAYS[_weekday(day)] in note and ("god tid" in note or named)
 
 
 def _statements(row: dict[str, Any], cooked: list[dict[str, Any]], hit: Any) -> None:

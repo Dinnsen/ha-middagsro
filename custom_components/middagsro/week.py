@@ -456,11 +456,12 @@ class Solver:
                 want.kind == "dish"
                 and want.day == day
                 and named_dish(want)
+                and any(word in dish.name.lower() for word in want.words)
                 and self.fits(want, dish) == 1
             ):
-                cost = (
-                    0  # "flæskesteg onsdag"; "kylling torsdag" asks for no afternoon in the kitchen
-                )
+                # "Lasagne onsdag" is theirs, whatever it takes; "kylling torsdag" or "bøf
+                # fredag" asks for no afternoon in the kitchen (an entrecote with baked potatoes).
+                cost = 0
         return cost
 
     def _worth(self, slot: Slot, index: int, dish: Dish) -> float:
