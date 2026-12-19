@@ -745,8 +745,7 @@ class _Maker:
         elif dish.vegetarian:
             out["type"] = "vegetar"
         if day in self.frame.extra:
-            out["guests"] = self.frame.extra[day]
-            out["people"] = self.frame.people[day]
+            out["people"] = self.frame.people[day]  # the guests' portions follow (extra_eaters)
         why = self.answer.why.get(day)
         if why and dish is not None and self.answer.picks.get(day) == dish.id:
             out["why"] = why

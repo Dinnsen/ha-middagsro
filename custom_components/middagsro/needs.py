@@ -50,7 +50,7 @@ from .amounts import (
     weigh,
 )
 from .api import Offer, RemaError
-from .dishes import food_conflicts, household_portions, is_cooked
+from .dishes import extra_eaters, food_conflicts, household_portions, is_cooked
 from .gate import said
 from .ingredients import FISH, HERB, MEAT, POULTRY, VEG, Spec, spec_for, variety_conflict
 from .inventory import allocate_dishes, ingredient_key
@@ -180,31 +180,35 @@ def dinners(day: dict[str, Any]) -> float:
 
 
 def follow_leftovers(
-    plan: dict[str, Any], portions: float | None = None, home: float | None = None
+    plan: dict[str, Any], portions: float | None = None, settings: dict[str, Any] | None = None
 ) -> None:
-    """Every dinner is cooked for the days that eat it, and for the guests of those days:
-    its amounts follow, up and down.
+    """Every dinner is cooked for the days that eat it, and for those at the table on those
+    days: its amounts follow, up and down.
 
-    ``portions``: what the household eats now, kept with a recipe written since last time;
-    ``home``: the same before the family's portion size, as ``guests`` are counted."""
-    eaters: dict[str, list[float]] = {}
+    ``portions``: what the household eats now, kept with a recipe written since last time.
+    A day the family said how many eat (``people``) is cooked for them, by the household as
+    it is now (``settings``); another day for the household its amounts were written for."""
+    eaters: dict[str, list[dict[str, Any]]] = {}
     for day in plan["days"]:
         if day.get("uses_leftovers_from") or day.get("type") == "rester":
             source = cooked_day(plan, day)["date"]
             if source != day["date"]:
-                eaters.setdefault(source, []).append(_guests(day, home))
+                eaters.setdefault(source, []).append(day)
     for day in plan["days"]:
         if not is_cooked(day):
             continue
-        also = eaters.get(day["date"], [])
+        known = day.get("cooked_for") or {}
+        if known.get("amounts") != _written(day):
+            known = {}  # written since: for the household as it is now
+        base = known.get("portions") or portions
+        also = [_more(eater, settings, portions, base) for eater in eaters.get(day["date"], [])]
         if day.get("extra_meal"):
             also = [*also, 0.0]  # the family asked for one meal more (a lunch)
-        own = _guests(day, home)
+        own = _more(day, settings, portions, base)
         want, meals = 1 + len(also), 1 + own + sum(1 + more for more in also)
         have = 2 if day.get("makes_leftovers") else 1
         day["makes_leftovers"] = want > 1
-        known = day.get("cooked_for") or {}
-        if known.get("amounts") != _written(day):
+        if not known:
             known = {"dinners": have, "meals": have + own}
         then = float(known.get("meals") or known["dinners"])
         first = known.get("first") or {
@@ -243,9 +247,19 @@ def _rescaled(item: dict[str, Any], text: str, factor: float) -> str:
     return scale_amount(text, factor)
 
 
-def _guests(day: dict[str, Any], home: float | None) -> float:
-    """The guests of a day (fewer at the table: below 0), in the household's dinners."""
-    return float(day.get("guests") or 0) / home if home else 0.0
+def _more(
+    day: dict[str, Any],
+    settings: dict[str, Any] | None,
+    portions: float | None,
+    then: float | None,
+) -> float:
+    """What a day eats more than one dinner as written (fewer: below 0), in such dinners:
+    those the family said eat, by the household now (``portions``), against the household
+    the amounts were written for (``then``)."""
+    if settings is None or not day.get("people") or not portions or not then:
+        return 0.0
+    home = household_portions(settings)
+    return (1 + extra_eaters(day, settings) / home) * portions / then - 1
 
 
 # ------------------------------------------------------------------ what the dinners need
@@ -1328,7 +1342,7 @@ def follow_dinners(plan: dict[str, Any], settings: dict[str, Any]) -> None:
         return
     home = household_portions(settings)
     percent = int(plan.get("portion_percent") or 100)
-    follow_leftovers(plan, round(home * percent / 100, 3), home)
+    follow_leftovers(plan, round(home * percent / 100, 3), settings)
 
 
 # ------------------------------------------------------------------ what the plan says of itself

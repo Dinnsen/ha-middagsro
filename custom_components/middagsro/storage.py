@@ -714,6 +714,8 @@ class RemaPlanStore:
         self.set_up = bool(data.get("set_up", self.plans or self.settings_changed or raw))
         for plan in [*self.plans, *self.freezer_plans]:
             read_back(plan)
+            for day in plan["days"]:
+                day.pop("guests", None)  # 3.2's betas: ``people`` said twice (needs.py)
             self.mark(plan)
             ensure_line_ids(plan)
         # The favourite dishes and the dishes they don't like are recipes now.

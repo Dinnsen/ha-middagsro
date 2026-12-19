@@ -38,6 +38,7 @@ from .const import DOMAIN
 from .declarations import AT_ONCE
 from .dishes import (
     TEXT_TYPE,
+    extra_eaters,
     fixed_kind,
     fixed_on,
     food_conflicts,
@@ -676,7 +677,7 @@ def _grams(grams: float) -> str:
 def recipe_factor(settings: dict[str, Any], recipe: dict[str, Any], day: dict[str, Any]) -> float:
     """How much of a recipe the household needs: twice when it makes leftovers."""
     home = household_portions(settings)
-    visitors = float(day.get("guests") or 0)
+    visitors = extra_eaters(day, settings)
     portions = (
         (home * (2 if day.get("makes_leftovers") else 1) + visitors)
         * settings.get("portion_percent", 100)
