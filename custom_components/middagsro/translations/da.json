@@ -40,11 +40,13 @@
         "description": "Brug samme e-mail og adgangskode som på rema1000.dk og i REMA 1000-appen. Varer tilføjes altid til din primære indkøbsliste, den der vises i appen.",
         "data": {
           "email": "E-mail",
-          "password": "Adgangskode"
+          "password": "Adgangskode",
+          "login_helper": "Login-hjælperens adresse (Docker)"
         },
         "data_description": {
           "email": "Den e-mail, du logger ind på rema1000.dk og i REMA 1000-appen med.",
-          "password": "Din REMA 1000-adgangskode. Den gemmes i Home Assistant og sendes kun til REMA 1000."
+          "password": "Din REMA 1000-adgangskode. Den gemmes i Home Assistant og sendes kun til REMA 1000.",
+          "login_helper": "Kun nødvendig, hvis Middagsro ikke selv finder containeren »Middagsro login« (den kigger på denne maskine og efter navnet middagsro-login). Fx http://192.168.1.20:8099. Ellers tom."
         }
       },
       "store": {
@@ -60,11 +62,13 @@
         "description": "Brug samme e-mail og adgangskode som på rema1000.dk og i REMA 1000-appen. Madplaner, opskrifter og indstillinger beholdes.",
         "data": {
           "email": "E-mail",
-          "password": "Adgangskode"
+          "password": "Adgangskode",
+          "login_helper": "Login-hjælperens adresse (Docker)"
         },
         "data_description": {
           "email": "Den e-mail, du logger ind på rema1000.dk og i REMA 1000-appen med.",
-          "password": "Din REMA 1000-adgangskode. Den gemmes i Home Assistant og sendes kun til REMA 1000."
+          "password": "Din REMA 1000-adgangskode. Den gemmes i Home Assistant og sendes kun til REMA 1000.",
+          "login_helper": "Kun nødvendig, hvis Middagsro ikke selv finder containeren »Middagsro login« (den kigger på denne maskine og efter navnet middagsro-login). Fx http://192.168.1.20:8099. Ellers tom."
         }
       },
       "bilka": {
@@ -129,7 +133,9 @@
       "unknown": "Uventet fejl. Se loggen for detaljer.",
       "invalid_pickup": "Vælg et tilgængeligt Bilka-varehus.",
       "missing_login": "Udfyld både e-mail og adgangskode – eller lad begge være tomme for at bruge Bilka uden login.",
-      "nemlig_queue": "Nemlig.com's kø (Queue-it) lukkede ikke Middagsro ind. Det sker, når der er travlt eller når Nemlig beder om et browsertjek – prøv igen om lidt."
+      "nemlig_queue": "Nemlig.com's kø (Queue-it) lukkede ikke Middagsro ind. Det sker, når der er travlt eller når Nemlig beder om et browsertjek – prøv igen om lidt.",
+      "bot_check": "REMA 1000 bad om et browsertjek, og login-hjælperen kunne ikke klare det. Se Indstillinger → Reparationer for, hvad du skal gøre, og prøv så igen.",
+      "helper_unreachable": "Ingen »Middagsro login« svarer på denne adresse. Tjek, at containeren kører, og at porten er udgivet."
     },
     "abort": {
       "already_configured": "Denne REMA 1000-konto eller butik er allerede sat op.",
@@ -457,7 +463,19 @@
     },
     "login_helper_missing": {
       "title": "REMA 1000 kræver appen »Middagsro login«",
-      "description": "REMA 1000 beder om et robottjek ved login, som kun en browser kan klare. Appen »Middagsro login« er den browser.\n\n1. Gå til Indstillinger → Apps → App store → ⋮ → Repositories, og tilføj {repository}.\n2. Installer »Middagsro login«, og start den.\n3. Middagsro logger selv ind igen inden for få minutter.\n\nApps findes kun i Home Assistant OS og Supervised. Beskeden forsvinder, når appen er installeret."
+      "description": "REMA 1000 beder om et robottjek ved login, som kun en browser kan klare. Appen »Middagsro login« er den browser.\n\n1. Gå til Indstillinger → Apps → App store → ⋮ → Repositories, og tilføj {repository}.\n2. Installer »Middagsro login«, og start den.\n3. Middagsro logger selv ind igen inden for få minutter.\n\nBeskeden forsvinder, når appen er installeret."
+    },
+    "login_helper_missing_container": {
+      "title": "REMA 1000 kræver containeren »Middagsro login«",
+      "description": "REMA 1000 beder om et robottjek ved login, som kun en browser kan klare. På Home Assistant Container er browseren en Docker-container for sig selv, »Middagsro login«.\n\n1. Start den på samme maskine som Home Assistant, fx:\n`docker run -d --name middagsro-login --restart unless-stopped -p 127.0.0.1:8099:8099 {image}`\n(eller med Docker Compose, se {docs}).\n2. Middagsro finder den selv og logger ind igen inden for få minutter. Kører den et andet sted, så skriv dens adresse under Konfigurer igen → REMA 1000.\n\nBeskeden forsvinder, når containeren svarer."
+    },
+    "login_helper_outdated": {
+      "title": "Opdater »Middagsro login«",
+      "description": "Appen »Middagsro login« er version {version}, og Middagsro skal bruge {needed} eller nyere for at logge ind på REMA 1000. Opdater den under Indstillinger → Apps → Middagsro login.\n\nBeskeden forsvinder ved næste login, når den er opdateret."
+    },
+    "login_helper_outdated_container": {
+      "title": "Opdater containeren »Middagsro login«",
+      "description": "Containeren »Middagsro login« er version {version}, og Middagsro skal bruge {needed} eller nyere for at logge ind på REMA 1000. Hent den nye version:\n\n- Docker Compose: `docker compose pull middagsro-login && docker compose up -d middagsro-login`\n- docker run: `docker pull {image}`, fjern containeren, og start den igen med samme kommando.\n\nBeskeden forsvinder ved næste login, når den er opdateret."
     }
   },
   "selector": {

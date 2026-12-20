@@ -481,14 +481,42 @@ Actions are now called `middagsro.…` (before `rema1000.…`); change them in y
 
 ## REMA 1000's bot check: the Middagsro login app
 
-Since December 2026 REMA 1000's login can ask for a check that only a browser can do. Middagsro runs inside Home Assistant, which has no browser, so a small app does it: **Middagsro login** (a headless browser).
+Since December 2026 REMA 1000's login can ask for a check that only a browser can do. Middagsro runs inside Home Assistant, which has no browser, so a small helper does it: **Middagsro login** (a headless browser). Only REMA 1000 needs it.
+
+Middagsro uses it only when the login without a browser is stopped, and keeps REMA's session afterwards, so a restart needs no login. If REMA asks for the check and the helper is missing, Middagsro says so under **Settings → Repairs**, and when the helper needs an update, also there. E-mail and password go to the helper for each login and are not stored there.
+
+### Home Assistant OS (and Supervised)
 
 1. Go to **Settings → Apps → App store → ⋮ → Repositories** and add `https://github.com/Dinnsen/ha-middagsro`.
 2. Install **Middagsro login** and start it. It has no settings.
 
-Middagsro uses it only when the login without a browser is stopped, and keeps REMA's session afterwards, so a restart needs no login. If REMA asks for the check and the app is missing, Middagsro says so under **Settings → Repairs**. E-mail and password go to the app over Home Assistant's internal network for each login and are not stored there; the app has no port on your network.
+The app talks to Middagsro over Home Assistant's internal network and has no port on your network.
 
-Apps exist only on Home Assistant OS and Supervised. On Container or Core, use another shop than REMA 1000 for now. Only REMA 1000 needs the app.
+### Home Assistant Container
+
+The helper is a Docker container of its own, `ghcr.io/dinnsen/middagsro-login` (amd64 and aarch64). Run it on the same machine as Home Assistant. With Docker Compose, next to Home Assistant:
+
+```yaml
+services:
+  middagsro-login:
+    image: ghcr.io/dinnsen/middagsro-login:latest
+    container_name: middagsro-login
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8099:8099"
+```
+
+Or with one command:
+
+```bash
+docker run -d --name middagsro-login --restart unless-stopped -p 127.0.0.1:8099:8099 ghcr.io/dinnsen/middagsro-login:latest
+```
+
+Middagsro finds it by itself: on the same machine (`http://127.0.0.1:8099`, when Home Assistant uses `network_mode: host`) or by its name on the same Docker network (`http://middagsro-login:8099`). If it runs elsewhere, write its address in **Login helper's address (Docker)** when you log in to REMA 1000 (or under **Reconfigure → REMA 1000**).
+
+- **Update:** `docker compose pull middagsro-login && docker compose up -d middagsro-login` (or `docker pull`, then start the container again). Containers do not update by themselves; Middagsro tells you under Repairs when it needs a newer helper.
+- **Keep it on the same machine.** E-mail and password go to the helper over plain HTTP. With the port published on `127.0.0.1` only, they never leave the machine. On another machine they cross your local network unencrypted.
+- **Core** (Home Assistant in a Python environment): the same container works if the machine has Docker.
 
 ## Setup
 

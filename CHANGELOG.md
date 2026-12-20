@@ -2,6 +2,14 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.3.0b3] - 2026-12-20
+
+### REMA 1000-login på Home Assistant Container
+- **Login-hjælperen kører nu også uden apps.** På Home Assistant Container er »Middagsro login« en Docker-container for sig selv (`ghcr.io/dinnsen/middagsro-login`). Middagsro finder den selv på samme maskine eller på samme Docker-netværk; kører den et andet sted, kan dens adresse skrives i REMA-loginet. README'en viser, hvordan den startes.
+- **Opsætning virker, når REMA beder om browsertjekket.** Første login (og nyt login og ny adgangskode) bruger nu også hjælperen, og den session, den får, bliver gemt, så Middagsro ikke skal logge ind en gang til bagefter. Uden hjælper står der, at REMA bad om et browsertjek, i stedet for "Kunne ikke få forbindelse".
+- **Reparationer siger, hvad der skal gøres**, både på Home Assistant OS og Container: hvordan hjælperen installeres eller startes, og hvornår den skal opdateres.
+- **Middagsro login 1.1.0:** siger sin version, og Chromium bruger ikke længere Dockers lille /dev/shm.
+
 ## [3.3.0b2] - 2026-12-19
 
 ### Rettet

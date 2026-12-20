@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.middagsro.api import RemaAuthError, RemaConnectionError
-from custom_components.middagsro.const import DOMAIN
+from custom_components.middagsro.api import RemaAuthError, RemaBotCheckError, RemaConnectionError
+from custom_components.middagsro.const import CONF_LOGIN_HELPER, CONF_REMA_SESSION, DOMAIN
 from custom_components.middagsro.store_client import CONF_STORE, REMA
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
@@ -280,3 +280,129 @@ async def test_reconfigure_from_another_shop_to_rema(
     assert entry.data == {CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD}
     assert entry.title == EMAIL
     assert entry.unique_id == f"store_{NETTO}"
+
+
+HELPER_SUPERVISOR = "custom_components.middagsro.login_helper._on_supervisor"
+HELPER_HEALTH = "custom_components.middagsro.config_flow.async_find"
+
+
+async def _rema_form(hass: HomeAssistant) -> dict:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    return await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_STORE: REMA})
+
+
+async def test_helper_field_only_on_container(hass: HomeAssistant, mock_client: MagicMock) -> None:
+    """The login helper's address is asked for on Container, not where it is an app."""
+    result = await _rema_form(hass)
+    assert CONF_LOGIN_HELPER in result["data_schema"].schema
+    with patch(HELPER_SUPERVISOR, return_value=True):
+        result = await _rema_form(hass)
+    assert CONF_LOGIN_HELPER not in result["data_schema"].schema
+
+
+async def test_bot_check_without_helper(hass: HomeAssistant, mock_client: MagicMock) -> None:
+    """REMA's bot check and no helper: a clear error, not "cannot connect"."""
+    mock_client.async_login.side_effect = RemaBotCheckError("browser check")
+    result = await _rema_form(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD}
+    )
+    assert result["errors"] == {"base": "bot_check"}
+
+
+async def test_helper_address(hass: HomeAssistant, mock_client: MagicMock) -> None:
+    """A given address must answer; it is kept, cleaned, with the session from the login."""
+    result = await _rema_form(hass)
+    with patch(HELPER_HEALTH, AsyncMock(return_value=("", None))):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD, CONF_LOGIN_HELPER: "10.0.0.5:8099"},
+        )
+    assert result["errors"] == {CONF_LOGIN_HELPER: "helper_unreachable"}
+    mock_client.async_login.assert_not_called()  # no login before the helper answers
+
+    made: dict = {}
+
+    def client(*args: object) -> MagicMock:
+        made["args"] = args
+        return mock_client
+
+    async def login() -> int:
+        made["args"][4]({"site": "https://shop.rema1000.dk", "cookies": {"refresh_token": "r"}})
+        return USER_ID
+
+    mock_client.async_login.side_effect = login
+    with (
+        patch(HELPER_HEALTH, AsyncMock(return_value=("http://10.0.0.5:8099", "1.1.0"))),
+        patch("custom_components.middagsro.config_flow.RemaClient", side_effect=client),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD, CONF_LOGIN_HELPER: " 10.0.0.5:8099/ "},
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {
+        CONF_EMAIL: EMAIL,
+        CONF_PASSWORD: PASSWORD,
+        CONF_LOGIN_HELPER: "http://10.0.0.5:8099",
+        CONF_REMA_SESSION: {"site": "https://shop.rema1000.dk", "cookies": {"refresh_token": "r"}},
+    }
+    assert callable(made["args"][5])  # the helper's browser is offered to the login
+
+
+async def test_reconfigure_and_reauth_keep_the_helper(
+    hass: HomeAssistant, mock_client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    """Reconfigure shows the saved address; reauth logs in through it."""
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        config_entry, data={**config_entry.data, CONF_LOGIN_HELPER: "http://nas:8099"}
+    )
+    result = await config_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_STORE: REMA})
+    assert result["step_id"] == "reconfigure_rema"
+    schema = result["data_schema"].schema
+    key = next(key for key in schema if key == CONF_LOGIN_HELPER)
+    assert key.description == {"suggested_value": "http://nas:8099"}
+    with patch(HELPER_HEALTH, AsyncMock(return_value=("", None))):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD, CONF_LOGIN_HELPER: "http://gone:8099"},
+        )
+    assert result["errors"] == {CONF_LOGIN_HELPER: "helper_unreachable"}
+    key = next(key for key in result["data_schema"].schema if key == CONF_LOGIN_HELPER)
+    assert key.description == {"suggested_value": "http://gone:8099"}  # as typed
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD}
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert CONF_LOGIN_HELPER not in config_entry.data  # emptied: found by itself again
+
+    hass.config_entries.async_update_entry(
+        config_entry, data={**config_entry.data, CONF_LOGIN_HELPER: "http://nas:8099"}
+    )
+    made: dict = {}
+
+    def client(*args: object) -> MagicMock:
+        made["args"] = args
+        return mock_client
+
+    async def login() -> int:
+        made["args"][4]({"site": "https://rema1000.dk", "cookies": {"refresh_token": "n"}})
+        return USER_ID
+
+    mock_client.async_login.side_effect = login
+    with (
+        patch("custom_components.middagsro.config_flow.RemaClient", side_effect=client),
+        patch("custom_components.middagsro.config_flow.browser_login") as browser,
+    ):
+        result = await config_entry.start_reauth_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_PASSWORD: "new-password"}
+        )
+        await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+    assert browser.call_args.args[1] == "http://nas:8099"
+    assert config_entry.data[CONF_REMA_SESSION]["cookies"] == {"refresh_token": "n"}

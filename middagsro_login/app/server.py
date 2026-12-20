@@ -1,8 +1,12 @@
 """Middagsro login: a headless browser that logs in to REMA 1000 for Middagsro.
 
 POST /login {"email", "password", "site"} -> {"cookies": {...}} for the site, after the
-same steps a person takes in a browser. Nothing is stored. The log names the steps and
-addresses (without query), never the e-mail, password, cookies or codes.
+same steps a person takes in a browser. GET /health -> {"ok": true, "version": ...}.
+Nothing is stored. The log names the steps and addresses (without query), never the
+e-mail, password, cookies or codes.
+
+The same program runs as a Home Assistant app (Home Assistant OS) and as a Docker
+container of its own (ghcr.io/dinnsen/middagsro-login, for Home Assistant Container).
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from playwright.async_api import (
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 LOG = logging.getLogger("middagsro_login")
 
+VERSION = "1.1.0"  # also in config.yaml; Middagsro asks for it to tell when to update
 PORT = 8099
 SITES = ("https://shop.rema1000.dk", "https://rema1000.dk")
 LOGIN_TIMEOUT = 120  # seconds for the whole login
@@ -66,7 +71,12 @@ async def browser() -> Browser:
     assert isinstance(pw, Playwright)
     started = await pw.chromium.launch(
         headless=True,
-        args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+        # Docker gives /dev/shm only 64 MB, too little for Chromium: use /tmp instead.
+        args=[
+            "--disable-blink-features=AutomationControlled",
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
+        ],
     )
     STATE["browser"] = started
     return started
@@ -165,14 +175,14 @@ async def handle_login(request: web.Request) -> web.Response:
 
 
 async def handle_health(request: web.Request) -> web.Response:
-    return web.json_response({"ok": True})
+    return web.json_response({"ok": True, "version": VERSION})
 
 
 def main() -> None:
     app = web.Application()
     app.router.add_post("/login", handle_login)
     app.router.add_get("/health", handle_health)
-    LOG.info("Middagsro login is ready on port %s", PORT)
+    LOG.info("Middagsro login %s is ready on port %s", VERSION, PORT)
     web.run_app(app, port=PORT, print=None)
 
 
