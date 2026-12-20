@@ -8,3 +8,6 @@ and keeps the session afterwards, so the app is seldom used.
 - E-mail and password come from Middagsro over Home Assistant's internal network for
   each login. The app does not store them, and it has no port on your network.
 - If the login fails, the app's log says at which step (no e-mail, password or codes).
+
+On Home Assistant Container the same helper runs as a Docker container of its own,
+`ghcr.io/dinnsen/middagsro-login`. See the README's section on REMA 1000's bot check.

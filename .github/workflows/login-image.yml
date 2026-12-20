@@ -1,0 +1,75 @@
+name: Login image
+
+# Builds the login helper (middagsro_login) as a Docker image of its own for Home
+# Assistant Container, and publishes it as ghcr.io/dinnsen/middagsro-login with the
+# tags "latest" and the app's version (config.yaml). On Home Assistant OS the same
+# folder is installed as an app, built by the Supervisor; this image is not used there.
+#
+# Runs when the helper changes on main, and by hand ("Run workflow").
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - middagsro_login/**
+      - .github/workflows/login-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: login-image
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Version
+        id: version
+        run: |
+          version="$(python3 -c 'import re; print(re.search(r"^version:\s*\"?([^\"\s]+)", open("middagsro_login/config.yaml").read(), re.M).group(1))')"
+          code="$(python3 -c 'import re; print(re.search(r"^VERSION = \"([^\"]+)\"", open("middagsro_login/app/server.py").read(), re.M).group(1))')"
+          if [ "$version" != "$code" ]; then
+            echo "::error::config.yaml says $version, server.py says $code."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/middagsro-login" >> "$GITHUB_OUTPUT"
+
+      - name: QEMU (for aarch64)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: middagsro_login
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.version.outputs.image }}:latest
+            ${{ steps.version.outputs.image }}:${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Summary
+        run: |
+          echo "Published ${{ steps.version.outputs.image }}:${{ steps.version.outputs.version }} (and :latest)." >> "$GITHUB_STEP_SUMMARY"
+          echo "The first time: make the package public under the repository owner's Packages → middagsro-login → Package settings." >> "$GITHUB_STEP_SUMMARY"

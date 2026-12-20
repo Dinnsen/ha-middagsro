@@ -19,10 +19,11 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .api import RemaAuthError, RemaClient, RemaConnectionError, RemaError
+from .api import RemaAuthError, RemaBotCheckError, RemaClient, RemaConnectionError, RemaError
 from .bilka import BILKA_ID, BilkaSearch
 from .bilka_cart import CONF_PICKUP, CONF_PICKUP_NAME, CONF_PRICE_STORE, BilkaCart
-from .const import CONF_SESSION, DOMAIN
+from .const import CONF_LOGIN_HELPER, CONF_REMA_SESSION, CONF_SESSION, DOMAIN
+from .login_helper import async_find, browser_login, clean_url, on_supervisor
 from .migrate import MIGRATE_FROM, old_entries
 from .nemlig import NEMLIG_ID, NemligClient, NemligQueueError, new_session_kwargs
 from .schema import vol
@@ -61,6 +62,15 @@ BILKA_SCHEMA = vol.Schema(
         ),
     }
 )
+# Only on Home Assistant Container: where the login helper's Docker container answers, when
+# it is not found by itself (on the same machine or the same Docker network).
+HELPER_SCHEMA = vol.Schema(
+    {
+        vol.Optional(CONF_LOGIN_HELPER): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.URL)
+        ),
+    }
+)
 REAUTH_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_PASSWORD): TextSelector(
@@ -90,6 +100,7 @@ class RemaConfigFlow(ConfigFlow, domain=DOMAIN):
         self._bilka_data: dict[str, Any] = {}
         self._bilka_locations: list[dict[str, str]] = []
         self._bilka_reconfigure = False
+        self._rema_session: dict[str, Any] | None = None
 
     async def _async_validate_bilka(
         self,
@@ -286,13 +297,38 @@ class RemaConfigFlow(ConfigFlow, domain=DOMAIN):
             )
         return self.async_show_form(step_id="bilka_pickup", data_schema=schema, errors=errors)
 
-    async def _async_validate(self, email: str, password: str) -> tuple[int | None, dict[str, str]]:
-        """Try to log in. Returns (user id, errors)."""
+    def _rema_schema(self) -> vol.Schema:
+        """E-mail and password, and on Container the login helper's address."""
+        if on_supervisor(self.hass):
+            return USER_SCHEMA
+        return USER_SCHEMA.extend(HELPER_SCHEMA.schema)
+
+    async def _async_validate(
+        self, email: str, password: str, helper: str | None = None
+    ) -> tuple[int | None, dict[str, str]]:
+        """Try to log in. Returns (user id, errors).
+
+        When REMA's bot check stops the login, the login helper's browser logs in, as
+        after setup. The session it gets is kept (``_rema_session``), so the entry
+        starts without logging in again.
+        """
+        self._rema_session = None
+
+        def keep(saved: dict[str, Any]) -> None:
+            self._rema_session = saved
+
         session = async_create_clientsession(self.hass, auto_cleanup=False)
         try:
-            user_id = await RemaClient(session, email, password).async_login()
+            user_id = await RemaClient(
+                session, email, password, None, keep, browser_login(self.hass, helper)
+            ).async_login()
         except RemaAuthError:
             return None, {"base": "invalid_auth"}
+        except RemaBotCheckError as err:
+            # REMA wants a browser, and the helper is not there or could not log in
+            # (Repairs says which and what to do).
+            _LOGGER.warning("REMA 1000 login failed: %s", err)
+            return None, {"base": "bot_check"}
         except RemaConnectionError:
             return None, {"base": "cannot_connect"}
         except RemaError as err:
@@ -338,23 +374,46 @@ class RemaConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"store": name, "missing": _missing(self._store)},
         )
 
+    async def _async_check_helper(self, helper: str | None) -> dict[str, str]:
+        """An address given for the login helper must answer."""
+        if helper and not (await async_find(self.hass, helper))[0]:
+            return {CONF_LOGIN_HELPER: "helper_unreachable"}
+        return {}
+
+    def _rema_data(self, email: str, password: str, helper: str | None) -> dict[str, Any]:
+        """The entry's data after a REMA 1000 login."""
+        data: dict[str, Any] = {CONF_EMAIL: email, CONF_PASSWORD: password}
+        if helper:
+            data[CONF_LOGIN_HELPER] = helper
+        if self._rema_session:
+            data[CONF_REMA_SESSION] = self._rema_session
+        return data
+
     async def async_step_rema(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask for the REMA 1000 e-mail and password."""
         errors: dict[str, str] = {}
         if user_input is not None:
             email = user_input[CONF_EMAIL].strip()
-            user_id, errors = await self._async_validate(email, user_input[CONF_PASSWORD])
+            helper = clean_url(user_input.get(CONF_LOGIN_HELPER))
+            errors = await self._async_check_helper(helper)
+            if not errors:
+                user_id, errors = await self._async_validate(
+                    email, user_input[CONF_PASSWORD], helper
+                )
             if not errors:
                 await self.async_set_unique_id(str(user_id))
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
-                    title=email,
-                    data={CONF_EMAIL: email, CONF_PASSWORD: user_input[CONF_PASSWORD]},
+                    title=email, data=self._rema_data(email, user_input[CONF_PASSWORD], helper)
                 )
         return self.async_show_form(
             step_id="rema",
             data_schema=self.add_suggested_values_to_schema(
-                USER_SCHEMA, {CONF_EMAIL: (user_input or {}).get(CONF_EMAIL)}
+                self._rema_schema(),
+                {
+                    CONF_EMAIL: (user_input or {}).get(CONF_EMAIL),
+                    CONF_LOGIN_HELPER: (user_input or {}).get(CONF_LOGIN_HELPER),
+                },
             ),
             errors=errors,
         )
@@ -425,14 +484,15 @@ class RemaConfigFlow(ConfigFlow, domain=DOMAIN):
             if store_of(entry.data) == NEMLIG_ID:
                 return await self._async_reauth_nemlig(entry, user_input[CONF_PASSWORD])
             user_id, errors = await self._async_validate(
-                entry.data[CONF_EMAIL], user_input[CONF_PASSWORD]
+                entry.data[CONF_EMAIL], user_input[CONF_PASSWORD], entry.data.get(CONF_LOGIN_HELPER)
             )
             if not errors:
                 await self.async_set_unique_id(str(user_id))
                 self._abort_if_unique_id_mismatch(reason="wrong_account")
-                return self.async_update_reload_and_abort(
-                    entry, data_updates={CONF_PASSWORD: user_input[CONF_PASSWORD]}
-                )
+                updates: dict[str, Any] = {CONF_PASSWORD: user_input[CONF_PASSWORD]}
+                if self._rema_session:
+                    updates[CONF_REMA_SESSION] = self._rema_session
+                return self.async_update_reload_and_abort(entry, data_updates=updates)
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=REAUTH_SCHEMA,
@@ -501,7 +561,12 @@ class RemaConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             email = user_input[CONF_EMAIL].strip()
-            user_id, errors = await self._async_validate(email, user_input[CONF_PASSWORD])
+            helper = clean_url(user_input.get(CONF_LOGIN_HELPER))
+            errors = await self._async_check_helper(helper)
+            if not errors:
+                user_id, errors = await self._async_validate(
+                    email, user_input[CONF_PASSWORD], helper
+                )
             if not errors:
                 if not str(entry.unique_id).startswith("store_"):
                     await self.async_set_unique_id(str(user_id))
@@ -511,13 +576,19 @@ class RemaConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_update_reload_and_abort(
                     entry,
                     title=email,
-                    data={CONF_EMAIL: email, CONF_PASSWORD: user_input[CONF_PASSWORD]},
+                    data=self._rema_data(email, user_input[CONF_PASSWORD], helper),
                 )
+        shown = user_input or {}
         return self.async_show_form(
             step_id="reconfigure_rema",
             data_schema=self.add_suggested_values_to_schema(
-                USER_SCHEMA,
-                {CONF_EMAIL: (user_input or {}).get(CONF_EMAIL) or entry.data.get(CONF_EMAIL)},
+                self._rema_schema(),
+                {
+                    CONF_EMAIL: shown.get(CONF_EMAIL) or entry.data.get(CONF_EMAIL),
+                    CONF_LOGIN_HELPER: shown.get(CONF_LOGIN_HELPER)
+                    if user_input is not None
+                    else entry.data.get(CONF_LOGIN_HELPER),
+                },
             ),
             errors=errors,
         )

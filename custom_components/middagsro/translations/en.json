@@ -40,11 +40,13 @@
         "description": "Use the same e-mail and password as on rema1000.dk and in the REMA 1000 app. Items are always added to your primary shopping list, the one shown in the app.",
         "data": {
           "email": "E-mail",
-          "password": "Password"
+          "password": "Password",
+          "login_helper": "Login helper's address (Docker)"
         },
         "data_description": {
           "email": "The e-mail you log in to rema1000.dk and the REMA 1000 app with.",
-          "password": "Your REMA 1000 password. It is stored in Home Assistant and only sent to REMA 1000."
+          "password": "Your REMA 1000 password. It is stored in Home Assistant and only sent to REMA 1000.",
+          "login_helper": "Only needed if Middagsro does not find the \"Middagsro login\" container by itself (it looks on this machine and for the name middagsro-login). For example http://192.168.1.20:8099. Leave empty otherwise."
         }
       },
       "store": {
@@ -60,11 +62,13 @@
         "description": "Use the same e-mail and password as on rema1000.dk and in the REMA 1000 app. Meal plans, recipes and settings are kept.",
         "data": {
           "email": "E-mail",
-          "password": "Password"
+          "password": "Password",
+          "login_helper": "Login helper's address (Docker)"
         },
         "data_description": {
           "email": "The e-mail you log in to rema1000.dk and the REMA 1000 app with.",
-          "password": "Your REMA 1000 password. It is stored in Home Assistant and only sent to REMA 1000."
+          "password": "Your REMA 1000 password. It is stored in Home Assistant and only sent to REMA 1000.",
+          "login_helper": "Only needed if Middagsro does not find the \"Middagsro login\" container by itself (it looks on this machine and for the name middagsro-login). For example http://192.168.1.20:8099. Leave empty otherwise."
         }
       },
       "bilka": {
@@ -129,7 +133,9 @@
       "unknown": "Unexpected error. See the log for details.",
       "invalid_pickup": "Choose an available Bilka pickup store.",
       "missing_login": "Fill in both e-mail and password – or leave both empty to use Bilka without a login.",
-      "nemlig_queue": "Nemlig.com's waiting room (Queue-it) did not let Middagsro in. This happens when the shop is busy or asks for a browser check – try again in a little while."
+      "nemlig_queue": "Nemlig.com's waiting room (Queue-it) did not let Middagsro in. This happens when the shop is busy or asks for a browser check – try again in a little while.",
+      "bot_check": "REMA 1000 asked for a browser check, and the login helper could not do it. See Settings → Repairs for what to do, then try again.",
+      "helper_unreachable": "No \"Middagsro login\" answers at this address. Check that the container is running and that the port is published."
     },
     "abort": {
       "already_configured": "This REMA 1000 account or shop is already set up.",
@@ -457,7 +463,19 @@
     },
     "login_helper_missing": {
       "title": "REMA 1000 needs the app \"Middagsro login\"",
-      "description": "REMA 1000 asks for a bot check at login that only a browser can do. The app \"Middagsro login\" is that browser.\n\n1. Go to Settings → Apps → App store → ⋮ → Repositories and add {repository}.\n2. Install \"Middagsro login\" and start it.\n3. Middagsro logs in again by itself within a few minutes.\n\nApps exist only on Home Assistant OS and Supervised. This message goes away once the app is installed."
+      "description": "REMA 1000 asks for a bot check at login that only a browser can do. The app \"Middagsro login\" is that browser.\n\n1. Go to Settings → Apps → App store → ⋮ → Repositories and add {repository}.\n2. Install \"Middagsro login\" and start it.\n3. Middagsro logs in again by itself within a few minutes.\n\nThis message goes away once the app is installed."
+    },
+    "login_helper_missing_container": {
+      "title": "REMA 1000 needs the \"Middagsro login\" container",
+      "description": "REMA 1000 asks for a bot check at login that only a browser can do. On Home Assistant Container the browser is a Docker container of its own, \"Middagsro login\".\n\n1. Start it on the same machine as Home Assistant, for example:\n`docker run -d --name middagsro-login --restart unless-stopped -p 127.0.0.1:8099:8099 {image}`\n(or with Docker Compose, see {docs}).\n2. Middagsro finds it by itself and logs in again within a few minutes. If it runs elsewhere, give its address under Reconfigure → REMA 1000.\n\nThis message goes away once the container answers."
+    },
+    "login_helper_outdated": {
+      "title": "Update \"Middagsro login\"",
+      "description": "The app \"Middagsro login\" is version {version}, and Middagsro needs {needed} or newer to log in to REMA 1000. Update it under Settings → Apps → Middagsro login.\n\nThis message goes away at the next login once it is updated."
+    },
+    "login_helper_outdated_container": {
+      "title": "Update the \"Middagsro login\" container",
+      "description": "The \"Middagsro login\" container is version {version}, and Middagsro needs {needed} or newer to log in to REMA 1000. Fetch the new version:\n\n- Docker Compose: `docker compose pull middagsro-login && docker compose up -d middagsro-login`\n- docker run: `docker pull {image}`, then remove the container and start it again with the same command.\n\nThis message goes away at the next login once it is updated."
     }
   },
   "selector": {

@@ -9,6 +9,8 @@ DOMAIN: Final = "middagsro"
 CONF_SESSION: Final = "session"
 # REMA 1000's login session (site and cookies), kept so a restart needs no login.
 CONF_REMA_SESSION: Final = "rema_session"
+# The login helper's address (a Docker container on Home Assistant Container), if given.
+CONF_LOGIN_HELPER: Final = "login_helper"
 
 LIST_SCAN_INTERVAL: Final = timedelta(minutes=2)
 OFFERS_SCAN_INTERVAL: Final = timedelta(hours=3)

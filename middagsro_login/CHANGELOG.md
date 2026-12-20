@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Also runs as a Docker container of its own for Home Assistant Container:
+  `ghcr.io/dinnsen/middagsro-login` (amd64 and aarch64).
+- `/health` tells the version, so Middagsro can say when the app needs an update.
+- Chromium uses /tmp instead of /dev/shm, which Docker keeps small.
+
 ## 1.0.2
 
 - The login no longer stops while the page moves on after the form is sent.

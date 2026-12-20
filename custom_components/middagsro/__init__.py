@@ -27,7 +27,7 @@ from .api import TJEK_DEALER_ID, Catalog, RemaAuthError, RemaClient, RemaError, 
 from .bilka import BILKA_ID
 from .bilka_cart import CONF_PICKUP
 from .budget import async_sync_receipts
-from .const import CONF_REMA_SESSION, CONF_SESSION, DOMAIN, STORAGE_VERSION
+from .const import CONF_LOGIN_HELPER, CONF_REMA_SESSION, CONF_SESSION, DOMAIN, STORAGE_VERSION
 from .coordinator import (
     RemaConfigEntry,
     RemaOffersCoordinator,
@@ -105,7 +105,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
             entry.data[CONF_PASSWORD],
             entry.data.get(CONF_REMA_SESSION),
             keep_rema,
-            browser_login(hass),
+            browser_login(hass, entry.data.get(CONF_LOGIN_HELPER)),
         )
     elif store_id == BILKA_ID:
         client = BilkaStoreClient(
