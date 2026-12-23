@@ -2,6 +2,11 @@
 
 POST /login {"email", "password", "site"} -> {"cookies": {...}} for the site, after the
 same steps a person takes in a browser. GET /health -> {"ok": true, "version": ...}.
+
+With "authorize" (the REMA app's sign-in address, made by Middagsro with its own
+PKCE challenge), the same browser then signs in to the app too and the answer also
+holds "code": the one-time code Middagsro exchanges for the app's tokens (digital
+receipts). The code is only good with Middagsro's verifier, which never comes here.
 Nothing is stored. The log names the steps and addresses (without query), never the
 e-mail, password, cookies or codes.
 
@@ -12,24 +17,27 @@ container of its own (ghcr.io/dinnsen/middagsro-login, for Home Assistant Contai
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from aiohttp import web
 from playwright.async_api import (
     Browser,
+    BrowserContext,
     Error as PlaywrightError,
     Page,
     Playwright,
+    Response,
     async_playwright,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 LOG = logging.getLogger("middagsro_login")
 
-VERSION = "1.1.0"  # also in config.yaml; Middagsro asks for it to tell when to update
+VERSION = "1.2.0"  # also in config.yaml; Middagsro asks for it to tell when to update
 PORT = 8099
 SITES = ("https://shop.rema1000.dk", "https://rema1000.dk")
 LOGIN_TIMEOUT = 120  # seconds for the whole login
@@ -45,6 +53,10 @@ CONSENT = re.compile(
     r"accepter alle|tillad alle|ok)$",
     re.IGNORECASE,
 )
+# The REMA app's sign-in (Scan Selv, digital receipts): where it starts, and the app
+# address it ends at with the code.
+AUTHORIZE = "https://api.digital.rema1000.dk/api/oauth2/authorize?"
+APP_CALLBACK = "dk.rema1000.app://"
 NEXT = re.compile(r"^(log ind|login|fortsæt|næste|videre)$", re.IGNORECASE)
 
 LOCK = asyncio.Lock()  # one login at a time
@@ -93,7 +105,76 @@ async def consent(page: Page) -> None:
         return
 
 
-async def login(email: str, password: str, site: str) -> dict[str, str]:
+def callback_code(location: str | None) -> str | None:
+    """The code in the app address a sign-in ends at; None for any other address."""
+    if not location or not location.startswith(APP_CALLBACK):
+        return None
+    found = parse_qs(urlsplit(location).query).get("code") or [None]
+    return found[0]
+
+
+async def app_code(
+    context: BrowserContext, page: Page, url: str, email: str, password: str
+) -> str | None:
+    """Sign in to the REMA app in the logged-in browser and return its code.
+
+    First as a program follows the addresses (the login just made is remembered, so
+    REMA goes straight on to the app address). If REMA shows its login form instead,
+    the form is filled in the page, as for the site.
+    """
+    current = url
+    for _ in range(20):
+        resp = await context.request.get(current, max_redirects=0, timeout=30000)
+        location = resp.headers.get("location")
+        if code := callback_code(location):
+            LOG.info("Signed in to the REMA app too")
+            return code
+        if resp.status in (301, 302, 303, 307, 308) and location:
+            current = urljoin(current, location)
+            continue
+        break
+    # The login form: fill it in the page and catch the app address on the way.
+    found: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+
+    def on_response(response: Response) -> None:
+        code = callback_code(response.headers.get("location"))
+        if code and not found.done():
+            found.set_result(code)
+
+    page.on("response", on_response)
+    try:
+        # Going on to the app address is no page: the code is caught on the way.
+        with contextlib.suppress(PlaywrightError):
+            await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        if not found.done():
+            await consent(page)
+            try:
+                await page.wait_for_selector(EMAIL, state="visible", timeout=20000)
+                await page.locator(EMAIL).first.fill(email)
+                if not await page.locator(PASSWORD).first.is_visible():
+                    await page.get_by_role("button", name=NEXT).first.click(timeout=5000)
+                await page.wait_for_selector(PASSWORD, state="visible", timeout=20000)
+                await page.locator(PASSWORD).first.fill(password)
+                await page.locator(PASSWORD).first.press("Enter")
+                LOG.info("Sent the app's login form at %s", where(page))
+            except (PlaywrightError, TimeoutError):
+                if not found.done():
+                    LOG.warning("The REMA app's sign-in showed no login form at %s", where(page))
+                    return None
+        try:
+            code = await asyncio.wait_for(asyncio.shield(found), 60)
+        except TimeoutError:
+            LOG.warning("The REMA app's sign-in gave no code (ended at %s)", where(page))
+            return None
+        LOG.info("Signed in to the REMA app too")
+        return code
+    finally:
+        page.remove_listener("response", on_response)
+
+
+async def login(
+    email: str, password: str, site: str, authorize: str | None = None
+) -> tuple[dict[str, str], str | None]:
     context = await (await browser()).new_context(
         locale="da-DK",
         timezone_id="Europe/Copenhagen",
@@ -131,7 +212,16 @@ async def login(email: str, password: str, site: str) -> dict[str, str]:
             cookies = {c["name"]: c["value"] for c in await context.cookies(site)}
             if cookies.get("access_token"):
                 LOG.info("Logged in (%d cookies for %s)", len(cookies), site)
-                return cookies
+                code = None
+                if authorize:
+                    try:
+                        code = await app_code(context, page, authorize, email, password)
+                    except Exception as err:  # the site's login is still good
+                        LOG.warning(
+                            "The REMA app's sign-in stopped: %s",
+                            re.sub(r"\?\S*", "", str(err))[:300],
+                        )
+                return cookies, code
             try:
                 text = (await page.content()).lower()
             except PlaywrightError:  # the page is moving on (the login goes through)
@@ -159,9 +249,14 @@ async def handle_login(request: web.Request) -> web.Response:
         return web.json_response(
             {"error": "e-mail, password and a REMA 1000 site are needed"}, status=400
         )
+    authorize = str(body.get("authorize") or "") or None
+    if authorize and not authorize.startswith(AUTHORIZE):
+        return web.json_response({"error": "only the REMA app's sign-in"}, status=400)
     async with LOCK:
         try:
-            cookies = await asyncio.wait_for(login(email, password, site), LOGIN_TIMEOUT + 60)
+            cookies, code = await asyncio.wait_for(
+                login(email, password, site, authorize), LOGIN_TIMEOUT + 120
+            )
         except LoginFailed as err:
             LOG.warning("The login did not work: %s", err)
             return web.json_response({"error": str(err)}, status=502)
@@ -171,7 +266,7 @@ async def handle_login(request: web.Request) -> web.Response:
             return web.json_response(
                 {"error": f"the browser stopped ({type(err).__name__})"}, status=502
             )
-    return web.json_response({"cookies": cookies})
+    return web.json_response({"cookies": cookies, "code": code})
 
 
 async def handle_health(request: web.Request) -> web.Response:

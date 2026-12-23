@@ -1,5 +1,5 @@
 name: Middagsro login
-version: "1.1.0"
+version: "1.2.0"
 slug: middagsro_login
 description: A browser that logs Middagsro in to REMA 1000 when REMA's login wants one (a bot check).
 url: https://github.com/Dinnsen/ha-middagsro

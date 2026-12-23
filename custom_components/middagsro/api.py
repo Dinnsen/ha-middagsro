@@ -1017,6 +1017,7 @@ class RemaClient:
         saved: dict[str, Any] | None = None,
         keep: Callable[[dict[str, Any]], None] | None = None,
         browser: Callable[[str, str, str], Awaitable[dict[str, str] | None]] | None = None,
+        app_code: Callable[[str, str, str], Awaitable[str | None]] | None = None,
     ) -> None:
         """Initialize the client. The session must have its own cookie jar.
 
@@ -1024,6 +1025,8 @@ class RemaClient:
         needs no login. ``keep`` is told the session whenever it changes. ``browser``
         logs in with a real browser (Middagsro's login helper app) when REMA's login
         wants one: it gets e-mail, password and site, and gives the site's cookies.
+        ``app_code`` signs in to the REMA app (digital receipts) the same way: it gets
+        e-mail, password and the app's sign-in address, and gives the one-time code.
         """
         self._session = session
         self._email = email
@@ -1031,7 +1034,8 @@ class RemaClient:
         self._saved = saved if isinstance(saved, dict) else None
         self._keep = keep
         self._browser = browser
-        self._kept: dict[str, str] = {}
+        self._app_code = app_code
+        self._kept: dict[str, Any] = {}
         self._site: str | None = None
         self._access_token: str | None = None
         self._expires_at: float = 0
@@ -1042,6 +1046,10 @@ class RemaClient:
         self._scan_refresh: str | None = None
         self._scan_expires_at: float = 0
         self._device_id = str(uuid.uuid4())  # the app sends a per-install X-App-DeviceId
+        if self._saved:
+            # The Scan Selv sign-in kept from last time: no new sign-in after a restart.
+            self._scan_refresh = str(self._saved.get("scan_refresh") or "") or None
+            self._device_id = str(self._saved.get("device_id") or "") or self._device_id
         self._tjek: tuple[str, str] | None = None
         self._tjek_lock = asyncio.Lock()
         self._tjek_failed_at: float | None = None
@@ -1134,7 +1142,7 @@ class RemaClient:
         _LOGGER.debug("Logged in to REMA 1000 via the login helper (%s)", site)
 
     def _keep_session(self) -> None:
-        """Tell the entry the session (site and cookies), when it changed."""
+        """Tell the entry the session (site, cookies and the Scan Selv sign-in), when it changed."""
         if not self._keep or not self._site:
             return
         cookies = {
@@ -1142,10 +1150,16 @@ class RemaClient:
             for name, morsel in self._session.cookie_jar.filter_cookies(URL(self._site)).items()
             if morsel.value
         }
-        if not cookies.get("refresh_token") or cookies == self._kept:
+        if not cookies.get("refresh_token"):
             return
-        self._kept = cookies
-        self._keep({"site": self._site, "cookies": cookies})
+        kept: dict[str, Any] = {"site": self._site, "cookies": cookies}
+        if self._scan_refresh:
+            kept["scan_refresh"] = self._scan_refresh
+            kept["device_id"] = self._device_id
+        if kept == self._kept:
+            return
+        self._kept = kept
+        self._keep(kept)
 
     async def _async_login_via(self, site: str) -> None:
         """Run the browser login flow against one of REMA's sites."""
@@ -1303,6 +1317,25 @@ class RemaClient:
         if claims.get("sub") is not None:
             self._user_id = int(claims["sub"])
 
+    def _drop_stale_cookies(self, fresh: Any) -> None:
+        """Forget older cookies with the same names as the ones just set.
+
+        The login helper hands over the browser's cookies as names and values, so they
+        are stored for the site alone. REMA sets the renewed refresh token for the
+        whole rema1000.dk, so the old one stayed beside it and was the one sent and
+        kept: the next renewal was refused, and Middagsro logged in again with the
+        helper about every second hour.
+        """
+        new = {
+            str(name): str(getattr(morsel, "value", morsel))
+            for name, morsel in (fresh or {}).items()
+            if getattr(morsel, "value", morsel)
+        }
+        if new:
+            self._session.cookie_jar.clear(
+                lambda morsel: morsel.key in new and morsel.value != new[morsel.key]
+            )
+
     async def _async_refresh(self) -> None:
         """Renew the access token using the refresh token cookie."""
         if not self._site:
@@ -1327,6 +1360,7 @@ class RemaClient:
                 if resp.status >= 400:
                     raise RemaAuthError(f"Token refresh returned HTTP {resp.status}")
                 self._refresh_failures = 0
+                self._drop_stale_cookies(resp.cookies)
                 data = _json_or_error(await resp.text(), "token refresh")
         except (aiohttp.ClientError, TimeoutError) as err:
             raise RemaConnectionError(f"Could not reach REMA 1000: {err}") from err
@@ -1475,7 +1509,17 @@ class RemaClient:
                 }
             )
         )
-        code = await self._async_scan_authorize(authorize)
+        try:
+            code = await self._async_scan_authorize(authorize)
+        except RemaBotCheckError:
+            if not self._app_code:
+                raise
+            # REMA wants a browser: the login helper signs in to the app instead.
+            found = await self._app_code(self._email, self._password, authorize)
+            if not found:
+                raise
+            code = found
+            _LOGGER.debug("Signed in to the REMA app via the login helper")
         data = await self._async_scan_token_request(
             TOKEN_NEW_URL,
             {"codeVerifier": verifier, "code": code, "redirectUri": SCAN_REDIRECT_URI},
@@ -1534,6 +1578,14 @@ class RemaClient:
                 text = await resp.text()
                 if resp.status in (401, 422) or (resp.status == 400 and _is_json(text)):
                     raise RemaAuthError("E-mail or password was rejected")
+                kind = resp.headers.get("Content-Type", "").split(";")[0]
+                if resp.headers.get("x-amzn-waf-action") or (
+                    resp.status == 202 and (kind == "text/html" or not _is_json(text))
+                ):
+                    # The same bot check as the site's login: a browser is needed.
+                    raise RemaBotCheckError(
+                        "REMA 1000's bot check stopped the app sign-in (a browser check)"
+                    )
                 if resp.status >= 400:
                     raise RemaApiError(f"Login returned HTTP {resp.status}", resp.status)
                 data = _json_or_error(text, "login")
@@ -1593,6 +1645,7 @@ class RemaClient:
                 self._scan_expires_at = float(_jwt_claims(self._scan_token).get("exp") or 0)
             except RemaApiError:
                 self._scan_expires_at = time.time() + 3000
+        self._keep_session()  # a new refresh token: kept for the next start
 
     async def async_get_receipts(
         self, *, since: datetime | None = None, limit: int | None = None

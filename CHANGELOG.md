@@ -2,6 +2,13 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.3.0b4] - 2026-12-23
+
+### REMA 1000-login: færre logins og kvitteringer igen
+- **Ikke længere nyt login hver anden time.** Efter et login gennem login-hjælperen blev REMAs fornyede adgang gemt ved siden af den gamle, og den gamle blev ved med at blive sendt. Den næste fornyelse blev afvist, og Middagsro loggede ind igen gennem hjælperen og REMAs robottjek cirka hver anden time. Nu erstatter den fornyede den gamle, så sessionen holder.
+- **Digitale kvitteringer virker igen bag REMAs robottjek.** Kvitteringslogin (Scan Selv) blev stoppet af det samme robottjek og fejlede uden at sige det. Nu logger login-hjælperen også ind i REMA-appen, når det sker, og Middagsro gemmer appens login, så en genstart ikke kræver et nyt. Det gælder også ekstra kvitteringslogins.
+- **Middagsro login 1.2.0** kan logge ind i REMA-appen. Ældre versioner får en besked under Reparationer om at opdatere.
+
 ## [3.3.0b3] - 2026-12-20
 
 ### REMA 1000-login på Home Assistant Container
