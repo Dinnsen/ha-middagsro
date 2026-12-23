@@ -2,6 +2,11 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.3.0b5] - 2026-12-23
+
+- **Færre logins ved genstart.** Svarer REMA travlt (eller med et enkelt HTTP 500), når den gemte session fornyes, prøves den én gang til, før Middagsro logger helt ind igen gennem robottjekket.
+- **Kvitteringslogin holder bedre.** REMA-appens refresh-token findes også, når det ligger et niveau nede i svaret, så appens login kan fornyes i stedet for at logge ind igen.
+
 ## [3.3.0b4] - 2026-12-23
 
 ### REMA 1000-login: færre logins og kvitteringer igen
