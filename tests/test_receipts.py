@@ -9,7 +9,13 @@ import pytest
 from yarl import URL
 
 from custom_components.middagsro import api
-from custom_components.middagsro.api import Receipt, ReceiptItem, RemaApiError, RemaAuthError
+from custom_components.middagsro.api import (
+    Receipt,
+    ReceiptItem,
+    RemaApiError,
+    RemaAuthError,
+    RemaClient,
+)
 from custom_components.middagsro.groups import GROUPS, group_of
 from custom_components.middagsro.receipts import (
     aggregate_items,
@@ -21,7 +27,7 @@ from custom_components.middagsro.receipts import (
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
-from .test_api import FakeResponse, logged_in, token
+from .test_api import FakeResponse, FakeSession, logged_in, login_routes, token
 
 RECEIPTS_URL = api.RECEIPTS_URL
 
@@ -710,3 +716,91 @@ async def test_add_login_rejects_bad_credentials(
     ):
         await coordinator.async_add_login("bad@example.dk", "wrong", "")
     assert coordinator.logins_public() == []
+
+
+async def test_scan_sign_in_through_the_login_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """REMA's bot check on the app sign-in: the login helper signs in and gives the code."""
+    _pin_pkce(monkeypatch)
+    client, session = await logged_in()
+    session.on("GET", _authorize_url(), FakeResponse(status=200, url=LOGIN_PAGE))
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(status=202, text="", headers={"x-amzn-waf-action": "challenge"}),
+    )
+    session.on(
+        "POST",
+        api.TOKEN_NEW_URL,
+        FakeResponse(data={"accessToken": token(), "refreshToken": "refresh-9"}),
+    )
+    session.on("GET", RECEIPTS_URL, FakeResponse(data=[_sample()]))
+    asked: list[tuple[str, str, str]] = []
+
+    async def app_code(email: str, password: str, authorize: str) -> str | None:
+        asked.append((email, password, authorize))
+        return "HELPER-CODE"
+
+    client._app_code = app_code
+    kept: list[dict] = []
+    client._keep = kept.append
+    session.cookie_jar.update_cookies({"refresh_token": "r"}, URL(api.SITES[0]))
+    assert len(await client.async_get_receipts()) == 1
+    assert asked == [("family@example.com", "pw", _authorize_url())]
+    _m, _u, kwargs = next(c for c in session.calls if c[1] == api.TOKEN_NEW_URL)
+    assert kwargs["json"]["code"] == "HELPER-CODE"
+    assert kwargs["json"]["codeVerifier"] == "VERIFIER"  # never sent to the helper
+    # The app's sign-in is kept, so a restart renews instead of signing in again.
+    assert kept[-1]["scan_refresh"] == "refresh-9"
+    assert kept[-1]["device_id"] == client._device_id
+
+
+async def test_scan_bot_check_without_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the helper (or when it cannot), the bot check is said as such."""
+    _pin_pkce(monkeypatch)
+    client, session = await logged_in()
+    session.on("GET", _authorize_url(), FakeResponse(status=200, url=LOGIN_PAGE))
+    session.on(
+        "POST",
+        api.LOGIN_API_URL,
+        FakeResponse(status=202, text="<html>", headers={"Content-Type": "text/html"}),
+    )
+    with pytest.raises(api.RemaBotCheckError):
+        await client.async_get_receipts()
+
+    async def no_code(email: str, password: str, authorize: str) -> str | None:
+        return None
+
+    client._app_code = no_code
+    with pytest.raises(api.RemaBotCheckError):
+        await client.async_get_receipts()
+
+
+async def test_scan_sign_in_kept_across_restarts() -> None:
+    """A kept app sign-in (refresh token and device id) is renewed, not signed in again."""
+    session = FakeSession()
+    login_routes(session)
+    client = RemaClient(
+        session,  # type: ignore[arg-type]
+        "family@example.com",
+        "pw",
+        {
+            "site": "https://shop.rema1000.dk",
+            "cookies": {"refresh_token": "r"},
+            "scan_refresh": "refresh-1",
+            "device_id": "device-1",
+        },
+    )
+    assert client._scan_refresh == "refresh-1"
+    assert client._device_id == "device-1"
+    session.on(
+        "POST",
+        f"{api.SITES[0]}/api/auth/refresh",
+        FakeResponse(data={"tokens": {"access_token": token()}}),
+    )
+    session.on("POST", api.TOKEN_RENEW_URL, FakeResponse(data={"accessToken": token()}))
+    session.on("GET", RECEIPTS_URL, FakeResponse(data=[_sample()]))
+    await client.async_login()
+    assert len(await client.async_get_receipts()) == 1
+    assert all(c[1] != api.TOKEN_NEW_URL for c in session.calls)
+    _m, _u, kwargs = next(c for c in session.calls if c[1] == RECEIPTS_URL)
+    assert kwargs["headers"]["X-App-DeviceId"] == "device-1"

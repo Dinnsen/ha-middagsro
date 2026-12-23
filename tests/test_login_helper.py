@@ -197,12 +197,15 @@ async def test_outdated_helper(
     )
     assert issue.translation_placeholders is not None
     assert issue.translation_placeholders["needed"] == "1.2.0"
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{url}/health", json={"ok": True, "version": MIN_VERSION})
+    aioclient_mock.post(f"{url}/login", json={"cookies": {"access_token": "t"}})
     with (
         patch(HASSIO, return_value=supervisor),
         patch(ADDONS, return_value={"abc12345_middagsro_login": {}}),
     ):
         assert await login("a", "b", SITE) == {"access_token": "t"}
-    assert not _issue(hass, ISSUE_OUTDATED)  # 1.0.2 is new enough today
+    assert not _issue(hass, ISSUE_OUTDATED)  # gone once it is new enough
 
 
 def test_versions_agree() -> None:
@@ -229,3 +232,34 @@ def test_translations_have_the_repairs() -> None:
         for key in (ISSUE, f"{ISSUE}_container", ISSUE_OUTDATED, f"{ISSUE_OUTDATED}_container"):
             assert issues[key]["title"]
             assert issues[key]["description"]
+
+
+async def test_browser_app_code(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The helper signs in to the REMA app and gives the code (receipts)."""
+    from custom_components.middagsro.login_helper import APP_SITE, browser_app_code  # noqa: PLC0415
+
+    sign_in = browser_app_code(hass)
+    authorize = "https://api.digital.rema1000.dk/api/oauth2/authorize?client_id=scan-and-pay"
+    aioclient_mock.get(f"{LOCAL}/health", json={"ok": True, "version": "1.2.0"})
+    aioclient_mock.post(f"{LOCAL}/login", json={"cookies": {"access_token": "t"}, "code": "C"})
+    assert await sign_in("a", "b", authorize) == "C"
+    assert aioclient_mock.mock_calls[-1][2] == {
+        "email": "a",
+        "password": "b",
+        "site": APP_SITE,
+        "authorize": authorize,
+    }
+    # An older helper answers without a code: told in the log.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{LOCAL}/health", json={"ok": True, "version": "1.1.0"})
+    aioclient_mock.post(f"{LOCAL}/login", json={"cookies": {"access_token": "t"}})
+    assert await sign_in("a", "b", authorize) is None
+    assert "did not sign in to the REMA app" in caplog.text
+    # No helper at all: nothing, and Repairs says so.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{LOCAL}/health", exc=aiohttp.ClientError("refused"))
+    aioclient_mock.get(f"{NAMED}/health", exc=aiohttp.ClientError("no such host"))
+    assert await sign_in("a", "b", authorize) is None
+    assert _issue(hass, ISSUE) is not None

@@ -39,7 +39,7 @@ HEALTH_TIMEOUT = 5
 CONTAINER_URLS = (f"http://127.0.0.1:{PORT}", f"http://middagsro-login:{PORT}")
 # The oldest helper that can log in. Raised when REMA changes its login so that only a
 # newer helper gets through; older ones get a repair telling how to update.
-MIN_VERSION = "1.0.2"
+MIN_VERSION = "1.2.0"
 OLD_VERSION = "1.0.2"  # helpers before 1.1.0 do not say their version
 ISSUE = "login_helper_missing"  # Repairs: REMA wants a browser and the helper is not there
 ISSUE_OUTDATED = "login_helper_outdated"
@@ -48,6 +48,9 @@ DOCS_URL = f"{REPOSITORY}#rema-1000s-bot-check-the-middagsro-login-app"
 IMAGE = "ghcr.io/dinnsen/middagsro-login"
 
 type BrowserLogin = Callable[[str, str, str], Awaitable[dict[str, str] | None]]
+type BrowserAppCode = Callable[[str, str, str], Awaitable[str | None]]
+APP_SITE = "https://shop.rema1000.dk"  # the site the helper logs in at before the app
+APP_CODE_VERSION = "1.2.0"  # the first helper that signs in to the REMA app (receipts)
 
 
 def _on_supervisor(hass: HomeAssistant) -> bool:
@@ -182,6 +185,35 @@ def _check_version(hass: HomeAssistant, version: str) -> None:
     )
 
 
+async def _async_post_login(
+    hass: HomeAssistant, configured: str | None, payload: dict[str, str]
+) -> dict[str, Any] | None:
+    """Ask the helper to log in; its answer, or None (the log and Repairs say why)."""
+    url, version = await async_find(hass, configured)
+    if not url:
+        _missing(hass)
+        return None
+    ir.async_delete_issue(hass, DOMAIN, ISSUE)  # the helper is there now
+    if version:
+        _check_version(hass, version)  # an old helper is still tried
+    try:
+        async with async_get_clientsession(hass).post(
+            f"{url}/login", json=payload, timeout=aiohttp.ClientTimeout(total=TIMEOUT)
+        ) as resp:
+            data: Any = await resp.json(content_type=None)
+            if resp.status != 200:
+                reason = data.get("error") if isinstance(data, dict) else None
+                _LOGGER.warning(
+                    "Middagsro's login helper could not log in to REMA 1000: %s",
+                    reason or f"HTTP {resp.status}",
+                )
+                return None
+    except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+        _LOGGER.warning("Middagsro's login helper did not answer: %s", err)
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def browser_login(hass: HomeAssistant, configured: str | None = None) -> BrowserLogin:
     """A function that logs in to REMA 1000 with the helper's browser.
 
@@ -189,33 +221,40 @@ def browser_login(hass: HomeAssistant, configured: str | None = None) -> Browser
     """
 
     async def login(email: str, password: str, site: str) -> dict[str, str] | None:
-        url, version = await async_find(hass, configured)
-        if not url:
-            _missing(hass)
-            return None
-        ir.async_delete_issue(hass, DOMAIN, ISSUE)  # the helper is there now
-        if version:
-            _check_version(hass, version)  # an old helper is still tried
-        try:
-            async with async_get_clientsession(hass).post(
-                f"{url}/login",
-                json={"email": email, "password": password, "site": site},
-                timeout=aiohttp.ClientTimeout(total=TIMEOUT),
-            ) as resp:
-                data: Any = await resp.json(content_type=None)
-                if resp.status != 200:
-                    reason = data.get("error") if isinstance(data, dict) else None
-                    _LOGGER.warning(
-                        "Middagsro's login helper could not log in to REMA 1000: %s",
-                        reason or f"HTTP {resp.status}",
-                    )
-                    return None
-        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-            _LOGGER.warning("Middagsro's login helper did not answer: %s", err)
-            return None
-        cookies = data.get("cookies") if isinstance(data, dict) else None
+        data = await _async_post_login(
+            hass, configured, {"email": email, "password": password, "site": site}
+        )
+        cookies = (data or {}).get("cookies")
         if not isinstance(cookies, dict):
             return None
         return {str(name): str(value) for name, value in cookies.items()}
 
     return login
+
+
+def browser_app_code(hass: HomeAssistant, configured: str | None = None) -> BrowserAppCode:
+    """A function that signs in to the REMA app (digital receipts) with the helper's browser.
+
+    It gets e-mail, password and the app's sign-in address (with Middagsro's own PKCE
+    challenge) and gives the one-time code, which only Middagsro's verifier can use.
+    Helpers before 1.2.0 cannot do this; they answer without a code.
+    """
+
+    async def sign_in(email: str, password: str, authorize: str) -> str | None:
+        data = await _async_post_login(
+            hass,
+            configured,
+            {"email": email, "password": password, "site": APP_SITE, "authorize": authorize},
+        )
+        code = (data or {}).get("code")
+        if not code:
+            if data is not None:
+                _LOGGER.warning(
+                    "Middagsro's login helper did not sign in to the REMA app "
+                    "(digital receipts); version %s or newer can",
+                    APP_CODE_VERSION,
+                )
+            return None
+        return str(code)
+
+    return sign_in

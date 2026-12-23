@@ -2,3 +2,6 @@
 pytest-homeassistant-custom-component
 pytest-github-actions-annotate-failures
 mypy
+# habluetooth 10 (23 Dec 2026) dropped util.recover_adapter, which Home Assistant's
+# bluetooth test fixture still patches: every test errors. Lift when HA catches up.
+habluetooth<10

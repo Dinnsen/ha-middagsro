@@ -1001,3 +1001,45 @@ async def test_kept_session_and_browser() -> None:
     client = RemaClient(session, "a", "b", {"site": "https://example.dk"}, None, no_browser)  # type: ignore[arg-type]
     with pytest.raises(api.RemaBotCheckError, match="login helper"):
         await client.async_login()
+
+
+async def test_renewed_refresh_cookie_replaces_the_helpers() -> None:
+    """After a helper login the renewed refresh token (set for all of rema1000.dk) wins.
+
+    The helper's cookies are stored for the site alone; without dropping the old one it
+    stayed beside the new and was sent at the next renewal, which REMA refused.
+    """
+    session = FakeSession()
+    refresh_url = f"{SHOP}/api/auth/refresh"
+    sent: list[str] = []
+
+    def renew(**kwargs: Any) -> FakeResponse:
+        cookie = session.cookie_jar.filter_cookies(URL(refresh_url))["refresh_token"].value
+        sent.append(cookie)
+        return FakeResponse(data={"tokens": {"access_token": token()}})
+
+    session.on("POST", refresh_url, renew)
+
+    async def helper(email: str, password: str, site: str) -> dict[str, str]:
+        return {"access_token": token(), "refresh_token": "FROM-HELPER"}
+
+    kept: list[dict[str, Any]] = []
+    client = RemaClient(session, "a@b.dk", "pw", None, kept.append, helper)  # type: ignore[arg-type]
+    await client._async_login_browser(SHOP)
+    # REMA renews the refresh token for the whole domain, as its Set-Cookie says.
+    from http.cookies import SimpleCookie  # noqa: PLC0415
+
+    for new in ("SECOND", "THIRD"):
+        rotated = SimpleCookie(f"refresh_token={new}; Domain=.rema1000.dk; Path=/; Secure")
+
+        def answer(rotated: SimpleCookie = rotated, **kwargs: Any) -> FakeResponse:
+            renew(**kwargs)
+            session.cookie_jar.update_cookies(rotated, URL(refresh_url))
+            response = FakeResponse(data={"tokens": {"access_token": token()}})
+            response.cookies = rotated  # type: ignore[assignment]
+            return response
+
+        session.on("POST", refresh_url, answer)
+        await client._async_refresh()
+    assert sent == ["FROM-HELPER", "SECOND"]  # each renewal sends the newest one
+    assert kept[-1]["cookies"]["refresh_token"] == "THIRD"

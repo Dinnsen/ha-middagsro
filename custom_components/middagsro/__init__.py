@@ -39,7 +39,7 @@ from .etilbud import etilbud_list
 from .favorites import FavoriteOffers
 from .inventory import inventory
 from .kept_links import prepare as prepare_links, refresh_rema
-from .login_helper import browser_login
+from .login_helper import browser_app_code, browser_login
 from .mealplan import MealPlanner, signal_plans_updated
 from .migrate import async_migrate
 from .nemlig import NEMLIG_ID, new_session_kwargs
@@ -106,6 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RemaConfigEntry) -> bool
             entry.data.get(CONF_REMA_SESSION),
             keep_rema,
             browser_login(hass, entry.data.get(CONF_LOGIN_HELPER)),
+            browser_app_code(hass, entry.data.get(CONF_LOGIN_HELPER)),
         )
     elif store_id == BILKA_ID:
         client = BilkaStoreClient(

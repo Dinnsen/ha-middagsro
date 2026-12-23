@@ -38,12 +38,14 @@ from .api import (
 )
 from .bilka import BilkaError
 from .const import (
+    CONF_LOGIN_HELPER,
     DOMAIN,
     LIST_SCAN_INTERVAL,
     OFFERS_SCAN_INTERVAL,
     RECEIPTS_SCAN_INTERVAL,
     STORAGE_VERSION,
 )
+from .login_helper import browser_app_code
 from .receipts import aggregate_items, spending_overview
 from .store_client import BilkaStoreClient
 
@@ -510,11 +512,20 @@ class RemaReceiptsCoordinator(DataUpdateCoordinator[list[Receipt]]):
         ]
         self._rebuild_clients()
 
+    def _receipt_client(self, email: str, password: str) -> RemaClient:
+        """A client for an extra login's receipts (own session; the login helper when
+        REMA's bot check wants a browser)."""
+        return RemaClient(
+            async_create_clientsession(self.hass),
+            email,
+            password,
+            app_code=browser_app_code(self.hass, self.config_entry.data.get(CONF_LOGIN_HELPER)),
+        )
+
     def _rebuild_clients(self) -> None:
         """Make a fresh client (own session) for each extra login."""
         self._extra_clients = {
-            lg["id"]: RemaClient(async_create_clientsession(self.hass), lg["email"], lg["password"])
-            for lg in self._logins
+            lg["id"]: self._receipt_client(lg["email"], lg["password"]) for lg in self._logins
         }
 
     def logins_public(self) -> list[dict[str, Any]]:
@@ -547,7 +558,7 @@ class RemaReceiptsCoordinator(DataUpdateCoordinator[list[Receipt]]):
                 translation_key="receipt_login_too_many",
                 translation_placeholders={"max": str(self.MAX_EXTRA_LOGINS)},
             )
-        client = RemaClient(async_create_clientsession(self.hass), email, password)
+        client = self._receipt_client(email, password)
         try:
             await client.async_get_receipts(limit=1)
         except RemaAuthError as err:

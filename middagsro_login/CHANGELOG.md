@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Signs in to the REMA app too when Middagsro asks, so digital receipts work again
+  behind REMA's bot check. Middagsro sends the app's sign-in address with its own
+  PKCE challenge and gets a one-time code back; the verifier never leaves Middagsro.
+
 ## 1.1.0
 
 - Also runs as a Docker container of its own for Home Assistant Container:
