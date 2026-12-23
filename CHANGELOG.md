@@ -2,6 +2,19 @@
 
 All notable changes to Middagsro. Versions follow `custom_components/middagsro/manifest.json`.
 
+## [3.3.0] - 2026-12-23
+
+Den stabile udgave af 3.3 – alt fra 3.3.0b1–b5 samlet:
+
+- **Madplaner fra rigtige opskrifter** (jeres samling, REMA's opskrifter, jeres madsider og Mealie), regler som Middagsro selv tjekker, sikre varer og allergier, gæster pr. dag og helligdage. Se 3.3.0b1 og b2 nedenfor.
+- **REMA 1000-login bag robottjekket:**
+  - Opsætningen, nyt login og "Konfigurer igen" bruger nu også login-hjælperen. Indtil nu fejlede de med "Kunne ikke få forbindelse", når REMA bad om robottjekket.
+  - Sessionen holder: Middagsro logger ikke længere ind igen cirka hver anden time.
+  - Digitale kvitteringer virker igen.
+  - Én travl fornyelse giver ikke et nyt login.
+- **Login-hjælperen på Home Assistant Container** som Docker-container (`ghcr.io/dinnsen/middagsro-login`), og Reparationer, der siger, hvordan hjælperen installeres, startes og opdateres.
+- **Middagsro login 1.2.0** kræves. På Home Assistant OS tilbydes opdateringen af appen; Reparationer siger til, hvis den mangler.
+
 ## [3.3.0b5] - 2026-12-23
 
 - **Færre logins ved genstart.** Svarer REMA travlt (eller med et enkelt HTTP 500), når den gemte session fornyes, prøves den én gang til, før Middagsro logger helt ind igen gennem robottjekket.
