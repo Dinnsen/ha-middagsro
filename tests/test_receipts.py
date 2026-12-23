@@ -804,3 +804,17 @@ async def test_scan_sign_in_kept_across_restarts() -> None:
     assert all(c[1] != api.TOKEN_NEW_URL for c in session.calls)
     _m, _u, kwargs = next(c for c in session.calls if c[1] == RECEIPTS_URL)
     assert kwargs["headers"]["X-App-DeviceId"] == "device-1"
+
+
+def test_scan_refresh_token_found_nested(caplog: pytest.LogCaptureFixture) -> None:
+    """The app's refresh token is found one level down too; without one the field names
+    (never values) are logged."""
+    client = RemaClient(MagicMock(), "a", "b")
+    client._set_scan_token({"accessToken": token(), "tokens": {"refreshToken": "deep"}})
+    assert client._scan_refresh == "deep"
+    other = RemaClient(MagicMock(), "a", "b")
+    with caplog.at_level("DEBUG", logger="custom_components.middagsro.api"):
+        other._set_scan_token({"accessToken": token(), "secret": "s3cret"})
+    assert other._scan_refresh is None
+    assert "fields: accessToken, secret" in caplog.text
+    assert "s3cret" not in caplog.text

@@ -72,6 +72,7 @@ TJEK_DEALER_ID = "11deC"  # REMA 1000 Danmark on Tjek / eTilbudsavis
 STORE_ID = 1
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30, sock_connect=10)
 TOKEN_REFRESH_MARGIN = 120  # seconds before expiry we renew the token
+RESUME_RETRY_DELAY = 3  # seconds before the kept session is renewed a second time
 MAX_LOGIN_HOPS = 12
 WRITE_CHECKS = 3  # reads of a list after a write that timed out
 WRITE_CHECK_DELAY = 1.0
@@ -1119,7 +1120,14 @@ class RemaClient:
         )
         self._site = site
         try:
-            await self._async_refresh()
+            try:
+                await self._async_refresh()
+            except RemaConnectionError as err:
+                # Busy, or REMA's first 500: once more before logging in all over
+                # (a login means the bot check and the login helper).
+                _LOGGER.debug("Renewing the kept REMA 1000 session: %s; trying again", err)
+                await asyncio.sleep(RESUME_RETRY_DELAY)
+                await self._async_refresh()
         except RemaError as err:
             _LOGGER.debug("The kept REMA 1000 session is over: %s", err)
             self._site = None
@@ -1635,6 +1643,15 @@ class RemaClient:
             raise RemaApiError("Scan token response had no access token")
         self._scan_token = str(access)
         refresh = _first(data, "refreshToken", "refresh_token")
+        for inner in ("tokens", "data", "token"):
+            if not refresh and isinstance(data.get(inner), dict):
+                refresh = _first(data[inner], "refreshToken", "refresh_token")
+        if not refresh:
+            # Names only, never values: what to look for when it cannot be renewed.
+            _LOGGER.debug(
+                "The REMA app's token answer has no refresh token (fields: %s)",
+                ", ".join(sorted(map(str, data))),
+            )
         if refresh:
             self._scan_refresh = str(refresh)
         expires_in = _first(data, "expiresIn", "expires_in", "accessTokenExpiresIn")

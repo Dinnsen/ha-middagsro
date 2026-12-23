@@ -1043,3 +1043,24 @@ async def test_renewed_refresh_cookie_replaces_the_helpers() -> None:
         await client._async_refresh()
     assert sent == ["FROM-HELPER", "SECOND"]  # each renewal sends the newest one
     assert kept[-1]["cookies"]["refresh_token"] == "THIRD"
+
+
+async def test_kept_session_survives_one_busy_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One 500 (or a busy REMA) while renewing the kept session is tried once more,
+    rather than a whole login with the bot check; two in a row mean it is over."""
+    monkeypatch.setattr(api, "RESUME_RETRY_DELAY", 0)
+    saved = {"site": SHOP, "cookies": {"refresh_token": "r1"}}
+    good = FakeResponse(data={"tokens": {"access_token": token(4242, 7200)}})
+    session = FakeSession()
+    login_routes(session)
+    session.on("POST", f"{SHOP}/api/auth/refresh", FakeResponse(500), good)
+    client = RemaClient(session, "a", "b", saved)  # type: ignore[arg-type]
+    assert await client.async_login() == 4242
+    assert not any(call[1] == api.LOGIN_API_URL for call in session.calls)
+    # Two 500s: the session is over, and it logs in.
+    session = FakeSession()
+    login_routes(session)
+    session.on("POST", f"{SHOP}/api/auth/refresh", FakeResponse(500), FakeResponse(500))
+    client = RemaClient(session, "a", "b", saved)  # type: ignore[arg-type]
+    assert await client.async_login() == 4242
+    assert any(call[1] == api.LOGIN_API_URL for call in session.calls)
